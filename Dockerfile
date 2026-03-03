@@ -17,7 +17,8 @@ FROM python:3.11-slim as runtime
 
 ENV VIRTUAL_ENV=/app/.venv \
     PATH="/app/.venv/bin:$PATH" \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app/src
 
 WORKDIR /app
 
@@ -28,4 +29,4 @@ COPY --from=builder ${VIRTUAL_ENV} ${VIRTUAL_ENV}
 COPY src/ ./src/
 
 # Default command (can be overridden by Railway or cron)
-CMD ["python", "-m", "src.reposentinel.agents.orchestrator"]
+CMD ["python", "-m", "reposentinel.agents.orchestrator"]

@@ -3,9 +3,6 @@ builder = "DOCKERFILE"
 dockerfilePath = "Dockerfile"
 
 [deploy]
-restartPolicyType = "ON_FAILURE"
-restartPolicyMaxRetries = 3
-
-[cron]
-schedule = "0 2 * * 0" # Runs every Sunday at 02:00 UTC
-command = "python -m reposentinel.agents.orchestrator"
+startCommand = "python -m reposentinel.agents.orchestrator"
+cronSchedule = "0 2 * * 0"   # Every Sunday at 02:00 UTC
+restartPolicyType = "NEVER"   # Cron jobs must not auto-restart after exit
