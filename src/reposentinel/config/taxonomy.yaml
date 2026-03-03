@@ -1,0 +1,115 @@
+# DS / ML / AI Topic Taxonomy
+# Maintained as a versioned YAML file. Edit here to adjust gap-analysis scope.
+# version: 1.0
+
+topics:
+  - name: Python for Data Science
+    subtopics:
+      - NumPy
+      - Pandas
+      - Matplotlib & Seaborn
+      - Jupyter Notebooks
+      - Data Wrangling
+
+  - name: Statistics & Mathematics
+    subtopics:
+      - Descriptive Statistics
+      - Probability Theory
+      - Hypothesis Testing
+      - Linear Algebra
+      - Calculus for ML
+
+  - name: Machine Learning
+    subtopics:
+      - Supervised Learning
+      - Unsupervised Learning
+      - Semi-Supervised Learning
+      - Ensemble Methods
+      - Gradient Boosting (XGBoost, LightGBM)
+      - Feature Engineering
+      - Model Evaluation & Metrics
+      - Hyperparameter Tuning
+      - ML Pipelines & Workflows
+
+  - name: Deep Learning
+    subtopics:
+      - Neural Network Fundamentals
+      - Convolutional Neural Networks (CNN)
+      - Recurrent Neural Networks (RNN / LSTM)
+      - Transformers & Attention
+      - Transfer Learning
+      - PyTorch
+      - TensorFlow / Keras
+      - Training Strategies & Optimisers
+
+  - name: Natural Language Processing
+    subtopics:
+      - Text Preprocessing
+      - Word Embeddings (Word2Vec, GloVe, FastText)
+      - Sequence Models
+      - BERT & Language Models
+      - Large Language Models (LLMs)
+      - Prompt Engineering
+      - RAG (Retrieval-Augmented Generation)
+      - Named Entity Recognition
+      - Sentiment Analysis
+
+  - name: Computer Vision
+    subtopics:
+      - Image Classification
+      - Object Detection
+      - Image Segmentation
+      - Generative Models (GANs, Diffusion)
+      - OpenCV
+      - Vision Transformers (ViT)
+
+  - name: Generative AI & Foundation Models
+    subtopics:
+      - GPT / Claude / Gemini APIs
+      - Fine-Tuning LLMs
+      - LangChain & LangGraph
+      - Agents & Tool Use
+      - Vector Databases
+      - Multimodal Models
+
+  - name: MLOps & Production ML
+    subtopics:
+      - Experiment Tracking (MLflow, W&B)
+      - Model Serving (FastAPI, BentoML, Triton)
+      - CI/CD for ML
+      - Docker & Kubernetes for ML
+      - Feature Stores
+      - Data Versioning (DVC)
+      - Model Monitoring & Drift Detection
+
+  - name: Data Engineering
+    subtopics:
+      - SQL & Databases
+      - Apache Spark
+      - Data Pipelines (Airflow, Prefect)
+      - Streaming (Kafka, Flink)
+      - Data Warehousing (BigQuery, Snowflake)
+      - dbt
+
+  - name: Reinforcement Learning
+    subtopics:
+      - Markov Decision Processes
+      - Q-Learning & DQN
+      - Policy Gradient Methods
+      - Multi-Agent RL
+      - RL from Human Feedback (RLHF)
+
+  - name: AI Ethics & Responsible AI
+    subtopics:
+      - Bias & Fairness
+      - Explainability (SHAP, LIME)
+      - Privacy-Preserving ML
+      - AI Governance
+
+  - name: Specialised Domains
+    subtopics:
+      - Time Series Analysis & Forecasting
+      - Recommendation Systems
+      - Graph Neural Networks
+      - Anomaly Detection
+      - Causal Inference

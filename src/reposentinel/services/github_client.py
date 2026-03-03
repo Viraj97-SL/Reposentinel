@@ -1,0 +1,142 @@
+"""GitHub API wrapper built on PyGithub."""
+
+from __future__ import annotations
+
+import base64
+from typing import Dict, List, Optional
+
+from github import Github, GithubException
+from github.Repository import Repository
+
+from reposentinel.utils.logging import get_logger
+
+log = get_logger(__name__)
+
+
+class GitHubClient:
+    """Thin, retry-aware wrapper around PyGithub for repo operations."""
+
+    def __init__(self, token: str, repo_url: str) -> None:
+        self._g = Github(token, per_page=100)
+        parts = repo_url.rstrip("/").split("/")
+        self._repo_name = f"{parts[-2]}/{parts[-1]}"
+        self._repo: Optional[Repository] = None
+
+    @property
+    def repo(self) -> Repository:
+        if self._repo is None:
+            self._repo = self._g.get_repo(self._repo_name)
+            log.info("github.repo_loaded", repo=self._repo_name)
+        return self._repo
+
+    # ------------------------------------------------------------------
+    # Read operations
+    # ------------------------------------------------------------------
+
+    def get_repo_tree(self, branch: str = "main") -> List[Dict]:
+        """Return the full repo file tree as a list of dicts."""
+        try:
+            tree = self.repo.get_git_tree(branch, recursive=True)
+            return [
+                {
+                    "path": item.path,
+                    "type": item.type,  # "blob" | "tree"
+                    "size": item.size,
+                    "sha": item.sha,
+                }
+                for item in tree.tree
+            ]
+        except GithubException as exc:
+            log.error("github.get_tree_failed", error=str(exc))
+            raise
+
+    def get_latest_commit_sha(self, branch: str = "main") -> str:
+        return self.repo.get_branch(branch).commit.sha
+
+    def get_file_content(self, path: str, branch: str = "main") -> Optional[str]:
+        """Fetch a single file's decoded text content. Returns None if not found."""
+        try:
+            content_file = self.repo.get_contents(path, ref=branch)
+            if isinstance(content_file, list):
+                return None
+            return content_file.decoded_content.decode("utf-8")
+        except GithubException:
+            return None
+
+    def get_file_last_modified(self, path: str, branch: str = "main") -> Optional[str]:
+        """Return the ISO date of the last commit that touched *path*."""
+        try:
+            commits = self.repo.get_commits(sha=branch, path=path)
+            first = next(iter(commits), None)
+            if first and first.commit.author.date:
+                return first.commit.author.date.isoformat()
+        except GithubException:
+            pass
+        return None
+
+    # ------------------------------------------------------------------
+    # Write operations
+    # ------------------------------------------------------------------
+
+    def create_branch(self, branch_name: str, from_branch: str = "main") -> bool:
+        """Create *branch_name* off *from_branch*. Returns True on success."""
+        try:
+            base_sha = self.repo.get_branch(from_branch).commit.sha
+            self.repo.create_git_ref(f"refs/heads/{branch_name}", base_sha)
+            log.info("github.branch_created", branch=branch_name)
+            return True
+        except GithubException as exc:
+            log.error("github.create_branch_failed", branch=branch_name, error=str(exc))
+            raise
+
+    def create_or_update_file(
+        self,
+        path: str,
+        content: str,
+        message: str,
+        branch: str,
+    ) -> str:
+        """Create or update a file. Returns the resulting commit SHA."""
+        encoded = base64.b64encode(content.encode()).decode()
+        try:
+            existing = self.repo.get_contents(path, ref=branch)
+            if isinstance(existing, list):
+                raise ValueError(f"{path!r} resolved to a directory")
+            result = self.repo.update_file(path, message, content, existing.sha, branch=branch)
+        except GithubException:
+            result = self.repo.create_file(path, message, content, branch=branch)
+        sha: str = result["commit"].sha
+        log.info("github.file_committed", path=path, sha=sha[:8])
+        return sha
+
+    def create_pull_request(
+        self,
+        title: str,
+        body: str,
+        head: str,
+        base: str,
+    ) -> str:
+        """Open a PR and return its HTML URL."""
+        pr = self.repo.create_pull(title=title, body=body, head=head, base=base)
+        log.info("github.pr_created", pr=pr.number, url=pr.html_url)
+        return pr.html_url
+
+    def search_repositories(self, query: str, max_results: int = 5) -> List[Dict]:
+        """Search public GitHub repositories matching *query*."""
+        try:
+            results = self._g.search_repositories(query=query, sort="stars", order="desc")
+            items = []
+            for repo in results[:max_results]:
+                items.append(
+                    {
+                        "title": repo.full_name,
+                        "url": repo.html_url,
+                        "description": repo.description or "",
+                        "stars": repo.stargazers_count,
+                        "updated": repo.updated_at.isoformat() if repo.updated_at else None,
+                    }
+                )
+            return items
+        except GithubException as exc:
+            log.warning("github.search_failed", query=query, error=str(exc))
+            return []
