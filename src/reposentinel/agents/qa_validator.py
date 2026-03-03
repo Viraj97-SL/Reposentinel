@@ -197,14 +197,20 @@ class QAValidatorAgent(BaseAgent):
         return fixed, fixes
 
     async def _check_links(self, content: str) -> Tuple[bool, List[str]]:
-        """HEAD-request all URLs found in *content*. Returns (all_ok, dead_url_list)."""
+        """HEAD-request all URLs found in *content*. Returns (all_ok, dead_url_list).
+
+        403/401/405/429 are treated as reachable (bot-protection, not missing content).
+        Only 404/410 and genuine network errors are flagged as dead.
+        """
         urls = list({m.group(2) for m in _LINK_RE.finditer(content)})
         dead: List[str] = []
+        # Status codes that mean "resource exists but access is restricted" — not dead
+        _BOT_BLOCK_CODES = {401, 403, 405, 406, 429}
         async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
             for url in urls[:20]:  # cap at 20 checks per file
                 try:
                     r = await client.head(url)
-                    if r.status_code >= 400:
+                    if r.status_code >= 400 and r.status_code not in _BOT_BLOCK_CODES:
                         dead.append(f"{url} ({r.status_code})")
                 except Exception:
                     dead.append(f"{url} (unreachable)")

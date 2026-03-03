@@ -29,6 +29,39 @@ from reposentinel.utils.logging import get_logger
 
 log = get_logger(__name__)
 
+# Domains that block bots with 403 or are paywalled — skip them entirely so
+# they never appear as discovered content or fail QA link checks.
+_BLOCKED_DOMAINS = {
+    "udemy.com",
+    "datacamp.com",
+    "coursera.org",
+    "edx.org",
+    "pluralsight.com",
+    "linkedin.com",
+    "udacity.com",
+    "skillshare.com",
+    "codecademy.com",
+    "oreilly.com",
+    "manning.com",
+    "packtpub.com",
+    "machinelearningmastery.com",
+    "medium.com",
+    "towardsdatascience.com",
+    "researchgate.net",
+    "aaai.org",
+    "opencv.org",
+}
+
+
+def _is_blocked(url: str) -> bool:
+    """Return True if the URL's domain is in the blocklist."""
+    try:
+        from urllib.parse import urlparse
+        host = urlparse(url).netloc.lower().lstrip("www.")
+        return any(host == d or host.endswith("." + d) for d in _BLOCKED_DOMAINS)
+    except Exception:
+        return False
+
 
 class ContentScoutAgent(BaseAgent):
     """Searches web, arXiv, YouTube, and GitHub for content matching the improvement plan."""
@@ -261,7 +294,7 @@ class ContentScoutAgent(BaseAgent):
         seen_urls: set = set()
         unique: List[DiscoveredItem] = []
         for item in items:
-            if item.url and item.url not in seen_urls:
+            if item.url and item.url not in seen_urls and not _is_blocked(item.url):
                 seen_urls.add(item.url)
                 unique.append(item)
         return unique

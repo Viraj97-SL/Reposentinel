@@ -151,10 +151,17 @@ class Orchestrator:
         }
         ctx = self._make_context(state, payload=payload)
         self._update_status(state["run_id"], PipelineStatus.SYNTHESIZING, "synthesis_engine")
+        # Increment retry_count only on actual retries (i.e. synthesis_data already exists)
+        is_retry = state.get("synthesis_data") is not None
+        new_retry_count = state.get("retry_count", 0) + (1 if is_retry else 0)
         try:
             output = await self._synthesis.execute(ctx)
             self._save_output(state["run_id"], output, ctx.payload)
-            return {"synthesis_data": output.data, "status": PipelineStatus.SYNTHESIZING.value}
+            return {
+                "synthesis_data": output.data,
+                "status": PipelineStatus.SYNTHESIZING.value,
+                "retry_count": new_retry_count,
+            }
         except Exception as exc:
             return self._error_state(state, exc)
 
