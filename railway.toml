@@ -4,5 +4,4 @@ dockerfilePath = "Dockerfile"
 
 [deploy]
 startCommand = "python -m reposentinel.agents.orchestrator"
-cronSchedule = "0 2 * * 0"   # Every Sunday at 02:00 UTC
-restartPolicyType = "NEVER"   # Cron jobs must not auto-restart after exit
+restartPolicyType = "NEVER"

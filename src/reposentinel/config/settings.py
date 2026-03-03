@@ -15,7 +15,6 @@ class Settings(BaseSettings):
     )
 
     # Pipeline
-    schedule_cron: str = "0 2 * * 0"
     global_timeout_minutes: int = 45
     max_retries: int = 2
     quality_threshold: int = 75

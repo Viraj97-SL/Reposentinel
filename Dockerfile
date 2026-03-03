@@ -28,5 +28,4 @@ COPY --from=builder ${VIRTUAL_ENV} ${VIRTUAL_ENV}
 # Copy application code
 COPY src/ ./src/
 
-# Default command (can be overridden by Railway or cron)
 CMD ["python", "-m", "reposentinel.agents.orchestrator"]
