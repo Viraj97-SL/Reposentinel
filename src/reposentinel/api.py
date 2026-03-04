@@ -1,14 +1,13 @@
+import os
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
-from reposentinel.config.settings import Settings
 from reposentinel.services.state_store import StateStore
 from reposentinel.schemas.core import ApprovalStatus
 
 app = FastAPI(title="RepoSentinel Approval API")
 
-# Let your existing app logic handle the database connection and schema!
-settings = Settings()
-store = StateStore(settings)
+# Fix: Give the StateStore the exact string it needs!
+store = StateStore(os.environ["DATABASE_URL"])
 
 
 @app.get("/approve", response_class=HTMLResponse)
@@ -19,7 +18,6 @@ def approve_pr(token: str, action: str):
     target_status = ApprovalStatus.APPROVED if action == "approve" else ApprovalStatus.REJECTED
 
     try:
-        # Use your built-in store method instead of raw SQL
         ok = store.update_approval_token(token, target_status, "Approved via email link")
 
         if not ok:
