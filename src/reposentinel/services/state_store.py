@@ -200,15 +200,28 @@ class StateStore:
         self._conn.commit()
 
     def get_approval_status(self, run_id: str) -> ApprovalStatus:
+        """Return APPROVED/REJECTED if any token for the run has been acted on, else PENDING."""
         with self._cursor() as cur:
             cur.execute(
-                "SELECT status FROM approval_tokens WHERE run_id=%s ORDER BY token_id DESC LIMIT 1",
+                """SELECT status FROM approval_tokens
+                   WHERE run_id=%s AND status NOT IN ('pending', 'timeout')
+                   ORDER BY responded_at DESC LIMIT 1""",
                 (run_id,),
             )
             row = cur.fetchone()
         if not row:
             return ApprovalStatus.PENDING
         return ApprovalStatus(row["status"])
+
+    def get_run_id_from_token(self, token_hash: str) -> Optional[str]:
+        """Return the run_id associated with a token, or None if not found."""
+        with self._cursor() as cur:
+            cur.execute(
+                "SELECT run_id FROM approval_tokens WHERE token_hash=%s",
+                (token_hash,),
+            )
+            row = cur.fetchone()
+        return row["run_id"] if row else None
 
     def update_approval_token(
         self,

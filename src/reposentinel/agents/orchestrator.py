@@ -101,14 +101,9 @@ class Orchestrator:
             },
         )
 
-        workflow.add_conditional_edges(
-            "await_approval",
-            self._route_after_approval,
-            {
-                "publish": "publish",
-                "end": END,
-            },
-        )
+        # Approval is handled externally by serv2 (/approve webhook).
+        # After sending the email, serv1 exits; serv2 resumes with publish_approved_run().
+        workflow.add_edge("await_approval", END)
 
         workflow.add_edge("publish", END)
         workflow.add_edge("handle_failure", END)
@@ -194,11 +189,14 @@ class Orchestrator:
         )
         self._email.send_approval_email(state["run_id"], summary, quality_score)
 
-        approval_status = await self._email.wait_for_approval(
-            state["run_id"],
-            poll_interval_seconds=300,
+        # serv1 exits here. When the user clicks Approve in the email, serv2
+        # receives the webhook and calls publish_approved_run(run_id) directly.
+        log.info(
+            "pipeline.awaiting_human_approval",
+            run_id=state["run_id"],
+            ttl_hours=self._s.approval_ttl_hours,
         )
-        return {"approval_status": approval_status.value}
+        return {"approval_status": ApprovalStatus.PENDING.value}
 
     async def _node_publish(self, state: PipelineState) -> dict:
         vdata = state.get("validation_data") or {}
@@ -249,16 +247,6 @@ class Orchestrator:
             return "retry"
         return "fail"
 
-    def _route_after_approval(self, state: PipelineState) -> str:
-        approval = state.get("approval_status", "")
-        if approval == ApprovalStatus.APPROVED.value:
-            self._update_status(state["run_id"], PipelineStatus.PUBLISHING)
-            return "publish"
-        # rejected or timeout
-        log.info("pipeline.not_approved", run_id=state["run_id"], status=approval)
-        self._update_status(state["run_id"], PipelineStatus.REJECTED)
-        return "end"
-
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
@@ -306,6 +294,50 @@ class Orchestrator:
     # ------------------------------------------------------------------
     # Public entry point
     # ------------------------------------------------------------------
+
+    async def publish_approved_run(self, run_id: str) -> None:
+        """
+        Resume an already-approved run by loading its saved validation data from
+        the DB and running only the publisher step.
+
+        Called by serv2 (api.py) after the user clicks Approve in the email.
+        """
+        bind_run_context(run_id)
+        try:
+            self._store.connect()
+
+            vdata = self._store.get_agent_output(run_id, "qa_validator")
+            if not vdata:
+                log.error("orchestrator.no_validation_data_for_resume", run_id=run_id)
+                raise ValueError(f"No qa_validator output in DB for run_id={run_id}")
+
+            run_record = self._store.get_run(run_id)
+            config = (run_record.get("config_snapshot") or {}) if run_record else {}
+
+            state: PipelineState = {
+                "run_id": run_id,
+                "repo_url": config.get("repo_url", self._s.github_repo_url),
+                "target_branch": config.get("target_branch", self._s.target_branch),
+                "repo_analyst_data": None,
+                "content_scout_data": None,
+                "synthesis_data": None,
+                "validation_data": vdata,
+                "approval_status": ApprovalStatus.APPROVED.value,
+                "publisher_data": None,
+                "retry_count": 0,
+                "error": None,
+                "status": PipelineStatus.PUBLISHING.value,
+            }
+
+            self._update_status(run_id, PipelineStatus.PUBLISHING)
+            result = await self._node_publish(state)
+            if result.get("error"):
+                log.error("orchestrator.publish_failed_on_resume", run_id=run_id, error=result["error"])
+            else:
+                log.info("orchestrator.publish_resumed_ok", run_id=run_id, pr=result.get("publisher_data", {}).get("pr_url"))
+        finally:
+            self._store.close()
+            clear_run_context()
 
     async def run(self) -> None:
         """Execute one full pipeline run."""
