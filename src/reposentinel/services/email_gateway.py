@@ -54,8 +54,13 @@ class EmailGateway:
 
         # In a real deployment these URLs point to a webhook endpoint on Railway.
         # For local / MailHog testing they are informational token strings.
-        approve_url = f"https://your-railway-app.up.railway.app/approve?token={approve_token}"
-        reject_url = f"https://your-railway-app.up.railway.app/reject?token={reject_token}"
+        # In a real deployment these URLs point to a webhook endpoint on Railway.
+        # For local / MailHog testing they are informational token strings.
+        api_domain = "https://generous-motivation-production.up.railway.app"
+
+        # USE THE EXACT VARIABLE NAMES FROM THE FUNCTION ARGUMENTS
+        approve_url = f"{api_domain}/approve?token={approve_token}&action=approve"
+        reject_url = f"{api_domain}/approve?token={reject_token}&action=reject"
 
         return f"""
         <html><body style="font-family:sans-serif;max-width:700px;margin:auto">
