@@ -1,7 +1,0 @@
-[build]
-builder = "DOCKERFILE"
-dockerfilePath = "Dockerfile"
-
-[deploy]
-startCommand = "python -m reposentinel.agents.orchestrator"
-restartPolicyType = "NEVER"
