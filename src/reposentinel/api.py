@@ -1,13 +1,14 @@
-import os
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
-import psycopg2
+from reposentinel.config.settings import Settings
+from reposentinel.services.state_store import StateStore
+from reposentinel.schemas.core import ApprovalStatus
 
 app = FastAPI(title="RepoSentinel Approval API")
 
-
-def get_db_connection():
-    return psycopg2.connect(os.environ["DATABASE_URL"])
+# Let your existing app logic handle the database connection and schema!
+settings = Settings()
+store = StateStore(settings)
 
 
 @app.get("/approve", response_class=HTMLResponse)
@@ -15,27 +16,16 @@ def approve_pr(token: str, action: str):
     if action not in ["approve", "reject"]:
         raise HTTPException(status_code=400, detail="Invalid action")
 
-    status_value = "approved" if action == "approve" else "rejected"
+    target_status = ApprovalStatus.APPROVED if action == "approve" else ApprovalStatus.REJECTED
 
     try:
-        conn = get_db_connection()
-        cur = conn.cursor()
+        # Use your built-in store method instead of raw SQL
+        ok = store.update_approval_token(token, target_status, "Approved via email link")
 
-        # Update the token in the database
-        cur.execute(
-            "UPDATE approval_tokens SET status = %s WHERE token = %s RETURNING id;",
-            (status_value, token)
-        )
-        updated_row = cur.fetchone()
+        if not ok:
+            raise HTTPException(status_code=404, detail="Token not found, expired, or already processed.")
 
-        conn.commit()
-        cur.close()
-        conn.close()
-
-        if not updated_row:
-            raise HTTPException(status_code=404, detail="Token not found or already processed.")
-
-        # Return a nice success screen to your browser
+        status_value = "approved" if action == "approve" else "rejected"
         return f"""
         <html>
             <body style="font-family: Arial, sans-serif; text-align: center; padding: 50px;">
