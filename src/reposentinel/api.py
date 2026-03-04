@@ -1,17 +1,22 @@
 import os
-from fastapi import FastAPI, HTTPException
+import subprocess
+from fastapi import FastAPI, HTTPException, BackgroundTasks
 from fastapi.responses import HTMLResponse
 from reposentinel.services.state_store import StateStore
 from reposentinel.schemas.core import ApprovalStatus
 
 app = FastAPI(title="RepoSentinel Approval API")
 
-# Fix: Give the StateStore the exact string it needs!
 store = StateStore(os.environ["DATABASE_URL"])
 
 
+def trigger_pipeline():
+    # This wakes up the AI orchestrator in the background to push the code!
+    subprocess.Popen(["python", "-m", "reposentinel.agents.orchestrator"])
+
+
 @app.get("/approve", response_class=HTMLResponse)
-def approve_pr(token: str, action: str):
+def approve_pr(token: str, action: str, background_tasks: BackgroundTasks):
     if action not in ["approve", "reject"]:
         raise HTTPException(status_code=400, detail="Invalid action")
 
@@ -23,6 +28,10 @@ def approve_pr(token: str, action: str):
         if not ok:
             raise HTTPException(status_code=404, detail="Token not found, expired, or already processed.")
 
+        # INSTANT PUSH: If approved, run the pipeline right now!
+        if action == "approve":
+            background_tasks.add_task(trigger_pipeline)
+
         status_value = "approved" if action == "approve" else "rejected"
         return f"""
         <html>
@@ -30,7 +39,8 @@ def approve_pr(token: str, action: str):
                 <h1 style="color: {'green' if action == 'approve' else 'red'};">
                     Successfully {status_value.capitalize()}!
                 </h1>
-                <p>The database has been updated. RepoSentinel will process this on the next run.</p>
+                <p>The database has been updated.</p>
+                <p><b>RepoSentinel is waking up in the background to push your Pull Request to GitHub right now!</b></p>
             </body>
         </html>
         """
