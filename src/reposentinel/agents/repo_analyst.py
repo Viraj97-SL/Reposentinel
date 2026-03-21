@@ -30,14 +30,6 @@ from reposentinel.utils.logging import get_logger
 
 log = get_logger(__name__)
 
-_TAXONOMY_PATH = (
-    __file__
-    .__class__
-    .__module__  # trick to locate package root at runtime
-    and None  # evaluated away; actual path resolved below
-)
-
-import importlib.resources as _res
 import pathlib as _pl
 
 _PKG_DIR = _pl.Path(__file__).parent.parent  # src/reposentinel/
@@ -76,7 +68,7 @@ class RepoAnalystAgent(BaseAgent):
         inventory = self._build_inventory(tree, context.target_branch)
         freshness = self._score_freshness(inventory, context.target_branch)
         gap_analysis = await self._identify_gaps(inventory)
-        improvement_plan = self._generate_improvement_plan(gap_analysis)
+        improvement_plan = self._generate_improvement_plan(gap_analysis, inventory)
 
         elapsed_ms = int((time.monotonic() - t0) * 1000)
         log.info(
@@ -256,12 +248,73 @@ class RepoAnalystAgent(BaseAgent):
             log.error("repo_analyst.gap_analysis_failed", error=str(exc))
             return []
 
+    def _build_folder_index(self, inventory: List[ContentItem]) -> Dict[str, str]:
+        """Map normalised folder-name tokens → the actual folder path in the repo.
+
+        Each directory component in the tree is indexed so we can find the
+        best existing home for a new topic without creating a duplicate folder.
+        """
+        folders: Dict[str, str] = {}
+        for item in inventory:
+            parts = PurePosixPath(item.path).parts
+            # Walk every directory level (skip the filename itself)
+            for depth in range(1, len(parts)):
+                folder_path = "/".join(parts[:depth])
+                folder_name = parts[depth - 1]
+                # Normalise: lowercase, collapse separators
+                key = folder_name.lower().replace("-", "_").replace(" ", "_")
+                # Prefer shallower (more general) folders when there's a conflict
+                if key not in folders:
+                    folders[key] = folder_path
+        return folders
+
+    def _find_best_matching_folder(
+        self, topic_slug: str, folder_index: Dict[str, str]
+    ) -> Optional[str]:
+        """Return the existing folder path that best matches *topic_slug*, or None.
+
+        Matching strategy (in order of preference):
+        1. Exact token match (e.g. slug == folder key)
+        2. All slug tokens appear inside the folder key
+        3. Majority overlap (≥ half the slug tokens match)
+        """
+        slug_tokens = set(topic_slug.split("_")) - {"and", "or", "the", "a"}
+
+        # 1. Exact match
+        if topic_slug in folder_index:
+            return folder_index[topic_slug]
+
+        best_path: Optional[str] = None
+        best_score = 0
+
+        for folder_key, folder_path in folder_index.items():
+            folder_tokens = set(folder_key.split("_")) - {"and", "or", "the", "a"}
+            overlap = len(slug_tokens & folder_tokens)
+            if overlap == 0:
+                continue
+            # Require at least half the slug tokens to overlap
+            if overlap >= max(1, len(slug_tokens) // 2):
+                score = overlap / max(len(slug_tokens), len(folder_tokens))
+                if score > best_score:
+                    best_score = score
+                    best_path = folder_path
+
+        return best_path
+
     def _generate_improvement_plan(
-        self, gap_analysis: List[GapItem]
+        self, gap_analysis: List[GapItem], inventory: List[ContentItem]
     ) -> List[ImprovementAction]:
-        """Convert gap items into ordered improvement actions."""
+        """Convert gap items into ordered improvement actions.
+
+        For each gap the target path is resolved as follows:
+        - If an existing folder in the repo semantically matches the topic,
+          the new file is placed *inside* that folder (no duplicate directory).
+        - Otherwise a new folder is created under ``docs/``.
+        """
         priority_order = {Priority.P0: 0, Priority.P1: 1, Priority.P2: 2, Priority.P3: 3}
         sorted_gaps = sorted(gap_analysis, key=lambda g: priority_order.get(g.priority, 99))
+
+        folder_index = self._build_folder_index(inventory)
 
         actions: List[ImprovementAction] = []
         for gap in sorted_gaps:
@@ -273,10 +326,25 @@ class RepoAnalystAgent(BaseAgent):
                     action_type = "add_project"
 
                 slug = gap.topic.lower().replace(" ", "_").replace("&", "and").replace("/", "_")
-                subtopic_slug = ""
-                if gap.subtopic:
-                    subtopic_slug = "/" + gap.subtopic.lower().replace(" ", "_")
-                target_path = f"docs/{slug}{subtopic_slug}/README.md"
+                subtopic_slug = (
+                    gap.subtopic.lower().replace(" ", "_") if gap.subtopic else ""
+                )
+
+                existing_folder = self._find_best_matching_folder(slug, folder_index)
+                if existing_folder:
+                    # Place article inside the matched existing folder
+                    filename = f"{subtopic_slug}.md" if subtopic_slug else "README.md"
+                    target_path = f"{existing_folder}/{filename}"
+                    log.debug(
+                        "repo_analyst.folder_reused",
+                        topic=gap.topic,
+                        folder=existing_folder,
+                        path=target_path,
+                    )
+                else:
+                    # No matching folder — create a new topic directory under docs/
+                    sub = f"/{subtopic_slug}" if subtopic_slug else ""
+                    target_path = f"docs/{slug}{sub}/README.md"
 
                 effort = "medium"
                 if gap.priority == Priority.P0:

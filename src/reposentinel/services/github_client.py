@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 from typing import Dict, List, Optional
 
 from github import Github, GithubException
@@ -97,7 +96,6 @@ class GitHubClient:
         branch: str,
     ) -> str:
         """Create or update a file. Returns the resulting commit SHA."""
-        encoded = base64.b64encode(content.encode()).decode()
         try:
             existing = self.repo.get_contents(path, ref=branch)
             if isinstance(existing, list):
