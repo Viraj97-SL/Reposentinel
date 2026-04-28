@@ -224,11 +224,17 @@ class RepoAnalystAgent(BaseAgent):
         )
 
         try:
-            response = await self._llm.ainvoke([system, human])
             import json, re
 
+            # Use JSON mode for Gemini to guarantee syntactically valid output
+            llm = (
+                self._llm.bind(response_mime_type="application/json")
+                if self._s.provider == "gemini"
+                else self._llm
+            )
+            response = await llm.ainvoke([system, human])
+
             raw = response.content
-            # Extract JSON array from response
             match = re.search(r"\[[\s\S]*\]", raw)
             if not match:
                 log.warning("repo_analyst.gap_parse_failed")

@@ -323,9 +323,14 @@ class ContentScoutAgent(BaseAgent):
             )
             human = HumanMessage(content=prompt_lines)
             try:
-                resp = await self._llm.ainvoke([system, human])
                 import json, re
 
+                llm = (
+                    self._llm.bind(response_mime_type="application/json")
+                    if self._s.provider == "gemini"
+                    else self._llm
+                )
+                resp = await llm.ainvoke([system, human])
                 match = re.search(r"\[[\d.,\s]+\]", resp.content)
                 scores = json.loads(match.group()) if match else [0.5] * len(batch)
                 for item, score in zip(batch, scores):
