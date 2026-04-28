@@ -16,6 +16,16 @@ store = StateStore(_db_url)
 memory = MemoryStore(_db_url)
 
 
+@app.on_event("startup")
+def _create_schema() -> None:
+    """Ensure all DB tables exist when the API process starts."""
+    try:
+        store.connect()
+        store.initialise_schema()
+    finally:
+        store.close()
+
+
 def _run_publish(run_id: str) -> None:
     """Load saved validation data for *run_id* and run only the publisher step."""
     from reposentinel.agents.orchestrator import Orchestrator

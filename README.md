@@ -1,6 +1,6 @@
 # RepoSentinel
 
-An autonomous multi-agent system that keeps a GitHub learning-resources repository fresh and well-organised. When triggered, it analyses the target repo, discovers new high-quality content from multiple sources, generates structured Markdown files, validates them, requests human approval by email, and opens a Pull Request — all without manual intervention.
+An autonomous multi-agent system that keeps a GitHub learning-resources repository fresh, well-organised, and continuously improving. Each run analyses the target repo, discovers new high-quality content, updates existing files in-place, validates quality, requests human approval by email, and opens a Pull Request — all without manual intervention. Cross-run memory means every run starts smarter than the last.
 
 ---
 
@@ -9,6 +9,8 @@ An autonomous multi-agent system that keeps a GitHub learning-resources reposito
 - [How It Works](#how-it-works)
 - [Pipeline State Machine](#pipeline-state-machine)
 - [Agents](#agents)
+- [Persistent Memory & Self-Improvement](#persistent-memory--self-improvement)
+- [Monitoring API](#monitoring-api)
 - [Project Structure](#project-structure)
 - [Tech Stack](#tech-stack)
 - [Configuration](#configuration)
@@ -23,12 +25,14 @@ An autonomous multi-agent system that keeps a GitHub learning-resources reposito
 
 RepoSentinel runs as a one-shot pipeline. Each run:
 
-1. **Analyses** the target GitHub repository against a curated DS/ML/AI topic taxonomy to identify content gaps and stale material.
-2. **Scouts** the web — Tavily search, arXiv papers, YouTube tutorials, and GitHub repositories — for fresh, relevant content covering the identified gaps.
-3. **Synthesises** the discovered content into repo-ready Markdown files using a Gemini LLM.
-4. **Validates** the generated files through a 5-check quality gate (formatting, link validity, code syntax, duplication, completeness).
-5. **Requests approval** by sending a summary email and waiting for a human approve/reject response.
-6. **Publishes** the approved files by creating a new branch and opening a Pull Request on the target repository.
+1. **Loads memory** — reads prior topic coverage, quality scores, and source statistics from the DB so the run starts with full context from all previous runs.
+2. **Analyses** the target GitHub repository against a curated DS/ML/AI topic taxonomy to identify content gaps and stale material. Topics already covered with high quality are deprioritised automatically.
+3. **Scouts** the web — Tavily search, arXiv papers, YouTube tutorials, and GitHub repositories — for fresh content. Source allocation is weighted by historical relevance scores (lightweight RL).
+4. **Synthesises** discovered content into Markdown files, running all files concurrently. For files that already exist, the LLM receives the current file content and merges new resources into it in-place rather than creating a new file.
+5. **Validates** the generated files through a 5-check quality gate (formatting, link validity, code syntax, duplication, completeness).
+6. **Requests approval** by sending a summary email and waiting for a human approve/reject response.
+7. **Publishes** the approved files by creating a new branch and opening a Pull Request on the target repository.
+8. **Updates memory** — writes topic coverage, source quality, and per-agent timing back to the DB so the next run benefits from this run's learnings.
 
 ---
 
@@ -38,14 +42,20 @@ RepoSentinel runs as a one-shot pipeline. Each run:
 INITIALIZED
     │
     ▼
+LOAD_MEMORY ─────────────────────────────────── Prior knowledge from DB
+    │
+    ▼
 ANALYZING  ──────────────────────────────────── RepoAnalystAgent
     │                                            Gap analysis vs taxonomy
+    │                                            (parallel freshness scoring)
     ▼
 SCOUTING   ──────────────────────────────────── ContentScoutAgent
     │                                            Tavily · arXiv · YouTube · GitHub
+    │                                            (adaptive slot allocation)
     ▼
 SYNTHESIZING ────────────────────────────────── SynthesisEngineAgent
-    │                                            LLM-generated Markdown
+    │                                            In-place updates + new files
+    │                                            (parallel per-file synthesis)
     ▼
 VALIDATING ──────────────────────────────────── QAValidatorAgent
     │                                            5-check quality gate
@@ -63,6 +73,9 @@ VALIDATING ───────────────────────
                                         PUBLISHING ─────────── PublisherAgent
                                             │                   Branch + PR
                                             ▼
+                                        UPDATE_MEMORY ────────  MemoryUpdateAgent
+                                            │                   Write learnings to DB
+                                            ▼
                                         COMPLETED
 ```
 
@@ -72,11 +85,42 @@ VALIDATING ───────────────────────
 
 | Agent | Role |
 |---|---|
-| **RepoAnalystAgent** | Walks the repo tree, scores content freshness, maps existing files against the taxonomy, and produces a prioritised improvement plan. |
-| **ContentScoutAgent** | Runs parallel searches across Tavily (web), arXiv (papers), YouTube (tutorials), and GitHub (repos). Filters blocked/paywalled domains, deduplicates, and scores relevance with the LLM. |
-| **SynthesisEngineAgent** | Converts discovered items into structured Markdown files grouped by topic. Uses Gemini to write overviews, resource lists, and project suggestions. |
+| **RepoAnalystAgent** | Walks the repo tree, scores content freshness in parallel via `asyncio.gather`, maps files against the taxonomy, and loads prior knowledge from the DB to prioritise genuinely missing or low-quality topics. |
+| **ContentScoutAgent** | Runs parallel searches across Tavily, arXiv, YouTube, and GitHub. Allocates result slots to each source proportionally to historical relevance scores. Filters blocked/paywalled domains, deduplicates, and scores relevance with the LLM. |
+| **SynthesisEngineAgent** | Converts discovered items into Markdown files concurrently. For existing files, reads the current content from GitHub and sends it to the LLM with a merge prompt (using a higher token budget) rather than always creating new files. |
 | **QAValidatorAgent** | Runs 5 checks per file (see [Quality Gate](#quality-gate)). Auto-fixes minor formatting issues. Produces a 0–100 composite score and a PASS/FAIL decision. |
 | **PublisherAgent** | Creates a timestamped branch, commits all approved files, and opens a Pull Request with a structured description and change manifest. |
+| **MemoryUpdateAgent** | Post-publish agent that writes topic coverage, source quality statistics, and per-agent timing back to PostgreSQL so future runs start smarter. |
+
+---
+
+## Persistent Memory & Self-Improvement
+
+RepoSentinel maintains four persistent DB tables across runs:
+
+| Table | What it stores |
+|---|---|
+| `repo_knowledge` | Per-topic: last covered date, best quality score, file paths. Used to skip recently-covered high-quality topics and prioritise weak ones. |
+| `topic_history` | Append-only log of every topic touched per run, with action and quality score. |
+| `source_quality` | Running EMA of relevance scores per source (Tavily, arXiv, YouTube, GitHub). Drives adaptive slot allocation — better sources get more result slots over time. |
+| `run_metrics` | Per-run KPIs: quality score, files created/updated, topics covered, per-agent timing. Surfaced via the `/metrics` API. |
+
+This creates a feedback loop: each run's results improve the next run's gap analysis, source allocation, and in-place update decisions.
+
+---
+
+## Monitoring API
+
+The FastAPI service (`api.py`) exposes monitoring endpoints alongside the approval webhook:
+
+| Endpoint | Description |
+|---|---|
+| `GET /health` | Liveness check — verifies DB connectivity and returns the last run's status. |
+| `GET /metrics?limit=20` | KPIs for the last N completed runs (quality score, file counts, per-agent timing). |
+| `GET /runs?limit=20` | Paginated list of pipeline runs with status. |
+| `GET /runs/{run_id}` | Full detail for a single run including all per-agent outputs. |
+| `GET /knowledge` | Current topic knowledge state — all topics with quality scores, coverage dates, and source quality breakdown. |
+| `GET /approve?token=…&action=approve` | Human approval webhook (existing). |
 
 ---
 
@@ -87,11 +131,12 @@ reposentinel/
 ├── src/reposentinel/
 │   ├── agents/
 │   │   ├── orchestrator.py      # LangGraph StateGraph — main DAG
-│   │   ├── repo_analyst.py      # Gap analysis vs taxonomy
-│   │   ├── content_scout.py     # Multi-source content discovery
-│   │   ├── synthesis_engine.py  # LLM Markdown generation
+│   │   ├── repo_analyst.py      # Gap analysis + parallel freshness scoring
+│   │   ├── content_scout.py     # Multi-source discovery + adaptive allocation
+│   │   ├── synthesis_engine.py  # Parallel LLM synthesis + in-place updates
 │   │   ├── qa_validator.py      # 5-check quality gate
 │   │   ├── publisher.py         # Branch + PR via GitHub API
+│   │   ├── memory_update.py     # Post-publish memory persistence
 │   │   └── base.py              # BaseAgent interface
 │   ├── config/
 │   │   ├── settings.py          # Pydantic-settings (all env vars)
@@ -100,8 +145,10 @@ reposentinel/
 │   │   └── core.py              # All Pydantic models and enums
 │   ├── services/
 │   │   ├── github_client.py     # PyGithub wrapper
-│   │   ├── state_store.py       # PostgreSQL run state (psycopg2)
+│   │   ├── state_store.py       # PostgreSQL run state + schema DDL
+│   │   ├── memory_store.py      # Persistent cross-run memory (v2)
 │   │   └── email_gateway.py     # SMTP send + approval polling
+│   ├── api.py                   # FastAPI — approval webhook + monitoring endpoints
 │   └── utils/
 │       └── logging.py           # structlog JSON logging
 ├── tests/                       # pytest unit tests (all LLM/HTTP mocked)
@@ -172,6 +219,10 @@ MAX_TOKENS_PER_CALL=4096
 
 # Database
 DATABASE_URL=postgresql://user:pass@host:5432/reposentinel
+
+# Memory & self-improvement (v2)
+MEMORY_ENABLED=true          # set to false to disable cross-run learning
+SYNTHESIS_MAX_TOKENS=8192    # token budget for in-place merge prompts
 ```
 
 ---
@@ -223,6 +274,8 @@ RepoSentinel is deployed on [Railway](https://railway.app) as a one-shot service
 6. To **trigger a run**: go to the service in Railway dashboard → **Deployments** → **Deploy** (or configure a Cron Job schedule in the Railway dashboard settings).
 
 The container runs the pipeline once and exits. `restartPolicyType = "NEVER"` in `railway.toml` ensures it does not restart automatically.
+
+**DB tables** are created automatically on first run (via `initialise_schema()` at startup). The API service also creates them on boot, so hitting any `/health` or `/knowledge` endpoint before a pipeline run is safe.
 
 ---
 
