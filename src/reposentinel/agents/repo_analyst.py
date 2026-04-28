@@ -26,6 +26,7 @@ from reposentinel.schemas.core import (
     RepoAnalystOutput,
 )
 from reposentinel.services.github_client import GitHubClient
+from reposentinel.services.memory_store import MemoryStore
 from reposentinel.utils.logging import get_logger
 
 log = get_logger(__name__)
@@ -38,9 +39,15 @@ _PKG_DIR = _pl.Path(__file__).parent.parent  # src/reposentinel/
 class RepoAnalystAgent(BaseAgent):
     """Deep-inspect the repository; emit a prioritised improvement plan."""
 
-    def __init__(self, github_client: GitHubClient, settings: Settings) -> None:
+    def __init__(
+        self,
+        github_client: GitHubClient,
+        settings: Settings,
+        memory_store: Optional[MemoryStore] = None,
+    ) -> None:
         self._gh = github_client
         self._s = settings
+        self._memory = memory_store
         self._llm = self._build_llm()
         self._taxonomy = self._load_taxonomy()
 
@@ -66,8 +73,20 @@ class RepoAnalystAgent(BaseAgent):
         head_sha = self._gh.get_latest_commit_sha(context.target_branch)
 
         inventory = self._build_inventory(tree, context.target_branch)
-        freshness = self._score_freshness(inventory, context.target_branch)
-        gap_analysis = await self._identify_gaps(inventory)
+        freshness = await self._score_freshness_parallel(inventory, context.target_branch)
+
+        # Load cross-run memory to inform the gap analysis
+        prior_knowledge: dict = {}
+        if self._memory and self._s.memory_enabled:
+            all_topics = [t["name"] for t in self._taxonomy]
+            prior_knowledge = self._memory.get_repo_knowledge(all_topics)
+            log.info(
+                "repo_analyst.prior_knowledge_loaded",
+                run_id=context.run_id,
+                known_topics=len(prior_knowledge),
+            )
+
+        gap_analysis = await self._identify_gaps(inventory, prior_knowledge)
         improvement_plan = self._generate_improvement_plan(gap_analysis, inventory)
 
         elapsed_ms = int((time.monotonic() - t0) * 1000)
@@ -166,21 +185,20 @@ class RepoAnalystAgent(BaseAgent):
     def _score_freshness(
         self, inventory: List[ContentItem], branch: str
     ) -> List[FreshnessEntry]:
-        """Score each file's freshness (1.0 = updated today, 0.0 = never / very old)."""
+        """Score a single file's freshness (1.0 = updated today, 0.0 = very old)."""
         from datetime import datetime, timezone
 
         entries: List[FreshnessEntry] = []
         for item in inventory:
             last_mod_str = self._gh.get_file_last_modified(item.path, branch)
             days: Optional[int] = None
-            score = 0.5  # default for unknown
+            score = 0.5
 
             if last_mod_str:
                 try:
                     last_mod = datetime.fromisoformat(last_mod_str.replace("Z", "+00:00"))
                     delta = datetime.now(timezone.utc) - last_mod
                     days = delta.days
-                    # Freshness decays over 365 days
                     score = max(0.0, 1.0 - days / 365)
                 except ValueError:
                     pass
@@ -194,7 +212,47 @@ class RepoAnalystAgent(BaseAgent):
             )
         return entries
 
-    async def _identify_gaps(self, inventory: List[ContentItem]) -> List[GapItem]:
+    async def _score_freshness_parallel(
+        self, inventory: List[ContentItem], branch: str
+    ) -> List[FreshnessEntry]:
+        """Parallel freshness scoring using asyncio.gather over batched groups."""
+        import asyncio
+        from datetime import datetime, timezone
+
+        async def _score_one(item: ContentItem) -> FreshnessEntry:
+            loop = asyncio.get_event_loop()
+            last_mod_str = await loop.run_in_executor(
+                None, self._gh.get_file_last_modified, item.path, branch
+            )
+            days: Optional[int] = None
+            score = 0.5
+            if last_mod_str:
+                try:
+                    last_mod = datetime.fromisoformat(last_mod_str.replace("Z", "+00:00"))
+                    delta = datetime.now(timezone.utc) - last_mod
+                    days = delta.days
+                    score = max(0.0, 1.0 - days / 365)
+                except ValueError:
+                    pass
+            return FreshnessEntry(
+                path=item.path,
+                days_since_update=days,
+                freshness_score=round(score, 3),
+            )
+
+        results = await asyncio.gather(*[_score_one(item) for item in inventory], return_exceptions=True)
+        entries: List[FreshnessEntry] = []
+        for item, result in zip(inventory, results):
+            if isinstance(result, Exception):
+                log.warning("repo_analyst.freshness_failed", path=item.path, error=str(result))
+                entries.append(FreshnessEntry(path=item.path, freshness_score=0.5))
+            else:
+                entries.append(result)  # type: ignore[arg-type]
+        return entries
+
+    async def _identify_gaps(
+        self, inventory: List[ContentItem], prior_knowledge: Optional[dict] = None
+    ) -> List[GapItem]:
         """Compare existing topics against the taxonomy using the LLM."""
         covered_topics = set()
         for item in inventory:
@@ -205,6 +263,20 @@ class RepoAnalystAgent(BaseAgent):
             default_flow_style=False,
         )
         covered_str = "\n".join(f"- {t}" for t in sorted(covered_topics)) or "None detected"
+
+        prior_block = ""
+        if prior_knowledge:
+            lines = []
+            for topic, info in prior_knowledge.items():
+                score = info.get("best_quality_score", 0)
+                last = info.get("last_covered_at", "unknown")
+                lines.append(f"- {topic}: quality={score:.0f}/100, last covered={last}")
+            prior_block = (
+                "\n\nPreviously covered topics (with quality scores from past runs):\n"
+                + "\n".join(lines)
+                + "\n\nTopics with quality < 70 need improvement and should be rated higher priority. "
+                "Topics with quality >= 80 covered within the last 30 days can be skipped (P3 or omit)."
+            )
 
         system = SystemMessage(
             content=(
@@ -218,7 +290,8 @@ class RepoAnalystAgent(BaseAgent):
         human = HumanMessage(
             content=(
                 f"Target taxonomy:\n{taxonomy_str}\n\n"
-                f"Currently covered topics:\n{covered_str}\n\n"
+                f"Currently covered topics:\n{covered_str}"
+                f"{prior_block}\n\n"
                 "What is missing or under-represented?"
             )
         )

@@ -55,6 +55,29 @@ class Priority(str, Enum):
 # Core agent I/O
 # ---------------------------------------------------------------------------
 
+class TopicMemoryEntry(BaseModel):
+    """Prior-run knowledge for a single topic."""
+
+    topic: str
+    last_covered_at: Optional[datetime] = None
+    last_run_id: Optional[str] = None
+    best_quality_score: float = 0.0
+    file_paths: List[str] = Field(default_factory=list)
+    classification: str = "new"  # new | refresh | skip
+
+
+class RunMetrics(BaseModel):
+    """KPIs persisted after each completed run."""
+
+    run_id: str
+    quality_score: float = 0.0
+    files_created: int = 0
+    files_updated: int = 0
+    topics_covered: List[str] = Field(default_factory=list)
+    agent_timings_ms: Dict[str, int] = Field(default_factory=dict)
+    human_approved: Optional[bool] = None
+
+
 class AgentContext(BaseModel):
     """Context threaded through the pipeline from agent to agent."""
 
@@ -64,6 +87,10 @@ class AgentContext(BaseModel):
     payload: Dict[str, Any] = Field(
         default_factory=dict,
         description="Structured data produced by the previous agent",
+    )
+    prior_knowledge: Dict[str, Any] = Field(
+        default_factory=dict,
+        description="Cross-run memory: topic coverage, source quality, etc.",
     )
 
 

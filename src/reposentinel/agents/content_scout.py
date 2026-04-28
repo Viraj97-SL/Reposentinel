@@ -25,6 +25,7 @@ from reposentinel.schemas.core import (
     SourceStatistics,
 )
 from reposentinel.services.github_client import GitHubClient
+from reposentinel.services.memory_store import MemoryStore
 from reposentinel.utils.logging import get_logger
 
 log = get_logger(__name__)
@@ -70,11 +71,15 @@ class ContentScoutAgent(BaseAgent):
         self,
         settings: Settings,
         github_client: GitHubClient,
+        memory_store: Optional[MemoryStore] = None,
     ) -> None:
         self._s = settings
         self._gh = github_client
+        self._memory = memory_store
         self._llm = self._build_llm()
         self._search_log: List[Dict[str, Any]] = []
+        # Per-run source allocation (slots), updated from memory at execute() time
+        self._source_slots: Dict[str, int] = {}
 
     # ------------------------------------------------------------------
     # BaseAgent interface
@@ -90,10 +95,31 @@ class ContentScoutAgent(BaseAgent):
     async def validate_input(self, context: AgentContext) -> bool:
         return bool(context.payload.get("improvement_plan"))
 
+    def _compute_source_slots(self, quality: Dict[str, float]) -> Dict[str, int]:
+        """Allocate search result slots proportionally to historical relevance."""
+        base = self._s.max_results_per_source
+        sources = ["tavily", "arxiv", "youtube", "github"]
+        if not quality:
+            return {s: base for s in sources}
+        total_q = sum(quality.get(s, 0.5) for s in sources) or 1.0
+        slots = {}
+        for s in sources:
+            q = quality.get(s, 0.5)
+            slots[s] = max(1, round(base * 4 * q / total_q))
+        return slots
+
     async def execute(self, context: AgentContext) -> AgentOutput:
         log.info("content_scout.started", run_id=context.run_id)
         t0 = time.monotonic()
         self._search_log = []
+
+        # Load source quality history from memory for adaptive allocation
+        if self._memory and self._s.memory_enabled:
+            source_quality = self._memory.get_source_quality()
+            self._source_slots = self._compute_source_slots(source_quality)
+            log.info("content_scout.source_slots", slots=self._source_slots)
+        else:
+            self._source_slots = {}
 
         plan: List[Dict] = context.payload.get("improvement_plan", [])
         top_items = [ImprovementAction(**p) for p in plan[: self._s.max_results_per_source * 2]]
@@ -169,6 +195,9 @@ class ContentScoutAgent(BaseAgent):
     # Source implementations
     # ------------------------------------------------------------------
 
+    def _slots(self, source: str) -> int:
+        return self._source_slots.get(source, self._s.max_results_per_source)
+
     async def _search_tavily(self, query: str, topic: str) -> List[DiscoveredItem]:
         if not self._s.tavily_api_key:
             return []
@@ -178,7 +207,7 @@ class ContentScoutAgent(BaseAgent):
             client = TavilyClient(api_key=self._s.tavily_api_key)
             resp = client.search(
                 query=query,
-                max_results=self._s.max_results_per_source,
+                max_results=self._slots("tavily"),
                 include_answer=False,
             )
             items = []
@@ -203,7 +232,7 @@ class ContentScoutAgent(BaseAgent):
         encoded = quote_plus(query)
         url = (
             f"https://export.arxiv.org/api/query?search_query=all:{encoded}"
-            f"&max_results={self._s.max_results_per_source}&sortBy=submittedDate&sortOrder=descending"
+            f"&max_results={self._slots('arxiv')}&sortBy=submittedDate&sortOrder=descending"
         )
         try:
             async with httpx.AsyncClient(timeout=15) as client:
@@ -241,7 +270,7 @@ class ContentScoutAgent(BaseAgent):
         url = (
             "https://www.googleapis.com/youtube/v3/search"
             f"?part=snippet&q={encoded}&type=video"
-            f"&maxResults={self._s.max_results_per_source}"
+            f"&maxResults={self._slots('youtube')}"
             f"&key={self._s.youtube_api_key}"
             "&relevanceLanguage=en&videoCategoryId=27"
         )
@@ -271,7 +300,7 @@ class ContentScoutAgent(BaseAgent):
             return []
 
     async def _search_github(self, query: str, topic: str) -> List[DiscoveredItem]:
-        results = self._gh.search_repositories(query + " machine-learning", self._s.max_results_per_source)
+        results = self._gh.search_repositories(query + " machine-learning", self._slots("github"))
         items = [
             DiscoveredItem(
                 title=r["title"],

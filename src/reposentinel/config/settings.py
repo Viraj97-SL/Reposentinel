@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     # Database
     database_url: str = "postgresql://postgres:postgres@localhost:5432/reposentinel"
 
+    # Memory & self-improvement
+    memory_enabled: bool = True
+    synthesis_max_tokens: int = 8192  # higher headroom for in-place merge prompts
+
     @property
     def github_repo_name(self) -> str:
         """Extract 'owner/repo' from the full GitHub URL."""

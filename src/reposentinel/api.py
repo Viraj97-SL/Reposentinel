@@ -1,13 +1,19 @@
 import asyncio
 import os
+from typing import Any, Dict, List, Optional
+
 from fastapi import FastAPI, HTTPException, BackgroundTasks
 from fastapi.responses import HTMLResponse
-from reposentinel.services.state_store import StateStore
+
 from reposentinel.schemas.core import ApprovalStatus
+from reposentinel.services.memory_store import MemoryStore
+from reposentinel.services.state_store import StateStore
 
-app = FastAPI(title="RepoSentinel Approval API")
+app = FastAPI(title="RepoSentinel API", version="2.0.0")
 
-store = StateStore(os.environ["DATABASE_URL"])
+_db_url = os.environ["DATABASE_URL"]
+store = StateStore(_db_url)
+memory = MemoryStore(_db_url)
 
 
 def _run_publish(run_id: str) -> None:
@@ -17,6 +23,10 @@ def _run_publish(run_id: str) -> None:
     asyncio.run(orchestrator.publish_approved_run(run_id))
 
 
+# ---------------------------------------------------------------------------
+# Approval flow (existing)
+# ---------------------------------------------------------------------------
+
 @app.get("/approve", response_class=HTMLResponse)
 def approve_pr(token: str, action: str, background_tasks: BackgroundTasks):
     if action not in ["approve", "reject"]:
@@ -25,7 +35,6 @@ def approve_pr(token: str, action: str, background_tasks: BackgroundTasks):
     target_status = ApprovalStatus.APPROVED if action == "approve" else ApprovalStatus.REJECTED
 
     try:
-        # Resolve run_id before updating so we can pass it to the publisher.
         run_id = store.get_run_id_from_token(token)
         if not run_id:
             raise HTTPException(status_code=404, detail="Token not found or already processed.")
@@ -35,7 +44,6 @@ def approve_pr(token: str, action: str, background_tasks: BackgroundTasks):
             raise HTTPException(status_code=404, detail="Token expired or already processed.")
 
         if action == "approve":
-            # Resume from the saved validation data — no full pipeline re-run.
             background_tasks.add_task(_run_publish, run_id)
 
         status_value = "approved" if action == "approve" else "rejected"
@@ -54,3 +62,103 @@ def approve_pr(token: str, action: str, background_tasks: BackgroundTasks):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# ---------------------------------------------------------------------------
+# Monitoring endpoints (new in v2)
+# ---------------------------------------------------------------------------
+
+@app.get("/health")
+def health() -> Dict[str, Any]:
+    """Liveness check: verify DB connectivity and surface last run status."""
+    try:
+        store.connect()
+        recent = store.list_recent_runs(limit=1)
+        last_status = recent[0]["status"] if recent else "no_runs"
+        return {"status": "ok", "last_run_status": last_status}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"DB unreachable: {exc}")
+    finally:
+        store.close()
+
+
+@app.get("/metrics")
+def metrics(limit: int = 20) -> List[Dict[str, Any]]:
+    """Return KPIs for the last N completed runs (quality score, timing, file counts)."""
+    try:
+        memory.connect()
+        rows = memory.get_historical_quality(limit=limit)
+        for row in rows:
+            for k, v in row.items():
+                if hasattr(v, "isoformat"):
+                    row[k] = v.isoformat()
+        return rows
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+    finally:
+        memory.close()
+
+
+@app.get("/runs")
+def list_runs(limit: int = 20, offset: int = 0) -> Dict[str, Any]:
+    """Paginated list of pipeline runs with status."""
+    try:
+        store.connect()
+        rows = store.list_recent_runs(limit=limit)
+        for row in rows:
+            for k, v in row.items():
+                if hasattr(v, "isoformat"):
+                    row[k] = v.isoformat()
+        return {"runs": rows, "limit": limit, "offset": offset}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+    finally:
+        store.close()
+
+
+@app.get("/runs/{run_id}")
+def get_run(run_id: str) -> Dict[str, Any]:
+    """Full detail for a single run including per-agent outputs."""
+    try:
+        store.connect()
+        run = store.get_run(run_id)
+        if not run:
+            raise HTTPException(status_code=404, detail=f"Run {run_id} not found")
+        for k, v in run.items():
+            if hasattr(v, "isoformat"):
+                run[k] = v.isoformat()
+        agents = ["repo_analyst", "content_scout", "synthesis_engine", "qa_validator", "publisher"]
+        agent_outputs: Dict[str, Any] = {}
+        for agent in agents:
+            output = store.get_agent_output(run_id, agent)
+            if output is not None:
+                agent_outputs[agent] = output
+        return {"run": run, "agent_outputs": agent_outputs}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+    finally:
+        store.close()
+
+
+@app.get("/knowledge")
+def get_knowledge() -> Dict[str, Any]:
+    """Current repo knowledge state: all topics with quality scores and coverage dates."""
+    try:
+        memory.connect()
+        rows = memory.get_all_knowledge()
+        for row in rows:
+            for k, v in row.items():
+                if hasattr(v, "isoformat"):
+                    row[k] = v.isoformat()
+        source_quality = memory.get_source_quality()
+        return {
+            "topics": rows,
+            "source_quality": source_quality,
+            "total_topics": len(rows),
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+    finally:
+        memory.close()

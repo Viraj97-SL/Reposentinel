@@ -11,10 +11,11 @@ from reposentinel.schemas.core import AgentContext, AgentStatus, DiscoveredItem
 
 
 @pytest.fixture()
-def agent(settings, mock_llm):
+def agent(settings, mock_llm, mock_github_client):
     with patch("reposentinel.agents.synthesis_engine.ChatGoogleGenerativeAI", return_value=mock_llm):
-        a = SynthesisEngineAgent(settings=settings)
+        a = SynthesisEngineAgent(settings=settings, github_client=mock_github_client)
         a._llm = mock_llm
+        a._high_token_llm = mock_llm
         return a
 
 
@@ -137,3 +138,51 @@ class TestSynthesisEngineAgent:
         urls = [c.url for c in citations]
         assert "https://a.com" in urls
         assert "https://b.com" in urls
+
+    @pytest.mark.asyncio
+    async def test_synthesize_section_update_uses_existing_content(self, agent, mock_llm):
+        """When existing_content is provided, the update system prompt is used."""
+        mock_llm.ainvoke.return_value = MagicMock(content="# Updated\n\nMerged content.")
+        items = [
+            DiscoveredItem(title="New Resource", url="https://new.com", source="tavily",
+                           gap_topic="DL", summary="New summary.")
+        ]
+        existing = "# Deep Learning\n\nOld content.\n"
+        content, citations = await agent._synthesize_section("Deep Learning", items, "update",
+                                                              existing_content=existing)
+        assert mock_llm.ainvoke.called
+        call_args = mock_llm.ainvoke.call_args[0][0]
+        human_msg = call_args[1].content
+        assert "EXISTING CONTENT" in human_msg
+        assert len(citations) == 1
+
+    @pytest.mark.asyncio
+    async def test_execute_reads_existing_file_for_update(self, agent, mock_llm, mock_github_client):
+        """execute() fetches existing file content for files already in the inventory."""
+        mock_llm.ainvoke.return_value = MagicMock(content="# Updated\n\nMerged.\n")
+        existing_path = "docs/deep_learning/README.md"
+        mock_github_client.get_file_content.return_value = "# Deep Learning\n\nOld content.\n"
+
+        ctx = AgentContext(
+            run_id="test-update",
+            repo_url="https://github.com/x/y",
+            target_branch="main",
+            payload={
+                "improvement_plan": [
+                    {"action": "update", "target_path": existing_path,
+                     "topic": "Deep Learning", "priority": "P1", "estimated_effort": "medium"},
+                ],
+                "discovered_content": [
+                    {"title": "Guide", "url": "https://example.com/dl", "source": "tavily",
+                     "summary": "A guide.", "relevance_score": 0.9, "gap_topic": "Deep Learning"},
+                ],
+                "content_inventory": [
+                    {"path": existing_path, "file_type": "markdown", "word_count": 50, "topics": ["Deep Learning"]},
+                ],
+            },
+        )
+        output = await agent.execute(ctx)
+        assert output.status == AgentStatus.SUCCESS
+        assert existing_path in output.data["generated_files"]
+        manifest = output.data["change_manifest"]
+        assert any(e["action"] == "update" for e in manifest)

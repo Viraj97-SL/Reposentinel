@@ -55,6 +55,44 @@ CREATE TABLE IF NOT EXISTS content_inventory_cache (
     inventory_json JSONB,
     created_at     TIMESTAMP   DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS repo_knowledge (
+    topic              VARCHAR(200) PRIMARY KEY,
+    last_covered_at    TIMESTAMP,
+    last_run_id        VARCHAR(36),
+    best_quality_score FLOAT   DEFAULT 0,
+    file_paths         JSONB   DEFAULT '[]',
+    notes              TEXT    DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS topic_history (
+    history_id    SERIAL      PRIMARY KEY,
+    run_id        VARCHAR(36) REFERENCES pipeline_runs(run_id),
+    topic         VARCHAR(200),
+    file_path     TEXT,
+    action        VARCHAR(20),
+    quality_score FLOAT,
+    created_at    TIMESTAMP   DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS source_quality (
+    source          VARCHAR(50) PRIMARY KEY,
+    total_used      INTEGER   DEFAULT 0,
+    avg_relevance   FLOAT     DEFAULT 0.5,
+    last_updated_at TIMESTAMP DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS run_metrics (
+    run_id           VARCHAR(36) PRIMARY KEY REFERENCES pipeline_runs(run_id),
+    quality_score    FLOAT,
+    files_created    INTEGER   DEFAULT 0,
+    files_updated    INTEGER   DEFAULT 0,
+    topics_covered   JSONB     DEFAULT '[]',
+    total_tokens     INTEGER   DEFAULT 0,
+    agent_timings_ms JSONB     DEFAULT '{}',
+    human_approved   BOOLEAN,
+    recorded_at      TIMESTAMP DEFAULT NOW()
+);
 """
 
 
