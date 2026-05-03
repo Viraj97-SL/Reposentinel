@@ -33,6 +33,10 @@ class MemoryStore:
         self._conn = psycopg2.connect(self._url)
         self._conn.autocommit = False
 
+    def initialise_schema(self) -> None:
+        """No-op: memory tables are created by StateStore.initialise_schema()."""
+        log.debug("memory_store.schema_managed_by_state_store")
+
     def close(self) -> None:
         if self._conn and not self._conn.closed:
             self._conn.close()
@@ -208,6 +212,21 @@ class MemoryStore:
     def get_all_knowledge(self) -> List[Dict[str, Any]]:
         with self._cursor() as cur:
             cur.execute("SELECT * FROM repo_knowledge ORDER BY last_covered_at DESC")
+            return [dict(r) for r in cur.fetchall()]
+
+    def get_all_semantic_topics(self) -> List[Dict[str, Any]]:
+        """Return topic history entries for semantic context (reuses topic_history table)."""
+        with self._cursor() as cur:
+            cur.execute(
+                """
+                SELECT topic, MAX(quality_score) AS best_quality_score,
+                       MAX(created_at) AS last_covered_at,
+                       COUNT(*) AS coverage_count
+                FROM topic_history
+                GROUP BY topic
+                ORDER BY last_covered_at DESC
+                """
+            )
             return [dict(r) for r in cur.fetchall()]
 
     # ------------------------------------------------------------------

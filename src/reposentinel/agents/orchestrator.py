@@ -1,4 +1,9 @@
-"""Orchestrator — LangGraph DAG coordinating the full RepoSentinel pipeline.
+"""Orchestrator — LangGraph DAG coordinating the full RepoSentinel v3 pipeline.
+
+Architecture:
+  load_memory → plan → analyze_repo → scout_content → synthesize → validate
+  → await_approval → [webhook] → publish → update_memory → post_run_analyst → END
+  handle_failure → post_run_analyst → END
 
 Entry point: ``python -m reposentinel.agents.orchestrator``
 """
@@ -11,20 +16,28 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, Optional
 
-from langgraph.graph import StateGraph, END
+from langgraph.graph import END, StateGraph
 from typing_extensions import TypedDict
 
 from reposentinel.agents.content_scout import ContentScoutAgent
 from reposentinel.agents.memory_update import MemoryUpdateAgent
+from reposentinel.agents.planner import PlannerAgent
+from reposentinel.agents.post_run_analyst import PostRunAnalystAgent
 from reposentinel.agents.publisher import PublisherAgent
 from reposentinel.agents.qa_validator import QAValidatorAgent
 from reposentinel.agents.repo_analyst import RepoAnalystAgent
 from reposentinel.agents.synthesis_engine import SynthesisEngineAgent
 from reposentinel.config.settings import get_settings
-from reposentinel.schemas.core import AgentContext, AgentStatus, ApprovalStatus, PipelineStatus
+from reposentinel.schemas.core import (
+    AgentContext,
+    AgentStatus,
+    ApprovalStatus,
+    PipelineStatus,
+)
 from reposentinel.services.email_gateway import EmailGateway
 from reposentinel.services.github_client import GitHubClient
 from reposentinel.services.memory_store import MemoryStore
+from reposentinel.services.ml_scorer import MLScorer
 from reposentinel.services.state_store import StateStore
 from reposentinel.utils.logging import bind_run_context, clear_run_context, configure_logging, get_logger
 
@@ -39,15 +52,19 @@ class PipelineState(TypedDict):
     run_id: str
     repo_url: str
     target_branch: str
-    # Per-agent outputs (all optional until the agent runs)
+    # Per-agent outputs (all Optional until the agent runs)
     prior_knowledge: Optional[Dict[str, Any]]
+    run_plan: Optional[Dict[str, Any]]            # PlannerAgent
     repo_analyst_data: Optional[Dict[str, Any]]
     content_scout_data: Optional[Dict[str, Any]]
     synthesis_data: Optional[Dict[str, Any]]
     validation_data: Optional[Dict[str, Any]]
     approval_status: Optional[str]
     publisher_data: Optional[Dict[str, Any]]
+    post_run_analysis: Optional[Dict[str, Any]]   # PostRunAnalystAgent
+    # Accumulated metrics
     agent_timings_ms: Dict[str, int]
+    total_tokens: int
     # Control
     retry_count: int
     error: Optional[str]
@@ -67,13 +84,22 @@ class Orchestrator:
         self._memory = MemoryStore(self._s.database_url)
         self._gh = GitHubClient(self._s.github_pat, self._s.github_repo_url)
         self._email = EmailGateway(self._s, self._store)
+        self._ml_scorer = MLScorer(self._store)
 
-        self._repo_analyst = RepoAnalystAgent(self._gh, self._s, self._memory)
-        self._content_scout = ContentScoutAgent(self._s, self._gh, self._memory)
+        # Agents
+        self._planner = PlannerAgent(self._s, self._memory, self._store)
+        self._repo_analyst = RepoAnalystAgent(self._gh, self._s, self._memory, state_store=self._store)
+        self._content_scout = ContentScoutAgent(self._s, self._gh, self._memory, state_store=self._store)
         self._synthesis = SynthesisEngineAgent(self._s, self._gh, self._memory)
         self._qa_validator = QAValidatorAgent(self._s)
         self._publisher = PublisherAgent(self._s, self._gh)
-        self._memory_update = MemoryUpdateAgent(self._memory)
+        self._memory_update = MemoryUpdateAgent(self._memory, state_store=self._store)
+        self._post_run_analyst = PostRunAnalystAgent(self._s, self._memory, self._store)
+
+        # Wire state_store into agents that need DB logging
+        for agent in (self._planner, self._repo_analyst, self._content_scout,
+                      self._synthesis, self._post_run_analyst):
+            agent.set_state_store(self._store)
 
         self._app = self._build_graph()
 
@@ -85,6 +111,7 @@ class Orchestrator:
         workflow = StateGraph(PipelineState)
 
         workflow.add_node("load_memory", self._node_load_memory)
+        workflow.add_node("plan", self._node_plan)
         workflow.add_node("analyze_repo", self._node_analyze_repo)
         workflow.add_node("scout_content", self._node_scout_content)
         workflow.add_node("synthesize", self._node_synthesize)
@@ -92,10 +119,12 @@ class Orchestrator:
         workflow.add_node("await_approval", self._node_await_approval)
         workflow.add_node("publish", self._node_publish)
         workflow.add_node("update_memory", self._node_update_memory)
+        workflow.add_node("post_run_analyst", self._node_post_run_analyst)
         workflow.add_node("handle_failure", self._node_handle_failure)
 
         workflow.set_entry_point("load_memory")
-        workflow.add_edge("load_memory", "analyze_repo")
+        workflow.add_edge("load_memory", "plan")
+        workflow.add_edge("plan", "analyze_repo")
         workflow.add_edge("analyze_repo", "scout_content")
         workflow.add_edge("scout_content", "synthesize")
         workflow.add_edge("synthesize", "validate")
@@ -113,8 +142,9 @@ class Orchestrator:
         workflow.add_edge("await_approval", END)
 
         workflow.add_edge("publish", "update_memory")
-        workflow.add_edge("update_memory", END)
-        workflow.add_edge("handle_failure", END)
+        workflow.add_edge("update_memory", "post_run_analyst")
+        workflow.add_edge("post_run_analyst", END)
+        workflow.add_edge("handle_failure", "post_run_analyst")
 
         return workflow.compile()
 
@@ -123,28 +153,55 @@ class Orchestrator:
     # ------------------------------------------------------------------
 
     async def _node_load_memory(self, state: PipelineState) -> dict:
-        """Load cross-run knowledge before analysis begins."""
         if not self._s.memory_enabled:
             return {"prior_knowledge": {}}
         try:
             source_quality = self._memory.get_source_quality()
             known_topics = self._memory.get_all_knowledge()
+            semantic_topics = self._memory.get_all_semantic_topics()
             prior = {
                 "source_quality": source_quality,
                 "known_topics": {r["topic"]: r for r in known_topics},
+                "semantic_topics": {r["topic"]: r for r in semantic_topics},
             }
             log.info(
                 "orchestrator.memory_loaded",
                 run_id=state["run_id"],
                 known_topics=len(known_topics),
+                semantic_topics=len(semantic_topics),
             )
             return {"prior_knowledge": prior}
         except Exception as exc:
             log.warning("orchestrator.memory_load_failed", error=str(exc))
             return {"prior_knowledge": {}}
 
-    async def _node_analyze_repo(self, state: PipelineState) -> dict:
+    async def _node_plan(self, state: PipelineState) -> dict:
+        if not self._s.memory_enabled:
+            return {"run_plan": {}}
         ctx = self._make_context(state, prior_knowledge=state.get("prior_knowledge") or {})
+        self._update_status(state["run_id"], PipelineStatus.PLANNING, "planner")
+        t0 = asyncio.get_event_loop().time()
+        try:
+            output = await self._planner.execute(ctx)
+            self._save_output(state["run_id"], output, ctx.payload)
+            elapsed = int((asyncio.get_event_loop().time() - t0) * 1000)
+            log.info("orchestrator.plan_ready", run_id=state["run_id"], strategies=len(output.data.get("strategies", [])))
+            return {
+                "run_plan": output.data,
+                "status": PipelineStatus.PLANNING.value,
+                "agent_timings_ms": {**state.get("agent_timings_ms", {}), "planner": elapsed},
+                "total_tokens": state.get("total_tokens", 0) + getattr(output, "total_tokens", 0),
+            }
+        except Exception as exc:
+            log.warning("orchestrator.planner_failed_using_default", error=str(exc))
+            return {"run_plan": {}}
+
+    async def _node_analyze_repo(self, state: PipelineState) -> dict:
+        ctx = self._make_context(
+            state,
+            payload={"run_plan": state.get("run_plan") or {}},
+            prior_knowledge=state.get("prior_knowledge") or {},
+        )
         self._update_status(state["run_id"], PipelineStatus.ANALYZING, "repo_analyst")
         t0 = asyncio.get_event_loop().time()
         try:
@@ -155,6 +212,7 @@ class Orchestrator:
                 "repo_analyst_data": output.data,
                 "status": PipelineStatus.ANALYZING.value,
                 "agent_timings_ms": {**state.get("agent_timings_ms", {}), "repo_analyst": elapsed},
+                "total_tokens": state.get("total_tokens", 0) + getattr(output, "total_tokens", 0),
             }
         except Exception as exc:
             return self._error_state(state, exc)
@@ -162,7 +220,10 @@ class Orchestrator:
     async def _node_scout_content(self, state: PipelineState) -> dict:
         ctx = self._make_context(
             state,
-            payload=state.get("repo_analyst_data") or {},
+            payload={
+                **(state.get("repo_analyst_data") or {}),
+                "run_plan": state.get("run_plan") or {},
+            },
             prior_knowledge=state.get("prior_knowledge") or {},
         )
         self._update_status(state["run_id"], PipelineStatus.SCOUTING, "content_scout")
@@ -176,14 +237,23 @@ class Orchestrator:
                 "content_scout_data": merged,
                 "status": PipelineStatus.SCOUTING.value,
                 "agent_timings_ms": {**state.get("agent_timings_ms", {}), "content_scout": elapsed},
+                "total_tokens": state.get("total_tokens", 0) + getattr(output, "total_tokens", 0),
             }
         except Exception as exc:
             return self._error_state(state, exc)
 
     async def _node_synthesize(self, state: PipelineState) -> dict:
+        analyst_data = state.get("repo_analyst_data") or {}
+        # Extract inventory snapshot for cache-backed file reads
+        inventory_snapshot = {
+            item["path"]: item.get("body", "")
+            for item in analyst_data.get("content_inventory", [])
+            if item.get("body")
+        }
         payload = {
-            **(state.get("repo_analyst_data") or {}),
+            **(analyst_data),
             **(state.get("content_scout_data") or {}),
+            "inventory_snapshot": inventory_snapshot,
         }
         ctx = self._make_context(state, payload=payload)
         self._update_status(state["run_id"], PipelineStatus.SYNTHESIZING, "synthesis_engine")
@@ -199,6 +269,7 @@ class Orchestrator:
                 "status": PipelineStatus.SYNTHESIZING.value,
                 "retry_count": new_retry_count,
                 "agent_timings_ms": {**state.get("agent_timings_ms", {}), "synthesis_engine": elapsed},
+                "total_tokens": state.get("total_tokens", 0) + getattr(output, "total_tokens", 0),
             }
         except Exception as exc:
             return self._error_state(state, exc)
@@ -219,6 +290,7 @@ class Orchestrator:
                 "validation_data": output.data,
                 "status": PipelineStatus.VALIDATING.value,
                 "agent_timings_ms": {**state.get("agent_timings_ms", {}), "qa_validator": elapsed},
+                "total_tokens": state.get("total_tokens", 0) + getattr(output, "total_tokens", 0),
             }
         except Exception as exc:
             return self._error_state(state, exc)
@@ -227,22 +299,14 @@ class Orchestrator:
         vdata = state.get("validation_data") or {}
         quality_score = vdata.get("quality_score", 0.0)
         change_manifest = vdata.get("change_manifest", [])
-
         summary = {
             "change_count": len(vdata.get("generated_files", {})),
             "highlights": [e.get("summary", "") for e in change_manifest[:3]],
+            "total_tokens": state.get("total_tokens", 0),
         }
-
-        self._update_status(
-            state["run_id"], PipelineStatus.AWAITING_APPROVAL, "email_gateway"
-        )
+        self._update_status(state["run_id"], PipelineStatus.AWAITING_APPROVAL, "email_gateway")
         self._email.send_approval_email(state["run_id"], summary, quality_score)
-
-        log.info(
-            "pipeline.awaiting_human_approval",
-            run_id=state["run_id"],
-            ttl_hours=self._s.approval_ttl_hours,
-        )
+        log.info("pipeline.awaiting_human_approval", run_id=state["run_id"], ttl_hours=self._s.approval_ttl_hours)
         return {"approval_status": ApprovalStatus.PENDING.value}
 
     async def _node_publish(self, state: PipelineState) -> dict:
@@ -270,7 +334,6 @@ class Orchestrator:
             return self._error_state(state, exc)
 
     async def _node_update_memory(self, state: PipelineState) -> dict:
-        """Post-publish: persist learnings to the memory store."""
         if not self._s.memory_enabled:
             return {}
         vdata = state.get("validation_data") or {}
@@ -282,6 +345,7 @@ class Orchestrator:
             "content_scout_data": scout_data,
             "improvement_plan": analyst_data.get("improvement_plan", []),
             "agent_timings_ms": state.get("agent_timings_ms", {}),
+            "total_tokens": state.get("total_tokens", 0),
             "human_approved": True,
         }
         ctx = self._make_context(state, payload=payload)
@@ -296,17 +360,43 @@ class Orchestrator:
             log.warning("orchestrator.memory_update_failed", error=str(exc))
         return {}
 
+    async def _node_post_run_analyst(self, state: PipelineState) -> dict:
+        if not self._s.memory_enabled:
+            return {}
+        vdata = state.get("validation_data") or {}
+        payload = {
+            "validation_data": vdata,
+            "publisher_data": state.get("publisher_data") or {},
+            "agent_timings_ms": state.get("agent_timings_ms", {}),
+            "total_tokens": state.get("total_tokens", 0),
+            "run_plan": state.get("run_plan"),
+            "error": state.get("error"),
+        }
+        ctx = self._make_context(state, payload=payload)
+        self._update_status(state["run_id"], PipelineStatus.POST_ANALYZING, "post_run_analyst")
+        t0 = asyncio.get_event_loop().time()
+        try:
+            output = await self._post_run_analyst.execute(ctx)
+            self._save_output(state["run_id"], output, {})
+            elapsed = int((asyncio.get_event_loop().time() - t0) * 1000)
+            log.info("orchestrator.post_run_analysis_done", run_id=state["run_id"])
+            return {
+                "post_run_analysis": output.data,
+                "agent_timings_ms": {**state.get("agent_timings_ms", {}), "post_run_analyst": elapsed},
+            }
+        except Exception as exc:
+            log.warning("orchestrator.post_run_analyst_failed", error=str(exc))
+            return {}
+
     async def _node_handle_failure(self, state: PipelineState) -> dict:
         error = state.get("error", "Unknown error")
         log.error("pipeline.failed", run_id=state["run_id"], error=error)
-        self._update_status(
-            state["run_id"], PipelineStatus.FAILED, error_log=error
-        )
+        self._update_status(state["run_id"], PipelineStatus.FAILED, error_log=error)
         self._email.send_failure_notification(state["run_id"], error)
         return {"status": PipelineStatus.FAILED.value}
 
     # ------------------------------------------------------------------
-    # Routing functions
+    # Routing
     # ------------------------------------------------------------------
 
     def _route_after_validation(self, state: PipelineState) -> str:
@@ -315,15 +405,10 @@ class Orchestrator:
         vdata = state.get("validation_data") or {}
         decision = vdata.get("decision", "FAIL")
         retry_count = state.get("retry_count", 0)
-
         if decision == "PASS":
             return "approve"
         if retry_count < self._s.max_retries:
-            log.info(
-                "pipeline.retrying_synthesis",
-                run_id=state["run_id"],
-                retry=retry_count + 1,
-            )
+            log.info("pipeline.retrying_synthesis", run_id=state["run_id"], retry=retry_count + 1)
             return "retry"
         return "fail"
 
@@ -357,7 +442,7 @@ class Orchestrator:
         except Exception as exc:
             log.warning("orchestrator.state_store_update_failed", error=str(exc))
 
-    def _save_output(self, run_id: str, output, input_payload) -> None:
+    def _save_output(self, run_id: str, output, input_payload, total_tokens: int = 0) -> None:
         try:
             self._store.save_agent_output(
                 run_id=run_id,
@@ -365,6 +450,7 @@ class Orchestrator:
                 output=output.data,
                 execution_time_ms=output.execution_time_ms or 0,
                 input_payload=input_payload,
+                total_tokens=total_tokens or getattr(output, "total_tokens", 0),
             )
         except Exception as exc:
             log.warning("orchestrator.save_output_failed", error=str(exc))
@@ -375,45 +461,54 @@ class Orchestrator:
         log.error("pipeline.node_error", run_id=state["run_id"], error=str(exc), traceback=tb)
         return {"error": f"{type(exc).__name__}: {exc}", "status": "FAILED"}
 
+    def _prepare_connections(self) -> None:
+        """Open DB connections, init schemas, run cleanup, load ML scorer."""
+        self._store.connect()
+        self._store.initialise_schema()
+        self._memory.connect()
+        self._memory.initialise_schema()
+        self._store.cleanup_old_records(
+            log_retention_days=self._s.log_retention_days,
+            search_retention_days=self._s.search_retention_days,
+        )
+        self._ml_scorer.load_from_db()
+        self._content_scout.set_ml_scorer(self._ml_scorer)
+
     # ------------------------------------------------------------------
     # Public entry points
     # ------------------------------------------------------------------
 
     async def publish_approved_run(self, run_id: str) -> None:
-        """
-        Resume an already-approved run by loading its saved validation data from
-        the DB and running only the publisher + memory-update steps.
-
-        Called by serv2 (api.py) after the user clicks Approve in the email.
-        """
+        """Resume an approved run: publish + update_memory + post_run_analyst."""
         bind_run_context(run_id)
         try:
-            self._store.connect()
-            self._memory.connect()
+            self._prepare_connections()
 
             vdata = self._store.get_agent_output(run_id, "qa_validator")
             if not vdata:
-                log.error("orchestrator.no_validation_data_for_resume", run_id=run_id)
                 raise ValueError(f"No qa_validator output in DB for run_id={run_id}")
 
             run_record = self._store.get_run(run_id)
             config = (run_record.get("config_snapshot") or {}) if run_record else {}
-
             analyst_data = self._store.get_agent_output(run_id, "repo_analyst") or {}
             scout_data = self._store.get_agent_output(run_id, "content_scout") or {}
+            planner_data = self._store.get_agent_output(run_id, "planner") or {}
 
             state: PipelineState = {
                 "run_id": run_id,
                 "repo_url": config.get("repo_url", self._s.github_repo_url),
                 "target_branch": config.get("target_branch", self._s.target_branch),
                 "prior_knowledge": {},
+                "run_plan": planner_data,
                 "repo_analyst_data": analyst_data,
                 "content_scout_data": scout_data,
                 "synthesis_data": None,
                 "validation_data": vdata,
                 "approval_status": ApprovalStatus.APPROVED.value,
                 "publisher_data": None,
+                "post_run_analysis": None,
                 "agent_timings_ms": {},
+                "total_tokens": self._store.sum_tokens_for_run(run_id),
                 "retry_count": 0,
                 "error": None,
                 "status": PipelineStatus.PUBLISHING.value,
@@ -423,9 +518,12 @@ class Orchestrator:
             result = await self._node_publish(state)
             if result.get("error"):
                 log.error("orchestrator.publish_failed_on_resume", run_id=run_id, error=result["error"])
+                state = {**state, **result}
+                await self._node_post_run_analyst(state)
             else:
                 state = {**state, **result}
                 await self._node_update_memory(state)
+                await self._node_post_run_analyst(state)
                 log.info(
                     "orchestrator.publish_resumed_ok",
                     run_id=run_id,
@@ -442,9 +540,7 @@ class Orchestrator:
         bind_run_context(run_id)
 
         try:
-            self._store.connect()
-            self._store.initialise_schema()
-            self._memory.connect()
+            self._prepare_connections()
 
             self._store.create_run(
                 run_id,
@@ -453,6 +549,7 @@ class Orchestrator:
                     "target_branch": self._s.target_branch,
                     "model": self._s.model_name,
                     "quality_threshold": self._s.quality_threshold,
+                    "started_at": datetime.utcnow().isoformat(),
                 },
             )
 
@@ -461,13 +558,16 @@ class Orchestrator:
                 "repo_url": self._s.github_repo_url,
                 "target_branch": self._s.target_branch,
                 "prior_knowledge": None,
+                "run_plan": None,
                 "repo_analyst_data": None,
                 "content_scout_data": None,
                 "synthesis_data": None,
                 "validation_data": None,
                 "approval_status": None,
                 "publisher_data": None,
+                "post_run_analysis": None,
                 "agent_timings_ms": {},
+                "total_tokens": 0,
                 "retry_count": 0,
                 "error": None,
                 "status": PipelineStatus.INITIALIZED.value,

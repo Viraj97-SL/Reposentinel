@@ -72,14 +72,20 @@ class ContentScoutAgent(BaseAgent):
         settings: Settings,
         github_client: GitHubClient,
         memory_store: Optional[MemoryStore] = None,
+        state_store: Optional[Any] = None,
     ) -> None:
         self._s = settings
         self._gh = github_client
         self._memory = memory_store
+        self._state_store = state_store
+        self._ml_scorer: Optional[Any] = None
         self._llm = self._build_llm()
         self._search_log: List[Dict[str, Any]] = []
         # Per-run source allocation (slots), updated from memory at execute() time
         self._source_slots: Dict[str, int] = {}
+
+    def set_ml_scorer(self, ml_scorer: Any) -> None:
+        self._ml_scorer = ml_scorer
 
     # ------------------------------------------------------------------
     # BaseAgent interface

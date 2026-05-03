@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 class PipelineStatus(str, Enum):
     INITIALIZED = "INITIALIZED"
+    PLANNING = "PLANNING"
     ANALYZING = "ANALYZING"
     SCOUTING = "SCOUTING"
     SYNTHESIZING = "SYNTHESIZING"
@@ -24,6 +25,7 @@ class PipelineStatus(str, Enum):
     COMPLETED = "COMPLETED"
     REJECTED = "REJECTED"
     FAILED = "FAILED"
+    POST_ANALYZING = "POST_ANALYZING"
 
 
 class AgentStatus(str, Enum):

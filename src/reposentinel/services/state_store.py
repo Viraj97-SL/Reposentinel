@@ -35,8 +35,10 @@ CREATE TABLE IF NOT EXISTS agent_outputs (
     input_hash        VARCHAR(64),
     output_json       JSONB,
     created_at        TIMESTAMP    DEFAULT NOW(),
-    execution_time_ms INTEGER
+    execution_time_ms INTEGER,
+    total_tokens      INTEGER      DEFAULT 0
 );
+ALTER TABLE agent_outputs ADD COLUMN IF NOT EXISTS total_tokens INTEGER DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS approval_tokens (
     token_id     SERIAL      PRIMARY KEY,
@@ -195,6 +197,7 @@ class StateStore:
         output: Dict[str, Any],
         execution_time_ms: int = 0,
         input_payload: Optional[Dict[str, Any]] = None,
+        total_tokens: int = 0,
     ) -> None:
         input_hash = None
         if input_payload is not None:
@@ -202,11 +205,15 @@ class StateStore:
             input_hash = hashlib.sha256(raw).hexdigest()
 
         sql = """
-            INSERT INTO agent_outputs (run_id, agent_name, input_hash, output_json, execution_time_ms)
-            VALUES (%s, %s, %s, %s, %s)
+            INSERT INTO agent_outputs
+                (run_id, agent_name, input_hash, output_json, execution_time_ms, total_tokens)
+            VALUES (%s, %s, %s, %s, %s, %s)
         """
         with self._cursor() as cur:
-            cur.execute(sql, (run_id, agent_name, input_hash, json.dumps(output), execution_time_ms))
+            cur.execute(
+                sql,
+                (run_id, agent_name, input_hash, json.dumps(output), execution_time_ms, total_tokens),
+            )
         self._conn.commit()
 
     def get_agent_output(self, run_id: str, agent_name: str) -> Optional[Dict[str, Any]]:
@@ -311,3 +318,52 @@ class StateStore:
             )
             row = cur.fetchone()
         return row["inventory_json"] if row else None
+
+    # ------------------------------------------------------------------
+    # Token accounting
+    # ------------------------------------------------------------------
+
+    def sum_tokens_for_run(self, run_id: str) -> int:
+        """Return total LLM tokens consumed across all agents for a run."""
+        with self._cursor() as cur:
+            cur.execute(
+                "SELECT COALESCE(SUM(total_tokens), 0) AS total FROM agent_outputs WHERE run_id=%s",
+                (run_id,),
+            )
+            row = cur.fetchone()
+        return int(row["total"]) if row else 0
+
+    # ------------------------------------------------------------------
+    # Maintenance
+    # ------------------------------------------------------------------
+
+    def cleanup_old_records(
+        self,
+        log_retention_days: int = 90,
+        search_retention_days: int = 30,
+    ) -> None:
+        """Delete pipeline runs older than log_retention_days and stale inventory cache."""
+        with self._cursor() as cur:
+            cur.execute(
+                """
+                DELETE FROM pipeline_runs
+                WHERE trigger_time < NOW() - INTERVAL '%s days'
+                  AND status IN ('COMPLETED', 'FAILED', 'REJECTED')
+                """,
+                (log_retention_days,),
+            )
+            deleted_runs = cur.rowcount
+            cur.execute(
+                """
+                DELETE FROM content_inventory_cache
+                WHERE created_at < NOW() - INTERVAL '%s days'
+                """,
+                (search_retention_days,),
+            )
+            deleted_cache = cur.rowcount
+        self._conn.commit()
+        log.info(
+            "state_store.cleanup_done",
+            deleted_runs=deleted_runs,
+            deleted_cache=deleted_cache,
+        )

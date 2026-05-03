@@ -44,10 +44,12 @@ class RepoAnalystAgent(BaseAgent):
         github_client: GitHubClient,
         settings: Settings,
         memory_store: Optional[MemoryStore] = None,
+        state_store: Optional[Any] = None,
     ) -> None:
         self._gh = github_client
         self._s = settings
         self._memory = memory_store
+        self._state_store = state_store
         self._llm = self._build_llm()
         self._taxonomy = self._load_taxonomy()
 

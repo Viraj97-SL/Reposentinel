@@ -24,8 +24,9 @@ class _OutputSchema(BaseModel):
 class MemoryUpdateAgent(BaseAgent):
     """Persist learnings from a completed run so future runs start smarter."""
 
-    def __init__(self, memory: MemoryStore) -> None:
+    def __init__(self, memory: MemoryStore, state_store: Optional[Any] = None) -> None:
         self._memory = memory
+        self._state_store = state_store
 
     @property
     def name(self) -> str:

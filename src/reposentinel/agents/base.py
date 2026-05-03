@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Type
+from typing import Any, Optional, Type
 
 from pydantic import BaseModel
 
@@ -12,6 +12,11 @@ from reposentinel.schemas.core import AgentContext, AgentOutput
 
 class BaseAgent(ABC):
     """Plug-and-play agent interface — implement all four members."""
+
+    _state_store: Optional[Any] = None
+
+    def set_state_store(self, state_store: Any) -> None:
+        self._state_store = state_store
 
     @property
     @abstractmethod

@@ -52,6 +52,8 @@ class Settings(BaseSettings):
     # Memory & self-improvement
     memory_enabled: bool = True
     synthesis_max_tokens: int = 8192  # higher headroom for in-place merge prompts
+    log_retention_days: int = 90
+    search_retention_days: int = 30
 
     @property
     def github_repo_name(self) -> str:
