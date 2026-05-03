@@ -1,6 +1,6 @@
 # RepoSentinel
 
-An autonomous multi-agent system that keeps a GitHub learning-resources repository fresh, well-organised, and continuously improving. Each run analyses the target repo, discovers new high-quality content, updates existing files in-place, validates quality, requests human approval by email, and opens a Pull Request — all without manual intervention. Cross-run memory means every run starts smarter than the last.
+An autonomous multi-agent system that keeps a GitHub learning-resources repository fresh, well-organised, and continuously improving. Each run generates a strategic plan from prior memory, analyses the target repo, discovers new high-quality content, updates existing files in-place, validates quality, requests human approval by email, opens a Pull Request, and analyses its own performance — all without manual intervention. Cross-run memory and an adaptive ML scorer mean every run starts smarter than the last.
 
 ---
 
@@ -18,6 +18,7 @@ An autonomous multi-agent system that keeps a GitHub learning-resources reposito
 - [Deployment (Railway)](#deployment-railway)
 - [Topic Taxonomy](#topic-taxonomy)
 - [Quality Gate](#quality-gate)
+- [v3 Changes](#v3-changes)
 
 ---
 
@@ -25,14 +26,16 @@ An autonomous multi-agent system that keeps a GitHub learning-resources reposito
 
 RepoSentinel runs as a one-shot pipeline. Each run:
 
-1. **Loads memory** — reads prior topic coverage, quality scores, and source statistics from the DB so the run starts with full context from all previous runs.
-2. **Analyses** the target GitHub repository against a curated DS/ML/AI topic taxonomy to identify content gaps and stale material. Topics already covered with high quality are deprioritised automatically.
-3. **Scouts** the web — Tavily search, arXiv papers, YouTube tutorials, and GitHub repositories — for fresh content. Source allocation is weighted by historical relevance scores (lightweight RL).
-4. **Synthesises** discovered content into Markdown files, running all files concurrently. For files that already exist, the LLM receives the current file content and merges new resources into it in-place rather than creating a new file.
-5. **Validates** the generated files through a 5-check quality gate (formatting, link validity, code syntax, duplication, completeness).
-6. **Requests approval** by sending a summary email and waiting for a human approve/reject response.
-7. **Publishes** the approved files by creating a new branch and opening a Pull Request on the target repository.
-8. **Updates memory** — writes topic coverage, source quality, and per-agent timing back to the DB so the next run benefits from this run's learnings.
+1. **Loads memory** — reads prior topic coverage, quality scores, source statistics, and semantic topic history from the DB so the run starts with full context from all previous runs.
+2. **Plans** — `PlannerAgent` analyses prior memory with an LLM to produce a strategic run plan: which topics to focus on, which to skip (recently covered at high quality), and how to weight each search source.
+3. **Analyses** the target GitHub repository against a curated DS/ML/AI topic taxonomy to identify content gaps and stale material. The run plan's focus areas and skip list guide prioritisation.
+4. **Scouts** the web — Tavily search, arXiv papers, YouTube tutorials, and GitHub repositories — for fresh content. Source allocation is weighted by historical relevance scores and adjusted by the `MLScorer`, which learns from each run.
+5. **Synthesises** discovered content into Markdown files, running all files concurrently. For files that already exist, the LLM receives the current file content and merges new resources into it in-place rather than creating a new file.
+6. **Validates** the generated files through a 5-check quality gate (formatting, link validity, code syntax, duplication, completeness).
+7. **Requests approval** by sending a summary email (now includes total token usage) and waiting for a human approve/reject response.
+8. **Publishes** the approved files by creating a new branch and opening a Pull Request on the target repository.
+9. **Updates memory** — writes topic coverage, source quality, and per-agent timing back to the DB.
+10. **Analyses performance** — `PostRunAnalystAgent` runs unconditionally after every completed or failed run, producing a performance summary, insights, recommendations, and anomaly flags stored in the DB.
 
 ---
 
@@ -42,8 +45,12 @@ RepoSentinel runs as a one-shot pipeline. Each run:
 INITIALIZED
     │
     ▼
-LOAD_MEMORY ─────────────────────────────────── Prior knowledge from DB
+LOAD_MEMORY ─────────────────────────────────── Prior knowledge + semantic topics from DB
     │
+    ▼
+PLANNING   ──────────────────────────────────── PlannerAgent
+    │                                            LLM-generated run strategy
+    │                                            (focus areas, skip list, source weights)
     ▼
 ANALYZING  ──────────────────────────────────── RepoAnalystAgent
     │                                            Gap analysis vs taxonomy
@@ -51,7 +58,7 @@ ANALYZING  ───────────────────────
     ▼
 SCOUTING   ──────────────────────────────────── ContentScoutAgent
     │                                            Tavily · arXiv · YouTube · GitHub
-    │                                            (adaptive slot allocation)
+    │                                            (MLScorer-adjusted allocation)
     ▼
 SYNTHESIZING ────────────────────────────────── SynthesisEngineAgent
     │                                            In-place updates + new files
@@ -63,10 +70,10 @@ VALIDATING ───────────────────────
     │                                                │
     ├── FAIL + retries remaining ──────────────► SYNTHESIZING (retry)
     │
-    └── FAIL + no retries left ────────────────► FAILED
-                                                 AWAITING_APPROVAL
-                                                     │
-                                            ┌────────┴────────┐
+    └── FAIL + no retries left ────────────────► FAILED ──────────┐
+                                                 AWAITING_APPROVAL │
+                                                     │             │
+                                            ┌────────┴────────┐   │
                                         APPROVED           REJECTED/TIMEOUT
                                             │
                                             ▼
@@ -76,6 +83,9 @@ VALIDATING ───────────────────────
                                         UPDATE_MEMORY ────────  MemoryUpdateAgent
                                             │                   Write learnings to DB
                                             ▼
+                                        POST_ANALYZING ───────  PostRunAnalystAgent  ◄──┘
+                                            │                   Performance insights
+                                            ▼                   (runs on failure too)
                                         COMPLETED
 ```
 
@@ -85,27 +95,32 @@ VALIDATING ───────────────────────
 
 | Agent | Role |
 |---|---|
-| **RepoAnalystAgent** | Walks the repo tree, scores content freshness in parallel via `asyncio.gather`, maps files against the taxonomy, and loads prior knowledge from the DB to prioritise genuinely missing or low-quality topics. |
-| **ContentScoutAgent** | Runs parallel searches across Tavily, arXiv, YouTube, and GitHub. Allocates result slots to each source proportionally to historical relevance scores. Filters blocked/paywalled domains, deduplicates, and scores relevance with the LLM. |
+| **PlannerAgent** | *(new in v3)* Opens every run by querying prior memory and calling the LLM to produce a strategic plan: topic focus areas, a skip list of recently well-covered topics, per-source weighting, and a rationale. Falls back gracefully to a balanced default if the LLM call fails. |
+| **RepoAnalystAgent** | Walks the repo tree, scores content freshness in parallel via `asyncio.gather`, maps files against the taxonomy, and loads prior knowledge from the DB to prioritise genuinely missing or low-quality topics. Receives the run plan to align gap analysis with the current strategy. |
+| **ContentScoutAgent** | Runs parallel searches across Tavily, arXiv, YouTube, and GitHub. Allocates result slots using the `MLScorer`-adjusted source weights from the run plan. Filters blocked/paywalled domains, deduplicates, and scores relevance with the LLM. |
 | **SynthesisEngineAgent** | Converts discovered items into Markdown files concurrently. For existing files, reads the current content from GitHub and sends it to the LLM with a merge prompt (using a higher token budget) rather than always creating new files. |
 | **QAValidatorAgent** | Runs 5 checks per file (see [Quality Gate](#quality-gate)). Auto-fixes minor formatting issues. Produces a 0–100 composite score and a PASS/FAIL decision. |
 | **PublisherAgent** | Creates a timestamped branch, commits all approved files, and opens a Pull Request with a structured description and change manifest. |
 | **MemoryUpdateAgent** | Post-publish agent that writes topic coverage, source quality statistics, and per-agent timing back to PostgreSQL so future runs start smarter. |
+| **PostRunAnalystAgent** | *(new in v3)* Runs unconditionally after every completed or failed run. Uses the LLM to analyse quality scores, token usage, agent timings, and the original run plan to produce a performance summary, actionable insights, recommendations, and anomaly flags. |
 
 ---
 
 ## Persistent Memory & Self-Improvement
 
-RepoSentinel maintains four persistent DB tables across runs:
+RepoSentinel maintains persistent DB tables across runs:
 
 | Table | What it stores |
 |---|---|
 | `repo_knowledge` | Per-topic: last covered date, best quality score, file paths. Used to skip recently-covered high-quality topics and prioritise weak ones. |
-| `topic_history` | Append-only log of every topic touched per run, with action and quality score. |
+| `topic_history` | Append-only log of every topic touched per run, with action and quality score. Also drives `get_all_semantic_topics()` for richer context in the planning stage. |
 | `source_quality` | Running EMA of relevance scores per source (Tavily, arXiv, YouTube, GitHub). Drives adaptive slot allocation — better sources get more result slots over time. |
-| `run_metrics` | Per-run KPIs: quality score, files created/updated, topics covered, per-agent timing. Surfaced via the `/metrics` API. |
+| `run_metrics` | Per-run KPIs: quality score, files created/updated, topics covered, total tokens, per-agent timing. Surfaced via the `/metrics` API. |
+| `agent_outputs` | Raw output JSON for every agent per run, now including per-agent `total_tokens`. Used to restore state when resuming approved runs. |
 
-This creates a feedback loop: each run's results improve the next run's gap analysis, source allocation, and in-place update decisions.
+**MLScorer** (v3): At startup, `MLScorer.load_from_db()` reads `source_quality` and `topic_history` to build lightweight in-memory weights. `ContentScoutAgent` uses these to adjust raw relevance scores before filtering, making source selection increasingly accurate over time without any external ML dependencies.
+
+This creates a compound feedback loop: each run's results improve the next run's strategic plan, gap analysis, source allocation, and in-place update decisions.
 
 ---
 
@@ -130,14 +145,16 @@ The FastAPI service (`api.py`) exposes monitoring endpoints alongside the approv
 reposentinel/
 ├── src/reposentinel/
 │   ├── agents/
-│   │   ├── orchestrator.py      # LangGraph StateGraph — main DAG
+│   │   ├── orchestrator.py      # LangGraph StateGraph — main DAG (v3)
+│   │   ├── planner.py           # Strategic run planner (v3)
 │   │   ├── repo_analyst.py      # Gap analysis + parallel freshness scoring
-│   │   ├── content_scout.py     # Multi-source discovery + adaptive allocation
+│   │   ├── content_scout.py     # Multi-source discovery + MLScorer integration
 │   │   ├── synthesis_engine.py  # Parallel LLM synthesis + in-place updates
 │   │   ├── qa_validator.py      # 5-check quality gate
 │   │   ├── publisher.py         # Branch + PR via GitHub API
 │   │   ├── memory_update.py     # Post-publish memory persistence
-│   │   └── base.py              # BaseAgent interface
+│   │   ├── post_run_analyst.py  # Post-run performance analysis (v3)
+│   │   └── base.py              # BaseAgent interface (+ set_state_store)
 │   ├── config/
 │   │   ├── settings.py          # Pydantic-settings (all env vars)
 │   │   └── taxonomy.yaml        # DS/ML/AI topic tree (editable)
@@ -146,7 +163,8 @@ reposentinel/
 │   ├── services/
 │   │   ├── github_client.py     # PyGithub wrapper
 │   │   ├── state_store.py       # PostgreSQL run state + schema DDL
-│   │   ├── memory_store.py      # Persistent cross-run memory (v2)
+│   │   ├── memory_store.py      # Persistent cross-run memory
+│   │   ├── ml_scorer.py         # Adaptive relevance scorer (v3)
 │   │   └── email_gateway.py     # SMTP send + approval polling
 │   ├── api.py                   # FastAPI — approval webhook + monitoring endpoints
 │   └── utils/
@@ -220,9 +238,11 @@ MAX_TOKENS_PER_CALL=4096
 # Database
 DATABASE_URL=postgresql://user:pass@host:5432/reposentinel
 
-# Memory & self-improvement (v2)
+# Memory & self-improvement
 MEMORY_ENABLED=true          # set to false to disable cross-run learning
 SYNTHESIS_MAX_TOKENS=8192    # token budget for in-place merge prompts
+LOG_RETENTION_DAYS=90        # delete completed/failed run records older than this
+SEARCH_RETENTION_DAYS=30     # delete stale content inventory cache older than this
 ```
 
 ---
@@ -315,3 +335,28 @@ Every generated file passes through five checks before the pipeline requests hum
 | **Completeness** | 20 | LLM estimates whether the planned topics are covered (target ≥ 70%) |
 
 The composite score (0–100) must reach `QUALITY_THRESHOLD` (default 75) to proceed. If it fails, the pipeline retries synthesis up to `MAX_RETRIES` times before moving to `FAILED`.
+
+---
+
+## v3 Changes
+
+### New Agents
+- **`PlannerAgent`** — added as the first pipeline stage after `load_memory`. Queries prior knowledge and uses the LLM to generate a strategic run plan (focus areas, skip list, source weights). Gracefully falls back to a balanced default if the LLM call fails.
+- **`PostRunAnalystAgent`** — added as the final stage, running after both successful and failed runs. Produces a structured performance report (outcome, efficiency, insights, recommendations, anomalies) stored in `agent_outputs`.
+
+### New Service
+- **`MLScorer`** — loaded at startup via `load_from_db()`. Reads historical `source_quality` and `topic_history` to build weighted scoring factors. Injected into `ContentScoutAgent` via `set_ml_scorer()` to adjust raw relevance scores before filtering.
+
+### Pipeline State Changes
+- New `PipelineState` fields: `run_plan`, `post_run_analysis`, `total_tokens`
+- `total_tokens` is accumulated across every agent node and included in approval emails and the post-run analysis
+- `PipelineStatus` gained two new values: `PLANNING` and `POST_ANALYZING`
+
+### Infrastructure
+- `state_store.save_agent_output()` now stores `total_tokens` per agent output
+- `state_store.sum_tokens_for_run(run_id)` — sums token usage for a run from DB (used when resuming approved runs)
+- `state_store.cleanup_old_records(log_retention_days, search_retention_days)` — called at startup to prune stale run records and content inventory cache
+- `memory_store.get_all_semantic_topics()` — aggregates `topic_history` by topic for richer planning context
+- `memory_store.initialise_schema()` — no-op stub; schema is fully managed by `StateStore`
+- `BaseAgent.set_state_store()` — concrete method added to the base class; lets the orchestrator wire DB access into any agent post-construction
+- New settings: `LOG_RETENTION_DAYS` (default 90) and `SEARCH_RETENTION_DAYS` (default 30)
