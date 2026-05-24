@@ -221,11 +221,14 @@ class RepoAnalystAgent(BaseAgent):
         import asyncio
         from datetime import datetime, timezone
 
+        sem = asyncio.Semaphore(5)  # cap concurrent GitHub API calls
+
         async def _score_one(item: ContentItem) -> FreshnessEntry:
-            loop = asyncio.get_event_loop()
-            last_mod_str = await loop.run_in_executor(
-                None, self._gh.get_file_last_modified, item.path, branch
-            )
+            async with sem:
+                loop = asyncio.get_event_loop()
+                last_mod_str = await loop.run_in_executor(
+                    None, self._gh.get_file_last_modified, item.path, branch
+                )
             days: Optional[int] = None
             score = 0.5
             if last_mod_str:
@@ -286,7 +289,9 @@ class RepoAnalystAgent(BaseAgent):
                 "Identify gaps between what's covered and the target taxonomy. "
                 "Respond with a JSON array of gap objects, each with: "
                 "topic, subtopic (optional), priority (P0-P3), reason, suggested_actions (list). "
-                "P0 = critical missing; P3 = nice to have. Return ONLY valid JSON."
+                "P0 = critical missing; P3 = nice to have. "
+                "Limit your response to the top 15 most important gaps. "
+                "Return ONLY valid JSON — no markdown fences, no trailing text."
             )
         )
         human = HumanMessage(
@@ -301,11 +306,14 @@ class RepoAnalystAgent(BaseAgent):
         try:
             import json, re
 
-            # Use JSON mode for Gemini to guarantee syntactically valid output
+            # Use JSON mode + raised token budget for gap analysis
             llm = (
-                self._llm.bind(response_mime_type="application/json")
+                self._llm.bind(
+                    response_mime_type="application/json",
+                    max_output_tokens=8192,
+                )
                 if self._s.provider == "gemini"
-                else self._llm
+                else self._llm.bind(max_tokens=8192)
             )
             response = await llm.ainvoke([system, human])
 
