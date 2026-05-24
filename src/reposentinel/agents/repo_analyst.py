@@ -310,11 +310,14 @@ class RepoAnalystAgent(BaseAgent):
             response = await llm.ainvoke([system, human])
 
             raw = response.content
-            match = re.search(r"\[[\s\S]*\]", raw)
-            if not match:
-                log.warning("repo_analyst.gap_parse_failed")
+            gaps_raw = self._parse_json_array(raw)
+            if gaps_raw is None:
+                log.warning(
+                    "repo_analyst.gap_parse_failed",
+                    raw_length=len(raw),
+                    raw_preview=raw[:200],
+                )
                 return []
-            gaps_raw = json.loads(match.group())
             return [
                 GapItem(
                     topic=g.get("topic", "Unknown"),
@@ -328,6 +331,66 @@ class RepoAnalystAgent(BaseAgent):
         except Exception as exc:
             log.error("repo_analyst.gap_analysis_failed", error=str(exc))
             return []
+
+    @staticmethod
+    def _extract_outermost_array(text: str) -> Optional[str]:
+        """Scan character-by-character to extract the first complete [...] block."""
+        start = text.find("[")
+        if start == -1:
+            return None
+        depth = 0
+        in_string = False
+        escape_next = False
+        for i, ch in enumerate(text[start:], start):
+            if escape_next:
+                escape_next = False
+                continue
+            if ch == "\\" and in_string:
+                escape_next = True
+                continue
+            if ch == '"':
+                in_string = not in_string
+                continue
+            if in_string:
+                continue
+            if ch == "[":
+                depth += 1
+            elif ch == "]":
+                depth -= 1
+                if depth == 0:
+                    return text[start : i + 1]
+        return None
+
+    @staticmethod
+    def _parse_json_array(raw: str) -> Optional[list]:
+        """Try several strategies to extract and parse a JSON array from *raw*."""
+        import json, re
+
+        candidates: list[str] = [raw.strip()]
+
+        # Strip common markdown fences
+        stripped = re.sub(r"```(?:json)?\s*|\s*```", "", raw).strip()
+        if stripped != candidates[0]:
+            candidates.append(stripped)
+
+        for text in candidates:
+            # Direct parse
+            try:
+                data = json.loads(text)
+                if isinstance(data, list):
+                    return data
+            except json.JSONDecodeError:
+                pass
+
+            # Bracket-depth scan to find the outermost array
+            segment = RepoAnalystAgent._extract_outermost_array(text)
+            if segment:
+                try:
+                    return json.loads(segment)
+                except json.JSONDecodeError:
+                    pass
+
+        return None
 
     def _build_folder_index(self, inventory: List[ContentItem]) -> Dict[str, str]:
         """Map normalised folder-name tokens → the actual folder path in the repo.

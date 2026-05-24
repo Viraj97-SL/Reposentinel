@@ -83,6 +83,12 @@ class ContentScoutAgent(BaseAgent):
         self._search_log: List[Dict[str, Any]] = []
         # Per-run source allocation (slots), updated from memory at execute() time
         self._source_slots: Dict[str, int] = {}
+        # Concurrency guards — GitHub Search API allows ~30 req/min authenticated;
+        # arXiv and YouTube also rate-limit aggressively on bursts.
+        self._sem_github = asyncio.Semaphore(1)   # serialize; PyGithub is blocking
+        self._sem_arxiv = asyncio.Semaphore(2)
+        self._sem_youtube = asyncio.Semaphore(2)
+        self._sem_tavily = asyncio.Semaphore(4)
 
     def set_ml_scorer(self, ml_scorer: Any) -> None:
         self._ml_scorer = ml_scorer
@@ -207,32 +213,37 @@ class ContentScoutAgent(BaseAgent):
     async def _search_tavily(self, query: str, topic: str) -> List[DiscoveredItem]:
         if not self._s.tavily_api_key:
             return []
-        try:
-            from tavily import TavilyClient  # type: ignore
+        async with self._sem_tavily:
+            try:
+                from tavily import TavilyClient  # type: ignore
 
-            client = TavilyClient(api_key=self._s.tavily_api_key)
-            resp = client.search(
-                query=query,
-                max_results=self._slots("tavily"),
-                include_answer=False,
-            )
-            items = []
-            for r in resp.get("results", []):
-                items.append(
-                    DiscoveredItem(
-                        title=r.get("title", ""),
-                        url=r.get("url", ""),
-                        source="tavily",
-                        published_date=r.get("published_date"),
-                        summary=r.get("content", "")[:500],
-                        gap_topic=topic,
-                    )
+                loop = asyncio.get_event_loop()
+                client = TavilyClient(api_key=self._s.tavily_api_key)
+                resp = await loop.run_in_executor(
+                    None,
+                    lambda: client.search(
+                        query=query,
+                        max_results=self._slots("tavily"),
+                        include_answer=False,
+                    ),
                 )
-            self._log_search("tavily", query, len(items))
-            return items
-        except Exception as exc:
-            log.warning("content_scout.tavily_failed", query=query, error=str(exc))
-            return []
+                items = []
+                for r in resp.get("results", []):
+                    items.append(
+                        DiscoveredItem(
+                            title=r.get("title", ""),
+                            url=r.get("url", ""),
+                            source="tavily",
+                            published_date=r.get("published_date"),
+                            summary=r.get("content", "")[:500],
+                            gap_topic=topic,
+                        )
+                    )
+                self._log_search("tavily", query, len(items))
+                return items
+            except Exception as exc:
+                log.warning("content_scout.tavily_failed", query=query, error=str(exc))
+                return []
 
     async def _search_arxiv(self, query: str, topic: str) -> List[DiscoveredItem]:
         encoded = quote_plus(query)
@@ -240,36 +251,50 @@ class ContentScoutAgent(BaseAgent):
             f"https://export.arxiv.org/api/query?search_query=all:{encoded}"
             f"&max_results={self._slots('arxiv')}&sortBy=submittedDate&sortOrder=descending"
         )
-        try:
-            async with httpx.AsyncClient(timeout=15) as client:
-                resp = await client.get(url)
-            resp.raise_for_status()
+        async with self._sem_arxiv:
+            for attempt in range(3):
+                try:
+                    async with httpx.AsyncClient(timeout=20) as client:
+                        resp = await client.get(url)
+                    if resp.status_code == 429:
+                        wait = 10 * (2 ** attempt)
+                        log.warning(
+                            "content_scout.arxiv_rate_limited",
+                            query=query,
+                            retry_in=wait,
+                        )
+                        if attempt < 2:
+                            await asyncio.sleep(wait)
+                            continue
+                        return []
+                    resp.raise_for_status()
 
-            import xml.etree.ElementTree as ET
+                    import xml.etree.ElementTree as ET
 
-            ns = {"atom": "http://www.w3.org/2005/Atom"}
-            root = ET.fromstring(resp.text)
-            items = []
-            for entry in root.findall("atom:entry", ns):
-                title_el = entry.find("atom:title", ns)
-                summary_el = entry.find("atom:summary", ns)
-                id_el = entry.find("atom:id", ns)
-                published_el = entry.find("atom:published", ns)
-                items.append(
-                    DiscoveredItem(
-                        title=(title_el.text or "").strip() if title_el is not None else "",
-                        url=(id_el.text or "").strip() if id_el is not None else "",
-                        source="arxiv",
-                        published_date=(published_el.text or "")[:10] if published_el is not None else None,
-                        summary=(summary_el.text or "")[:500].strip() if summary_el is not None else "",
-                        gap_topic=topic,
-                    )
-                )
-            self._log_search("arxiv", query, len(items))
-            return items
-        except Exception as exc:
-            log.warning("content_scout.arxiv_failed", query=query, error=str(exc))
-            return []
+                    ns = {"atom": "http://www.w3.org/2005/Atom"}
+                    root = ET.fromstring(resp.text)
+                    items = []
+                    for entry in root.findall("atom:entry", ns):
+                        title_el = entry.find("atom:title", ns)
+                        summary_el = entry.find("atom:summary", ns)
+                        id_el = entry.find("atom:id", ns)
+                        published_el = entry.find("atom:published", ns)
+                        items.append(
+                            DiscoveredItem(
+                                title=(title_el.text or "").strip() if title_el is not None else "",
+                                url=(id_el.text or "").strip() if id_el is not None else "",
+                                source="arxiv",
+                                published_date=(published_el.text or "")[:10] if published_el is not None else None,
+                                summary=(summary_el.text or "")[:500].strip() if summary_el is not None else "",
+                                gap_topic=topic,
+                            )
+                        )
+                    self._log_search("arxiv", query, len(items))
+                    return items
+                except Exception as exc:
+                    log.warning("content_scout.arxiv_failed", query=query, error=str(exc))
+                    return []
+        return []
 
     async def _search_youtube(self, query: str, topic: str) -> List[DiscoveredItem]:
         encoded = quote_plus(query)
@@ -280,33 +305,61 @@ class ContentScoutAgent(BaseAgent):
             f"&key={self._s.youtube_api_key}"
             "&relevanceLanguage=en&videoCategoryId=27"
         )
-        try:
-            async with httpx.AsyncClient(timeout=15) as client:
-                resp = await client.get(url)
-            resp.raise_for_status()
-            data = resp.json()
-            items = []
-            for item in data.get("items", []):
-                snippet = item.get("snippet", {})
-                vid_id = item.get("id", {}).get("videoId", "")
-                items.append(
-                    DiscoveredItem(
-                        title=snippet.get("title", ""),
-                        url=f"https://www.youtube.com/watch?v={vid_id}",
-                        source="youtube",
-                        published_date=(snippet.get("publishedAt") or "")[:10],
-                        summary=snippet.get("description", "")[:300],
-                        gap_topic=topic,
+        async with self._sem_youtube:
+            try:
+                async with httpx.AsyncClient(timeout=15) as client:
+                    resp = await client.get(url)
+                if resp.status_code == 403:
+                    data = resp.json()
+                    reason = (
+                        data.get("error", {})
+                        .get("errors", [{}])[0]
+                        .get("reason", "unknown")
                     )
-                )
-            self._log_search("youtube", query, len(items))
-            return items
-        except Exception as exc:
-            log.warning("content_scout.youtube_failed", query=query, error=str(exc))
-            return []
+                    log.warning(
+                        "content_scout.youtube_quota_or_forbidden",
+                        query=query,
+                        reason=reason,
+                    )
+                    return []
+                resp.raise_for_status()
+                data = resp.json()
+                items = []
+                for item in data.get("items", []):
+                    snippet = item.get("snippet", {})
+                    vid_id = item.get("id", {}).get("videoId", "")
+                    items.append(
+                        DiscoveredItem(
+                            title=snippet.get("title", ""),
+                            url=f"https://www.youtube.com/watch?v={vid_id}",
+                            source="youtube",
+                            published_date=(snippet.get("publishedAt") or "")[:10],
+                            summary=snippet.get("description", "")[:300],
+                            gap_topic=topic,
+                        )
+                    )
+                self._log_search("youtube", query, len(items))
+                return items
+            except Exception as exc:
+                log.warning("content_scout.youtube_failed", query=query, error=str(exc))
+                return []
 
     async def _search_github(self, query: str, topic: str) -> List[DiscoveredItem]:
-        results = self._gh.search_repositories(query + " machine-learning", self._slots("github"))
+        # PyGithub is synchronous and blocks the event loop; run in a thread.
+        # The semaphore serialises calls so we stay within the GitHub Search
+        # API's 30 req/min authenticated rate limit and don't saturate the
+        # 10-slot connection pool with concurrent searches.
+        async with self._sem_github:
+            loop = asyncio.get_event_loop()
+            full_query = query + " machine-learning"
+            try:
+                results = await loop.run_in_executor(
+                    None,
+                    lambda: self._gh.search_repositories(full_query, self._slots("github")),
+                )
+            except Exception as exc:
+                log.warning("content_scout.github_search_failed", query=query, error=str(exc))
+                return []
         items = [
             DiscoveredItem(
                 title=r["title"],
