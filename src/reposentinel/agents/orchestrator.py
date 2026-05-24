@@ -207,6 +207,10 @@ class Orchestrator:
         try:
             output = await self._repo_analyst.execute(ctx)
             self._save_output(state["run_id"], output, ctx.payload)
+            try:
+                self._store.cache_inventory(state["run_id"], state["run_id"], output.data)
+            except Exception as exc:
+                log.warning("orchestrator.cache_inventory_failed", error=str(exc))
             elapsed = int((asyncio.get_event_loop().time() - t0) * 1000)
             return {
                 "repo_analyst_data": output.data,
@@ -296,6 +300,26 @@ class Orchestrator:
             return self._error_state(state, exc)
 
     async def _node_await_approval(self, state: PipelineState) -> dict:
+        # Write learnings before gating on human approval so memory accumulates
+        # even if no one clicks Approve (webhook path may never fire).
+        if self._s.memory_enabled:
+            analyst_data = state.get("repo_analyst_data") or {}
+            memory_payload = {
+                "validation_data": state.get("validation_data") or {},
+                "publisher_data": {},
+                "content_scout_data": state.get("content_scout_data") or {},
+                "improvement_plan": analyst_data.get("improvement_plan", []),
+                "agent_timings_ms": state.get("agent_timings_ms", {}),
+                "total_tokens": state.get("total_tokens", 0),
+                "human_approved": None,
+            }
+            ctx = self._make_context(state, payload=memory_payload)
+            try:
+                await self._memory_update.execute(ctx)
+                log.info("orchestrator.pre_approval_learnings_saved", run_id=state["run_id"])
+            except Exception as exc:
+                log.warning("orchestrator.pre_approval_learnings_failed", error=str(exc))
+
         vdata = state.get("validation_data") or {}
         quality_score = vdata.get("quality_score", 0.0)
         change_manifest = vdata.get("change_manifest", [])

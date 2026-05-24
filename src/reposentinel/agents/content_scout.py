@@ -89,6 +89,7 @@ class ContentScoutAgent(BaseAgent):
         self._sem_arxiv = asyncio.Semaphore(2)
         self._sem_youtube = asyncio.Semaphore(2)
         self._sem_tavily = asyncio.Semaphore(4)
+        self._youtube_quota_exhausted: bool = False  # circuit breaker; set on first 403
 
     def set_ml_scorer(self, ml_scorer: Any) -> None:
         self._ml_scorer = ml_scorer
@@ -297,6 +298,8 @@ class ContentScoutAgent(BaseAgent):
         return []
 
     async def _search_youtube(self, query: str, topic: str) -> List[DiscoveredItem]:
+        if self._youtube_quota_exhausted:
+            return []
         encoded = quote_plus(query)
         url = (
             "https://www.googleapis.com/youtube/v3/search"
@@ -316,10 +319,11 @@ class ContentScoutAgent(BaseAgent):
                         .get("errors", [{}])[0]
                         .get("reason", "unknown")
                     )
+                    self._youtube_quota_exhausted = True  # skip all remaining queries this run
                     log.warning(
-                        "content_scout.youtube_quota_or_forbidden",
-                        query=query,
+                        "content_scout.youtube_quota_exhausted",
                         reason=reason,
+                        skipping_remaining=True,
                     )
                     return []
                 resp.raise_for_status()
