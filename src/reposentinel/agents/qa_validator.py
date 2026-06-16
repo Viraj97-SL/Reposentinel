@@ -8,8 +8,6 @@ import time
 from typing import Any, Dict, List, Optional, Tuple, Type
 
 import httpx
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
 
@@ -24,6 +22,7 @@ from reposentinel.schemas.core import (
     QAValidatorOutput,
     ValidationCheck,
 )
+from reposentinel.services.llm_factory import build_chat_llm
 from reposentinel.utils.logging import get_logger
 
 log = get_logger(__name__)
@@ -318,15 +317,10 @@ class QAValidatorAgent(BaseAgent):
         return round(sum(scores) / len(scores), 1)
 
     def _build_llm(self):
-        if self._s.provider == "gemini":
-            return ChatGoogleGenerativeAI(
-                model=self._s.model_name,
-                temperature=0.0,  # deterministic for QA
-                max_output_tokens=256,
-                google_api_key=self._s.gemini_api_key or None,
-            )
-        return ChatOpenAI(
-            model=self._s.model_name,
-            temperature=0.0,
-            max_tokens=256,
-        )
+        # Deterministic, short-answer call ("reply with a single integer").
+        # thinking_budget=0 (the build_chat_llm default) matters even more
+        # here than elsewhere: with only 256 output tokens budgeted, dynamic
+        # thinking could previously consume the *entire* budget and leave
+        # zero tokens for the actual answer, silently forcing every
+        # completeness check to its 50%-coverage fallback.
+        return build_chat_llm(self._s, max_output_tokens=256, temperature=0.0)

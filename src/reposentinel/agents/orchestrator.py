@@ -207,10 +207,12 @@ class Orchestrator:
         try:
             output = await self._repo_analyst.execute(ctx)
             self._save_output(state["run_id"], output, ctx.payload)
-            try:
-                self._store.cache_inventory(state["run_id"], state["run_id"], output.data)
-            except Exception as exc:
-                log.warning("orchestrator.cache_inventory_failed", error=str(exc))
+            head_sha = output.data.get("head_sha")
+            if head_sha:
+                try:
+                    self._store.cache_inventory(state["run_id"], head_sha, output.data)
+                except Exception as exc:
+                    log.warning("orchestrator.cache_inventory_failed", error=str(exc))
             elapsed = int((asyncio.get_event_loop().time() - t0) * 1000)
             return {
                 "repo_analyst_data": output.data,
@@ -290,8 +292,20 @@ class Orchestrator:
             output = await self._qa_validator.execute(ctx)
             self._save_output(state["run_id"], output, ctx.payload)
             elapsed = int((asyncio.get_event_loop().time() - t0) * 1000)
+            # QAValidatorOutput has no change_manifest field of its own — it
+            # only carries (possibly auto-fixed) generated_files. Every
+            # downstream consumer (await_approval, publish, update_memory)
+            # reads change_manifest exclusively off validation_data, so
+            # without this it's always "[]" and topic_history/run_metrics
+            # never record anything even on a fully successful run. Carry
+            # synthesis_engine's manifest forward here, once, so every
+            # consumer downstream of validate gets it for free.
+            validation_data = {
+                **output.data,
+                "change_manifest": (state.get("synthesis_data") or {}).get("change_manifest", []),
+            }
             return {
-                "validation_data": output.data,
+                "validation_data": validation_data,
                 "status": PipelineStatus.VALIDATING.value,
                 "agent_timings_ms": {**state.get("agent_timings_ms", {}), "qa_validator": elapsed},
                 "total_tokens": state.get("total_tokens", 0) + getattr(output, "total_tokens", 0),
@@ -413,7 +427,22 @@ class Orchestrator:
             return {}
 
     async def _node_handle_failure(self, state: PipelineState) -> dict:
-        error = state.get("error", "Unknown error")
+        # state["error"] is present (initialised to None) from the very first
+        # state dict, so `state.get("error", "Unknown error")` never falls
+        # back to the default — it always returns None when no node set an
+        # error, which used to surface as a useless "error: null" in logs
+        # and failure emails. `or` catches both the missing-key and None case.
+        #
+        # The QA-exhausted-retries path is the common case that lands here
+        # with no exception at all (it's a routing decision, not a crash), so
+        # build a real message from the validation data instead of guessing.
+        error = state.get("error")
+        if not error:
+            vdata = state.get("validation_data") or {}
+            error = (
+                f"QA validation failed after {state.get('retry_count', 0)} retries "
+                f"(quality_score={vdata.get('quality_score', 0.0)}, decision={vdata.get('decision', 'FAIL')})"
+            )
         log.error("pipeline.failed", run_id=state["run_id"], error=error)
         self._update_status(state["run_id"], PipelineStatus.FAILED, error_log=error)
         self._email.send_failure_notification(state["run_id"], error)
@@ -465,6 +494,13 @@ class Orchestrator:
             self._store.update_run_status(run_id, status, current_agent, error_log)
         except Exception as exc:
             log.warning("orchestrator.state_store_update_failed", error=str(exc))
+        # Best-effort forensic trail: independent of update_run_status above
+        # so a transition still gets recorded even if that call just failed.
+        self._store.log_event(
+            run_id,
+            "status_transition",
+            {"status": status.value, "current_agent": current_agent, "error_log": error_log},
+        )
 
     def _save_output(self, run_id: str, output, input_payload, total_tokens: int = 0) -> None:
         try:
@@ -479,22 +515,49 @@ class Orchestrator:
         except Exception as exc:
             log.warning("orchestrator.save_output_failed", error=str(exc))
 
-    @staticmethod
-    def _error_state(state: PipelineState, exc: Exception) -> dict:
+    def _error_state(self, state: PipelineState, exc: Exception) -> dict:
         tb = traceback.format_exc()
         log.error("pipeline.node_error", run_id=state["run_id"], error=str(exc), traceback=tb)
+        self._store.log_event(
+            state["run_id"],
+            "node_error",
+            {"error": f"{type(exc).__name__}: {exc}", "traceback": tb},
+        )
         return {"error": f"{type(exc).__name__}: {exc}", "status": "FAILED"}
 
-    def _prepare_connections(self) -> None:
-        """Open DB connections, init schemas, run cleanup, load ML scorer."""
+    def _prepare_connections(
+        self,
+        run_id: Optional[str] = None,
+        config_snapshot: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        """Open DB connections, init schemas, create the run row, run cleanup, load ML scorer.
+
+        ``create_run`` happens as early as possible (right after the schema
+        is ready) so the run has a real pipeline_runs row before anything
+        that can fail — cleanup, ML scorer load — runs. Every other write
+        for this run (including log_event/pipeline_events) is FK'd to that
+        row, so creating it late meant any failure before it landed left
+        nothing in the database to debug from.
+
+        Retention cleanup is housekeeping, not a precondition for the run —
+        it must never be able to take the whole pipeline down. Schema FKs
+        now cascade (see StateStore._CASCADE_MIGRATION), but this stays
+        defensive in case retention ever fails for an unrelated reason
+        (e.g. a transient connection drop).
+        """
         self._store.connect()
         self._store.initialise_schema()
         self._memory.connect()
         self._memory.initialise_schema()
-        self._store.cleanup_old_records(
-            log_retention_days=self._s.log_retention_days,
-            search_retention_days=self._s.search_retention_days,
-        )
+        if run_id is not None:
+            self._store.create_run(run_id, config_snapshot=config_snapshot or {})
+        try:
+            self._store.cleanup_old_records(
+                log_retention_days=self._s.log_retention_days,
+                search_retention_days=self._s.search_retention_days,
+            )
+        except Exception as exc:
+            log.warning("orchestrator.cleanup_failed", error=str(exc))
         self._ml_scorer.load_from_db()
         self._content_scout.set_ml_scorer(self._ml_scorer)
 
@@ -564,9 +627,7 @@ class Orchestrator:
         bind_run_context(run_id)
 
         try:
-            self._prepare_connections()
-
-            self._store.create_run(
+            self._prepare_connections(
                 run_id,
                 config_snapshot={
                     "repo_url": self._s.github_repo_url,
@@ -609,8 +670,10 @@ class Orchestrator:
             self._update_status(run_id, PipelineStatus.FAILED, error_log="Global timeout exceeded")
             self._email.send_failure_notification(run_id, "Pipeline timed out")
         except Exception as exc:
-            log.error("pipeline.unhandled_error", run_id=run_id, error=str(exc))
+            tb = traceback.format_exc()
+            log.error("pipeline.unhandled_error", run_id=run_id, error=str(exc), traceback=tb)
             self._update_status(run_id, PipelineStatus.FAILED, error_log=str(exc))
+            self._store.log_event(run_id, "unhandled_error", {"error": str(exc), "traceback": tb})
             self._email.send_failure_notification(run_id, str(exc))
         finally:
             self._store.close()

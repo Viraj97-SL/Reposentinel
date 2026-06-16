@@ -7,8 +7,6 @@ import time
 from collections import defaultdict
 from typing import Any, Dict, List, Optional, Tuple, Type
 
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
 
@@ -25,6 +23,7 @@ from reposentinel.schemas.core import (
     SynthesisEngineOutput,
 )
 from reposentinel.services.github_client import GitHubClient
+from reposentinel.services.llm_factory import build_chat_llm
 from reposentinel.utils.logging import get_logger
 
 log = get_logger(__name__)
@@ -230,30 +229,8 @@ class SynthesisEngineAgent(BaseAgent):
         )
 
     def _build_llm(self):
-        if self._s.provider == "gemini":
-            return ChatGoogleGenerativeAI(
-                model=self._s.model_name,
-                temperature=self._s.temperature,
-                max_output_tokens=self._s.max_tokens_per_call,
-                google_api_key=self._s.gemini_api_key or None,
-            )
-        return ChatOpenAI(
-            model=self._s.model_name,
-            temperature=self._s.temperature,
-            max_tokens=self._s.max_tokens_per_call,
-        )
+        return build_chat_llm(self._s)
 
     def _build_high_token_llm(self):
         """Larger token budget for merge/update prompts that need to emit the full file."""
-        if self._s.provider == "gemini":
-            return ChatGoogleGenerativeAI(
-                model=self._s.model_name,
-                temperature=self._s.temperature,
-                max_output_tokens=self._s.synthesis_max_tokens,
-                google_api_key=self._s.gemini_api_key or None,
-            )
-        return ChatOpenAI(
-            model=self._s.model_name,
-            temperature=self._s.temperature,
-            max_tokens=self._s.synthesis_max_tokens,
-        )
+        return build_chat_llm(self._s, max_output_tokens=self._s.synthesis_max_tokens)

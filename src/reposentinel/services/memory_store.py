@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -46,6 +47,28 @@ class MemoryStore:
             self.connect()
         return self._conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)  # type: ignore[return-value]
 
+    @contextmanager
+    def _cursor_tx(self):
+        """Yield a cursor; commit on clean exit, roll back on any exception.
+
+        See StateStore._cursor_tx for why this matters: without it, a failed
+        statement leaves the connection's transaction aborted and every
+        later write on this connection silently fails too.
+        """
+        cur = self._cursor()
+        try:
+            yield cur
+            self._conn.commit()
+        except Exception:
+            if self._conn and not self._conn.closed:
+                try:
+                    self._conn.rollback()
+                except Exception:
+                    log.warning("memory_store.rollback_failed")
+            raise
+        finally:
+            cur.close()
+
     # ------------------------------------------------------------------
     # repo_knowledge
     # ------------------------------------------------------------------
@@ -56,7 +79,7 @@ class MemoryStore:
             return {}
         placeholders = ",".join(["%s"] * len(topics))
         sql = f"SELECT * FROM repo_knowledge WHERE topic IN ({placeholders})"
-        with self._cursor() as cur:
+        with self._cursor_tx() as cur:
             cur.execute(sql, topics)
             rows = cur.fetchall()
         return {r["topic"]: dict(r) for r in rows}
@@ -83,9 +106,8 @@ class MemoryStore:
                     ) AS val
                 )
         """
-        with self._cursor() as cur:
+        with self._cursor_tx() as cur:
             cur.execute(sql, (topic, run_id, quality_score, json.dumps([file_path])))
-        self._conn.commit()
 
     # ------------------------------------------------------------------
     # topic_history
@@ -103,12 +125,11 @@ class MemoryStore:
             INSERT INTO topic_history (run_id, topic, file_path, action, quality_score)
             VALUES (%s, %s, %s, %s, %s)
         """
-        with self._cursor() as cur:
+        with self._cursor_tx() as cur:
             cur.execute(sql, (run_id, topic, file_path, action, quality_score))
-        self._conn.commit()
 
     def get_topic_history(self, topic: str, limit: int = 5) -> List[Dict[str, Any]]:
-        with self._cursor() as cur:
+        with self._cursor_tx() as cur:
             cur.execute(
                 "SELECT * FROM topic_history WHERE topic=%s ORDER BY created_at DESC LIMIT %s",
                 (topic, limit),
@@ -121,7 +142,7 @@ class MemoryStore:
 
     def get_source_quality(self) -> Dict[str, float]:
         """Return avg_relevance per source."""
-        with self._cursor() as cur:
+        with self._cursor_tx() as cur:
             cur.execute("SELECT source, avg_relevance FROM source_quality")
             return {r["source"]: r["avg_relevance"] for r in cur.fetchall()}
 
@@ -136,7 +157,7 @@ class MemoryStore:
                 avg_relevance   = (source_quality.avg_relevance * (1 - %s)) + (EXCLUDED.avg_relevance * %s),
                 last_updated_at = NOW()
         """
-        with self._cursor() as cur:
+        with self._cursor_tx() as cur:
             for stat in source_stats:
                 if stat.get("after_filter", 0) == 0:
                     continue
@@ -150,7 +171,6 @@ class MemoryStore:
                         alpha,
                     ),
                 )
-        self._conn.commit()
 
     # ------------------------------------------------------------------
     # run_metrics
@@ -180,7 +200,7 @@ class MemoryStore:
                 human_approved   = EXCLUDED.human_approved,
                 recorded_at      = NOW()
         """
-        with self._cursor() as cur:
+        with self._cursor_tx() as cur:
             cur.execute(
                 sql,
                 (
@@ -193,7 +213,6 @@ class MemoryStore:
                     human_approved,
                 ),
             )
-        self._conn.commit()
 
     def get_historical_quality(self, limit: int = 20) -> List[Dict[str, Any]]:
         sql = """
@@ -205,18 +224,18 @@ class MemoryStore:
             ORDER BY rm.recorded_at DESC
             LIMIT %s
         """
-        with self._cursor() as cur:
+        with self._cursor_tx() as cur:
             cur.execute(sql, (limit,))
             return [dict(r) for r in cur.fetchall()]
 
     def get_all_knowledge(self) -> List[Dict[str, Any]]:
-        with self._cursor() as cur:
+        with self._cursor_tx() as cur:
             cur.execute("SELECT * FROM repo_knowledge ORDER BY last_covered_at DESC")
             return [dict(r) for r in cur.fetchall()]
 
     def get_all_semantic_topics(self) -> List[Dict[str, Any]]:
         """Return topic history entries for semantic context (reuses topic_history table)."""
-        with self._cursor() as cur:
+        with self._cursor_tx() as cur:
             cur.execute(
                 """
                 SELECT topic, MAX(quality_score) AS best_quality_score,

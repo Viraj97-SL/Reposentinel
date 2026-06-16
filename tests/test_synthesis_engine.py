@@ -12,7 +12,7 @@ from reposentinel.schemas.core import AgentContext, AgentStatus, DiscoveredItem
 
 @pytest.fixture()
 def agent(settings, mock_llm, mock_github_client):
-    with patch("reposentinel.agents.synthesis_engine.ChatGoogleGenerativeAI", return_value=mock_llm):
+    with patch("reposentinel.services.llm_factory.ChatGoogleGenerativeAI", return_value=mock_llm):
         a = SynthesisEngineAgent(settings=settings, github_client=mock_github_client)
         a._llm = mock_llm
         a._high_token_llm = mock_llm

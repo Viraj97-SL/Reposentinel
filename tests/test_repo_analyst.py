@@ -13,7 +13,7 @@ from reposentinel.schemas.core import AgentContext, AgentStatus, Priority
 
 @pytest.fixture()
 def agent(settings, mock_github_client, mock_llm):
-    with patch("reposentinel.agents.repo_analyst.ChatGoogleGenerativeAI", return_value=mock_llm):
+    with patch("reposentinel.services.llm_factory.ChatGoogleGenerativeAI", return_value=mock_llm):
         a = RepoAnalystAgent(github_client=mock_github_client, settings=settings)
         a._llm = mock_llm
         return a
@@ -139,7 +139,10 @@ class TestRepoAnalystAgent:
             GapItem(topic="A", priority=Priority.P0, reason="r"),
             GapItem(topic="C", priority=Priority.P3, reason="r"),
         ]
-        plan = agent._generate_improvement_plan(gaps)
+        # No existing inventory to match folders against -> every gap falls
+        # back to a fresh docs/<slug>/README.md path, which is fine for
+        # testing priority ordering in isolation.
+        plan = agent._generate_improvement_plan(gaps, inventory=[])
         assert plan[0].topic == "A"  # P0 first
 
     # ------------------------------------------------------------------

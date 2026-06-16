@@ -147,6 +147,7 @@ class RepoAnalystOutput(BaseModel):
     gap_analysis: List[GapItem]
     improvement_plan: List[ImprovementAction]
     freshness_report: List[FreshnessEntry]
+    head_sha: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------

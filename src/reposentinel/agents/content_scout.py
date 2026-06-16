@@ -8,8 +8,6 @@ from typing import Any, Dict, List, Optional, Type
 from urllib.parse import quote_plus
 
 import httpx
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
 
@@ -25,6 +23,7 @@ from reposentinel.schemas.core import (
     SourceStatistics,
 )
 from reposentinel.services.github_client import GitHubClient
+from reposentinel.services.llm_factory import build_chat_llm
 from reposentinel.services.memory_store import MemoryStore
 from reposentinel.utils.logging import get_logger
 
@@ -465,15 +464,4 @@ class ContentScoutAgent(BaseAgent):
         self._search_log.append({"source": source, "query": query, "results_returned": count})
 
     def _build_llm(self):
-        if self._s.provider == "gemini":
-            return ChatGoogleGenerativeAI(
-                model=self._s.model_name,
-                temperature=self._s.temperature,
-                max_output_tokens=self._s.max_tokens_per_call,
-                google_api_key=self._s.gemini_api_key or None,
-            )
-        return ChatOpenAI(
-            model=self._s.model_name,
-            temperature=self._s.temperature,
-            max_tokens=self._s.max_tokens_per_call,
-        )
+        return build_chat_llm(self._s)

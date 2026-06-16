@@ -84,6 +84,67 @@ class TestStateStore:
         result = store.update_approval_token("some-token", ApprovalStatus.APPROVED)
         assert result is False
 
+    def test_update_approval_token_success(self, store, mock_conn):
+        future = datetime.utcnow() + timedelta(hours=1)
+        mock_conn.cursor.return_value.fetchone.return_value = {
+            "token_id": 1,
+            "expires_at": future,
+        }
+        result = store.update_approval_token("some-token", ApprovalStatus.APPROVED, "looks good")
+        assert result is True
+
+    def test_get_run_returns_row_as_dict(self, store, mock_conn):
+        mock_conn.cursor.return_value.fetchone.return_value = {"run_id": "run-001", "status": "COMPLETED"}
+        run = store.get_run("run-001")
+        assert run == {"run_id": "run-001", "status": "COMPLETED"}
+
+    def test_get_run_returns_none_when_missing(self, store, mock_conn):
+        mock_conn.cursor.return_value.fetchone.return_value = None
+        assert store.get_run("missing") is None
+
+    def test_list_recent_runs_orders_by_trigger_time(self, store, mock_conn):
+        mock_conn.cursor.return_value.fetchall.return_value = [{"run_id": "run-001"}]
+        runs = store.list_recent_runs(limit=5)
+        assert runs == [{"run_id": "run-001"}]
+        sql, params = mock_conn.cursor.return_value.execute.call_args[0]
+        assert "ORDER BY trigger_time DESC" in sql
+        assert params == (5,)
+
+    def test_get_agent_output_returns_latest(self, store, mock_conn):
+        mock_conn.cursor.return_value.fetchone.return_value = {"output_json": {"gaps": []}}
+        result = store.get_agent_output("run-001", "repo_analyst")
+        assert result == {"gaps": []}
+
+    def test_get_agent_output_none_when_missing(self, store, mock_conn):
+        mock_conn.cursor.return_value.fetchone.return_value = None
+        assert store.get_agent_output("run-001", "repo_analyst") is None
+
+    def test_get_run_id_from_token_found(self, store, mock_conn):
+        mock_conn.cursor.return_value.fetchone.return_value = {"run_id": "run-001"}
+        assert store.get_run_id_from_token("tok") == "run-001"
+
+    def test_get_run_id_from_token_missing(self, store, mock_conn):
+        mock_conn.cursor.return_value.fetchone.return_value = None
+        assert store.get_run_id_from_token("tok") is None
+
+    def test_cache_inventory_inserts_with_given_sha(self, store, mock_conn):
+        store.cache_inventory("run-001", "deadbeef", {"files": []})
+        sql, params = mock_conn.cursor.return_value.execute.call_args[0]
+        assert "INSERT INTO content_inventory_cache" in sql
+        assert params[1] == "deadbeef"
+
+    def test_get_cached_inventory_returns_json(self, store, mock_conn):
+        mock_conn.cursor.return_value.fetchone.return_value = {"inventory_json": {"files": []}}
+        assert store.get_cached_inventory("deadbeef") == {"files": []}
+
+    def test_sum_tokens_for_run(self, store, mock_conn):
+        mock_conn.cursor.return_value.fetchone.return_value = {"total": 4321}
+        assert store.sum_tokens_for_run("run-001") == 4321
+
+    def test_sum_tokens_for_run_defaults_to_zero(self, store, mock_conn):
+        mock_conn.cursor.return_value.fetchone.return_value = None
+        assert store.sum_tokens_for_run("run-001") == 0
+
 
 # ---------------------------------------------------------------------------
 # GitHubClient tests
@@ -155,6 +216,89 @@ class TestGitHubClient:
         url = client.create_pull_request("Title", "Body", "feature", "main")
         assert url == "https://github.com/test-owner/test-repo/pull/5"
 
+    def test_get_latest_commit_sha(self, client, mock_github):
+        mock_repo = MagicMock()
+        mock_github.get_repo.return_value = mock_repo
+        mock_repo.get_branch.return_value.commit.sha = "headsha123"
+        assert client.get_latest_commit_sha("main") == "headsha123"
+
+    def test_get_file_last_modified_returns_iso_date(self, client, mock_github):
+        from datetime import datetime, timezone
+        mock_repo = MagicMock()
+        mock_github.get_repo.return_value = mock_repo
+        commit = MagicMock()
+        commit.commit.author.date = datetime(2025, 1, 15, tzinfo=timezone.utc)
+        mock_repo.get_commits.return_value = [commit]
+
+        result = client.get_file_last_modified("docs/x.md", "main")
+        assert result == "2025-01-15T00:00:00+00:00"
+
+    def test_get_file_last_modified_returns_none_when_no_history(self, client, mock_github):
+        mock_repo = MagicMock()
+        mock_github.get_repo.return_value = mock_repo
+        mock_repo.get_commits.return_value = []
+        assert client.get_file_last_modified("docs/x.md", "main") is None
+
+    def test_get_file_last_modified_returns_none_on_github_error(self, client, mock_github):
+        from github import GithubException
+        mock_repo = MagicMock()
+        mock_github.get_repo.return_value = mock_repo
+        mock_repo.get_commits.side_effect = GithubException(404, {}, {})
+        assert client.get_file_last_modified("docs/x.md", "main") is None
+
+    def test_create_or_update_file_updates_existing(self, client, mock_github):
+        mock_repo = MagicMock()
+        mock_github.get_repo.return_value = mock_repo
+        existing = MagicMock()
+        existing.sha = "old_sha"
+        mock_repo.get_contents.return_value = existing
+        mock_repo.update_file.return_value = {"commit": MagicMock(sha="new_commit_sha")}
+
+        sha = client.create_or_update_file("docs/x.md", "content", "update x", "main")
+        assert sha == "new_commit_sha"
+        mock_repo.update_file.assert_called_once()
+        mock_repo.create_file.assert_not_called()
+
+    def test_create_or_update_file_creates_when_missing(self, client, mock_github):
+        from github import GithubException
+        mock_repo = MagicMock()
+        mock_github.get_repo.return_value = mock_repo
+        mock_repo.get_contents.side_effect = GithubException(404, {}, {})
+        mock_repo.create_file.return_value = {"commit": MagicMock(sha="created_sha")}
+
+        sha = client.create_or_update_file("docs/new.md", "content", "add new", "main")
+        assert sha == "created_sha"
+        mock_repo.create_file.assert_called_once()
+
+    def test_search_repositories_returns_items(self, client, mock_github):
+        from datetime import datetime, timezone
+        repo = MagicMock()
+        repo.full_name = "awesome/repo"
+        repo.html_url = "https://github.com/awesome/repo"
+        repo.description = "Cool stuff"
+        repo.stargazers_count = 42
+        repo.updated_at = datetime(2025, 1, 1, tzinfo=timezone.utc)
+        mock_github.search_repositories.return_value = [repo]
+
+        results = client.search_repositories("deep learning", max_results=5)
+        assert len(results) == 1
+        assert results[0]["title"] == "awesome/repo"
+        assert results[0]["stars"] == 42
+
+    def test_search_repositories_returns_empty_on_error(self, client, mock_github):
+        from github import GithubException
+        mock_github.search_repositories.side_effect = GithubException(403, {}, {})
+        results = client.search_repositories("deep learning")
+        assert results == []
+
+    def test_get_repo_tree_raises_on_github_error(self, client, mock_github):
+        from github import GithubException
+        mock_repo = MagicMock()
+        mock_github.get_repo.return_value = mock_repo
+        mock_repo.get_git_tree.side_effect = GithubException(500, {}, {})
+        with pytest.raises(GithubException):
+            client.get_repo_tree("main")
+
 
 # ---------------------------------------------------------------------------
 # EmailGateway tests
@@ -214,3 +358,23 @@ class TestEmailGateway:
         assert approve_token != reject_token
         # Two tokens should be persisted
         assert mock_state_store.store_approval_token.call_count == 2
+
+    def test_send_approval_email_raises_on_smtp_failure(self, gateway, mock_state_store):
+        with patch("smtplib.SMTP", side_effect=ConnectionRefusedError("no server")):
+            with pytest.raises(ConnectionRefusedError):
+                gateway.send_approval_email("run-001", {"change_count": 1}, quality_score=80.0)
+
+    def test_send_failure_notification_sends_email(self, gateway):
+        with patch("smtplib.SMTP") as mock_smtp:
+            mock_smtp.return_value.__enter__ = MagicMock(return_value=mock_smtp.return_value)
+            mock_smtp.return_value.__exit__ = MagicMock(return_value=False)
+            gateway.send_failure_notification("run-001", "ValueError: something broke")
+        mock_smtp.return_value.send_message.assert_called_once()
+
+    def test_send_failure_notification_swallows_smtp_error(self, gateway):
+        """Unlike send_approval_email, a failed failure-notification must not
+        raise — there's nothing useful to do with that exception, and it
+        must never prevent the rest of the failure-handling path from
+        running (status update, etc.)."""
+        with patch("smtplib.SMTP", side_effect=ConnectionRefusedError("no server")):
+            gateway.send_failure_notification("run-001", "boom")  # must not raise

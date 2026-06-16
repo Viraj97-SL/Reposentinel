@@ -13,7 +13,7 @@ from reposentinel.schemas.core import AgentContext, AgentStatus, DiscoveredItem
 
 @pytest.fixture()
 def agent(settings, mock_github_client, mock_llm):
-    with patch("reposentinel.agents.content_scout.ChatGoogleGenerativeAI", return_value=mock_llm):
+    with patch("reposentinel.services.llm_factory.ChatGoogleGenerativeAI", return_value=mock_llm):
         a = ContentScoutAgent(settings=settings, github_client=mock_github_client)
         a._llm = mock_llm
         return a
@@ -63,14 +63,16 @@ class TestContentScoutAgent:
         urls = [i.url for i in unique]
         assert urls.count("https://example.com/1") == 1
 
-    def test_deduplicate_empty_url_allowed(self, agent):
+    def test_deduplicate_drops_items_with_no_url(self, agent):
         items = [
             DiscoveredItem(title="A", url="", source="tavily", gap_topic="X"),
             DiscoveredItem(title="B", url="", source="arxiv", gap_topic="X"),
         ]
-        # Both have empty URL — only one should survive
+        # _deduplicate requires a truthy URL (`if item.url and ...`) — an item
+        # with no link to the actual resource is useless to surface, so both
+        # are dropped rather than one being kept as a "unique" empty-url item.
         unique = agent._deduplicate(items)
-        assert len(unique) == 1
+        assert len(unique) == 0
 
     @pytest.mark.asyncio
     async def test_score_relevance_assigns_scores(self, agent, mock_llm):

@@ -186,8 +186,13 @@ class EmailGateway:
         Polls the state store every *poll_interval_seconds* seconds.
         Returns the final :class:`ApprovalStatus`.
         """
-        max_polls = int(self._s.approval_ttl_hours * 3600 / poll_interval_seconds)
-        remind_at_poll = int((self._s.approval_ttl_hours - 24) * 3600 / poll_interval_seconds)
+        # Guard against a zero/negative interval (e.g. tests requesting
+        # "no delay" polling) blowing up this division — actual
+        # asyncio.sleep() below still gets the real (possibly 0) value, so
+        # callers asking for fast polling still get it.
+        divisor = poll_interval_seconds if poll_interval_seconds > 0 else 1
+        max_polls = int(self._s.approval_ttl_hours * 3600 / divisor)
+        remind_at_poll = int((self._s.approval_ttl_hours - 24) * 3600 / divisor)
         reminder_sent = False
 
         for i in range(max_polls):

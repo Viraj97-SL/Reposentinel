@@ -12,7 +12,7 @@ from reposentinel.schemas.core import AgentContext, AgentStatus, QADecision
 
 @pytest.fixture()
 def agent(settings, mock_llm):
-    with patch("reposentinel.agents.qa_validator.ChatGoogleGenerativeAI", return_value=mock_llm):
+    with patch("reposentinel.services.llm_factory.ChatGoogleGenerativeAI", return_value=mock_llm):
         a = QAValidatorAgent(settings=settings)
         a._llm = mock_llm
         return a
@@ -95,6 +95,14 @@ class TestQAValidatorAgent:
         ok, detail = agent._check_code_syntax(content, "file.md")
         assert ok
 
+    def test_code_syntax_valid_py_file(self, agent):
+        ok, detail = agent._check_code_syntax("x = 1\nprint(x)\n", "script.py")
+        assert ok
+
+    def test_code_syntax_invalid_py_file(self, agent):
+        ok, detail = agent._check_code_syntax("def broken(\n", "script.py")
+        assert not ok
+
     # ------------------------------------------------------------------
     # _check_duplication
     # ------------------------------------------------------------------
@@ -104,13 +112,58 @@ class TestQAValidatorAgent:
         assert ok
         assert "New file" in detail
 
-    def test_duplication_high_overlap(self, agent):
-        existing = {"path": "file.md", "word_count": 10}
-        # Content that matches existing heavily
-        new = "path file md word count path file md word"
+    def test_duplication_empty_existing_content(self, agent):
+        # Truthy (so it isn't treated as "no existing content") but
+        # whitespace-only, so it tokenizes to zero words.
+        ok, detail = agent._check_duplication("anything", " ")
+        assert ok
+        assert "empty" in detail.lower()
+
+    def test_duplication_high_overlap_fails(self, agent):
+        existing = "the quick brown fox jumps over the lazy dog"
+        new = "the quick brown fox jumps over the lazy dog"
         ok, detail = agent._check_duplication(new, existing)
-        # Should detect high overlap
+        assert ok is False
         assert "overlap" in detail.lower()
+
+    def test_duplication_low_overlap_passes(self, agent):
+        existing = "the quick brown fox jumps over the lazy dog"
+        new = "completely different unrelated content about something else entirely"
+        ok, detail = agent._check_duplication(new, existing)
+        assert ok is True
+
+    # ------------------------------------------------------------------
+    # _check_completeness
+    # ------------------------------------------------------------------
+
+    @pytest.mark.asyncio
+    async def test_completeness_no_relevant_actions(self, agent):
+        ok, detail = await agent._check_completeness("docs/x.md", "content", [])
+        assert ok is True
+        assert "No specific improvement actions" in detail
+
+    @pytest.mark.asyncio
+    async def test_completeness_uses_llm_coverage_estimate(self, agent, mock_llm):
+        mock_llm.ainvoke.return_value = MagicMock(content="85")
+        plan = [{"target_path": "docs/x.md", "topic": "Deep Learning"}]
+        ok, detail = await agent._check_completeness("docs/x.md", "some content", plan)
+        assert ok is True
+        assert "85%" in detail
+
+    @pytest.mark.asyncio
+    async def test_completeness_below_threshold_fails(self, agent, mock_llm):
+        mock_llm.ainvoke.return_value = MagicMock(content="40")
+        plan = [{"target_path": "docs/x.md", "topic": "Deep Learning"}]
+        ok, detail = await agent._check_completeness("docs/x.md", "some content", plan)
+        assert ok is False
+
+    @pytest.mark.asyncio
+    async def test_completeness_llm_error_skips_check(self, agent, mock_llm):
+        mock_llm.ainvoke.side_effect = Exception("API down")
+        plan = [{"target_path": "docs/x.md", "topic": "Deep Learning"}]
+        ok, detail = await agent._check_completeness("docs/x.md", "some content", plan)
+        assert ok is True
+        assert "skipped" in detail.lower()
 
     # ------------------------------------------------------------------
     # _check_links
@@ -221,7 +274,7 @@ class TestQAValidatorAgent:
     async def test_execute_fail_decision_below_threshold(self, settings, mock_llm):
         """Force a FAIL by setting a very high threshold."""
         settings.quality_threshold = 100  # impossible to pass
-        with patch("reposentinel.agents.qa_validator.ChatGoogleGenerativeAI", return_value=mock_llm):
+        with patch("reposentinel.services.llm_factory.ChatGoogleGenerativeAI", return_value=mock_llm):
             agent = QAValidatorAgent(settings=settings)
             agent._llm = mock_llm
 

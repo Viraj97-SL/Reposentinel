@@ -7,8 +7,6 @@ from pathlib import PurePosixPath
 from typing import Any, Dict, List, Optional, Type
 
 import yaml
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
 
@@ -26,6 +24,7 @@ from reposentinel.schemas.core import (
     RepoAnalystOutput,
 )
 from reposentinel.services.github_client import GitHubClient
+from reposentinel.services.llm_factory import build_chat_llm
 from reposentinel.services.memory_store import MemoryStore
 from reposentinel.utils.logging import get_logger
 
@@ -105,6 +104,7 @@ class RepoAnalystAgent(BaseAgent):
             gap_analysis=gap_analysis,
             improvement_plan=improvement_plan,
             freshness_report=freshness,
+            head_sha=head_sha,
         )
         return AgentOutput(
             run_id=context.run_id,
@@ -119,18 +119,7 @@ class RepoAnalystAgent(BaseAgent):
     # ------------------------------------------------------------------
 
     def _build_llm(self):
-        if self._s.provider == "gemini":
-            return ChatGoogleGenerativeAI(
-                model=self._s.model_name,
-                temperature=self._s.temperature,
-                max_output_tokens=self._s.max_tokens_per_call,
-                google_api_key=self._s.gemini_api_key or None,
-            )
-        return ChatOpenAI(
-            model=self._s.model_name,
-            temperature=self._s.temperature,
-            max_tokens=self._s.max_tokens_per_call,
-        )
+        return build_chat_llm(self._s)
 
     def _load_taxonomy(self) -> List[Dict[str, Any]]:
         taxonomy_path = _PKG_DIR / "config" / "taxonomy.yaml"
@@ -174,13 +163,23 @@ class RepoAnalystAgent(BaseAgent):
             )
         return items
 
+    # Generic connector tokens produced by the "&" -> "and" slug replacement
+    # (and other short stopwords). Matching these as standalone keywords is
+    # what let "Statistics & Mathematics" fire on a path like
+    # "random/unknown/file.txt" — "and" is a literal substring of "random".
+    _TOPIC_MATCH_STOPWORDS = frozenset({"and", "or", "the", "a", "of", "for"})
+
     def _infer_topics(self, path: str) -> List[str]:
         """Heuristically map a file path to taxonomy topics."""
         lowered = path.lower()
         matched: List[str] = []
         for topic in self._taxonomy:
             name_slug = topic["name"].lower().replace(" ", "_").replace("&", "and")
-            if any(kw in lowered for kw in name_slug.split("_")):
+            keywords = [
+                kw for kw in name_slug.split("_")
+                if kw not in self._TOPIC_MATCH_STOPWORDS and len(kw) >= 3
+            ]
+            if keywords and any(kw in lowered for kw in keywords):
                 matched.append(topic["name"])
         return matched
 

@@ -7,13 +7,12 @@ import time
 from typing import Any, Dict, List, Optional, Type
 
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
 
 from reposentinel.agents.base import BaseAgent
 from reposentinel.config.settings import Settings
 from reposentinel.schemas.core import AgentContext, AgentOutput, AgentStatus
+from reposentinel.services.llm_factory import build_chat_llm
 from reposentinel.services.memory_store import MemoryStore
 from reposentinel.utils.logging import get_logger
 
@@ -183,15 +182,4 @@ class PostRunAnalystAgent(BaseAgent):
         }
 
     def _build_llm(self):
-        if self._s.provider == "gemini":
-            return ChatGoogleGenerativeAI(
-                model=self._s.model_name,
-                temperature=self._s.temperature,
-                max_output_tokens=self._s.max_tokens_per_call,
-                google_api_key=self._s.gemini_api_key or None,
-            )
-        return ChatOpenAI(
-            model=self._s.model_name,
-            temperature=self._s.temperature,
-            max_tokens=self._s.max_tokens_per_call,
-        )
+        return build_chat_llm(self._s)

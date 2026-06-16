@@ -119,6 +119,13 @@ def mock_llm():
     llm.ainvoke.return_value = MagicMock(
         content='[{"topic": "Deep Learning", "priority": "P1", "reason": "Missing coverage", "suggested_actions": ["add_topic"]}]'
     )
+    # `.bind(...)` is a *synchronous* LangChain method that returns a new
+    # Runnable — but AsyncMock makes every unconfigured child attribute an
+    # AsyncMock too, so `llm.bind(...)` would itself return an un-awaited
+    # coroutine instead of an object with a working `.ainvoke`. Pin it down
+    # to behave like the real thing: a sync call that hands back something
+    # with the same (already-configured) async `.ainvoke`.
+    llm.bind = MagicMock(return_value=llm)
     return llm
 
 

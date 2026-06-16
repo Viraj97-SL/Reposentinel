@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -15,6 +16,16 @@ from reposentinel.schemas.core import ApprovalStatus, PipelineStatus
 from reposentinel.utils.logging import get_logger
 
 log = get_logger(__name__)
+
+# Tables that carry a run_id FK back to pipeline_runs. Kept in one place so the
+# CASCADE migration and any future child table both stay consistent.
+_RUN_ID_CHILD_TABLES = (
+    "agent_outputs",
+    "approval_tokens",
+    "content_inventory_cache",
+    "topic_history",
+    "run_metrics",
+)
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS pipeline_runs (
@@ -30,7 +41,7 @@ CREATE TABLE IF NOT EXISTS pipeline_runs (
 
 CREATE TABLE IF NOT EXISTS agent_outputs (
     output_id         SERIAL       PRIMARY KEY,
-    run_id            VARCHAR(36)  REFERENCES pipeline_runs(run_id),
+    run_id            VARCHAR(36)  REFERENCES pipeline_runs(run_id) ON DELETE CASCADE,
     agent_name        VARCHAR(100) NOT NULL,
     input_hash        VARCHAR(64),
     output_json       JSONB,
@@ -42,7 +53,7 @@ ALTER TABLE agent_outputs ADD COLUMN IF NOT EXISTS total_tokens INTEGER DEFAULT 
 
 CREATE TABLE IF NOT EXISTS approval_tokens (
     token_id     SERIAL      PRIMARY KEY,
-    run_id       VARCHAR(36) REFERENCES pipeline_runs(run_id),
+    run_id       VARCHAR(36) REFERENCES pipeline_runs(run_id) ON DELETE CASCADE,
     token_hash   VARCHAR(64) UNIQUE NOT NULL,
     status       VARCHAR(20) DEFAULT 'pending',
     feedback     TEXT,
@@ -52,7 +63,7 @@ CREATE TABLE IF NOT EXISTS approval_tokens (
 
 CREATE TABLE IF NOT EXISTS content_inventory_cache (
     inventory_id   SERIAL      PRIMARY KEY,
-    run_id         VARCHAR(36) REFERENCES pipeline_runs(run_id),
+    run_id         VARCHAR(36) REFERENCES pipeline_runs(run_id) ON DELETE CASCADE,
     repo_sha       VARCHAR(40),
     inventory_json JSONB,
     created_at     TIMESTAMP   DEFAULT NOW()
@@ -69,7 +80,7 @@ CREATE TABLE IF NOT EXISTS repo_knowledge (
 
 CREATE TABLE IF NOT EXISTS topic_history (
     history_id    SERIAL      PRIMARY KEY,
-    run_id        VARCHAR(36) REFERENCES pipeline_runs(run_id),
+    run_id        VARCHAR(36) REFERENCES pipeline_runs(run_id) ON DELETE CASCADE,
     topic         VARCHAR(200),
     file_path     TEXT,
     action        VARCHAR(20),
@@ -85,7 +96,7 @@ CREATE TABLE IF NOT EXISTS source_quality (
 );
 
 CREATE TABLE IF NOT EXISTS run_metrics (
-    run_id           VARCHAR(36) PRIMARY KEY REFERENCES pipeline_runs(run_id),
+    run_id           VARCHAR(36) PRIMARY KEY REFERENCES pipeline_runs(run_id) ON DELETE CASCADE,
     quality_score    FLOAT,
     files_created    INTEGER   DEFAULT 0,
     files_updated    INTEGER   DEFAULT 0,
@@ -95,7 +106,47 @@ CREATE TABLE IF NOT EXISTS run_metrics (
     human_approved   BOOLEAN,
     recorded_at      TIMESTAMP DEFAULT NOW()
 );
+
+-- Append-only forensic trail: every meaningful pipeline event, independent of
+-- whether the agent-specific tables above ever get written. Cheap insurance
+-- against silent data loss when an early-stage bug kills a run before it
+-- reaches the normal write paths.
+CREATE TABLE IF NOT EXISTS pipeline_events (
+    event_id    SERIAL      PRIMARY KEY,
+    run_id      VARCHAR(36) REFERENCES pipeline_runs(run_id) ON DELETE CASCADE,
+    event       VARCHAR(100) NOT NULL,
+    detail_json JSONB       DEFAULT '{}',
+    created_at  TIMESTAMP   DEFAULT NOW()
+);
 """
+
+# One-time migration for databases created before run_id FKs had ON DELETE
+# CASCADE. Without this, deleting an old pipeline_runs row that still has
+# child rows raises a FK violation, aborts the connection's transaction, and
+# (because nothing downstream calls ROLLBACK) silently breaks every later
+# write in the same run — this is what caused weeks of empty tables.
+_CASCADE_MIGRATION = """
+DO $$
+DECLARE
+    tbl text;
+    fk_name text;
+BEGIN
+    FOREACH tbl IN ARRAY ARRAY[{tables}]
+    LOOP
+        fk_name := tbl || '_run_id_fkey';
+        IF EXISTS (
+            SELECT 1 FROM pg_constraint
+            WHERE conname = fk_name AND confdeltype != 'c'
+        ) THEN
+            EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I', tbl, fk_name);
+            EXECUTE format(
+                'ALTER TABLE %I ADD CONSTRAINT %I FOREIGN KEY (run_id) REFERENCES pipeline_runs(run_id) ON DELETE CASCADE',
+                tbl, fk_name
+            );
+        END IF;
+    END LOOP;
+END $$;
+""".format(tables=", ".join(f"'{t}'" for t in _RUN_ID_CHILD_TABLES))
 
 
 class StateStore:
@@ -124,11 +175,36 @@ class StateStore:
             self.connect()
         return self._conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)  # type: ignore[return-value]
 
+    @contextmanager
+    def _cursor_tx(self):
+        """Yield a cursor; commit on clean exit, roll back on any exception.
+
+        Without an explicit rollback, a single failed statement (e.g. a FK
+        violation) leaves the connection's transaction "aborted" — every
+        later statement on that connection then fails with "current
+        transaction is aborted, commands ignored until end of transaction
+        block", silently breaking everything else the run tries to persist.
+        """
+        cur = self._cursor()
+        try:
+            yield cur
+            self._conn.commit()
+        except Exception:
+            if self._conn and not self._conn.closed:
+                try:
+                    self._conn.rollback()
+                except Exception:
+                    log.warning("state_store.rollback_failed")
+            raise
+        finally:
+            cur.close()
+
     def initialise_schema(self) -> None:
-        """Create tables if they do not exist yet."""
-        with self._cursor() as cur:
+        """Create tables if they do not exist yet, then bring older databases
+        up to date (e.g. adding ON DELETE CASCADE to run_id foreign keys)."""
+        with self._cursor_tx() as cur:
             cur.execute(_DDL)
-        self._conn.commit()
+            cur.execute(_CASCADE_MIGRATION)
         log.info("state_store.schema_ready")
 
     # ------------------------------------------------------------------
@@ -145,12 +221,11 @@ class StateStore:
             VALUES (%s, NOW(), %s, %s, NOW())
             ON CONFLICT (run_id) DO NOTHING
         """
-        with self._cursor() as cur:
+        with self._cursor_tx() as cur:
             cur.execute(
                 sql,
                 (run_id, PipelineStatus.INITIALIZED.value, json.dumps(config_snapshot)),
             )
-        self._conn.commit()
 
     def update_run_status(
         self,
@@ -168,18 +243,17 @@ class StateStore:
             values.append(error_log)
         values.append(run_id)
         sql = f"UPDATE pipeline_runs SET {', '.join(fields)} WHERE run_id = %s"
-        with self._cursor() as cur:
+        with self._cursor_tx() as cur:
             cur.execute(sql, values)
-        self._conn.commit()
 
     def get_run(self, run_id: str) -> Optional[Dict[str, Any]]:
-        with self._cursor() as cur:
+        with self._cursor_tx() as cur:
             cur.execute("SELECT * FROM pipeline_runs WHERE run_id = %s", (run_id,))
             row = cur.fetchone()
         return dict(row) if row else None
 
     def list_recent_runs(self, limit: int = 10) -> List[Dict[str, Any]]:
-        with self._cursor() as cur:
+        with self._cursor_tx() as cur:
             cur.execute(
                 "SELECT * FROM pipeline_runs ORDER BY trigger_time DESC LIMIT %s",
                 (limit,),
@@ -209,15 +283,14 @@ class StateStore:
                 (run_id, agent_name, input_hash, output_json, execution_time_ms, total_tokens)
             VALUES (%s, %s, %s, %s, %s, %s)
         """
-        with self._cursor() as cur:
+        with self._cursor_tx() as cur:
             cur.execute(
                 sql,
                 (run_id, agent_name, input_hash, json.dumps(output), execution_time_ms, total_tokens),
             )
-        self._conn.commit()
 
     def get_agent_output(self, run_id: str, agent_name: str) -> Optional[Dict[str, Any]]:
-        with self._cursor() as cur:
+        with self._cursor_tx() as cur:
             cur.execute(
                 "SELECT output_json FROM agent_outputs WHERE run_id=%s AND agent_name=%s ORDER BY created_at DESC LIMIT 1",
                 (run_id, agent_name),
@@ -240,13 +313,12 @@ class StateStore:
             VALUES (%s, %s, %s)
             ON CONFLICT (token_hash) DO NOTHING
         """
-        with self._cursor() as cur:
+        with self._cursor_tx() as cur:
             cur.execute(sql, (run_id, token_hash, expires_at))
-        self._conn.commit()
 
     def get_approval_status(self, run_id: str) -> ApprovalStatus:
         """Return APPROVED/REJECTED if any token for the run has been acted on, else PENDING."""
-        with self._cursor() as cur:
+        with self._cursor_tx() as cur:
             cur.execute(
                 """SELECT status FROM approval_tokens
                    WHERE run_id=%s AND status NOT IN ('pending', 'timeout')
@@ -260,7 +332,7 @@ class StateStore:
 
     def get_run_id_from_token(self, token_hash: str) -> Optional[str]:
         """Return the run_id associated with a token, or None if not found."""
-        with self._cursor() as cur:
+        with self._cursor_tx() as cur:
             cur.execute(
                 "SELECT run_id FROM approval_tokens WHERE token_hash=%s",
                 (token_hash,),
@@ -275,7 +347,7 @@ class StateStore:
         feedback: str = "",
     ) -> bool:
         """Mark an approval token as approved or rejected. Returns False if token not found or expired."""
-        with self._cursor() as cur:
+        with self._cursor_tx() as cur:
             cur.execute(
                 "SELECT token_id, expires_at FROM approval_tokens WHERE token_hash=%s AND status='pending'",
                 (token_hash,),
@@ -288,13 +360,11 @@ class StateStore:
                     "UPDATE approval_tokens SET status='timeout' WHERE token_hash=%s",
                     (token_hash,),
                 )
-                self._conn.commit()
                 return False
             cur.execute(
                 "UPDATE approval_tokens SET status=%s, feedback=%s, responded_at=NOW() WHERE token_hash=%s",
                 (status.value, feedback, token_hash),
             )
-        self._conn.commit()
         log.info("approval_token.updated", token=token_hash[:8] + "…", status=status.value)
         return True
 
@@ -303,15 +373,14 @@ class StateStore:
     # ------------------------------------------------------------------
 
     def cache_inventory(self, run_id: str, repo_sha: str, inventory: Dict[str, Any]) -> None:
-        with self._cursor() as cur:
+        with self._cursor_tx() as cur:
             cur.execute(
                 "INSERT INTO content_inventory_cache (run_id, repo_sha, inventory_json) VALUES (%s, %s, %s)",
                 (run_id, repo_sha, json.dumps(inventory)),
             )
-        self._conn.commit()
 
     def get_cached_inventory(self, repo_sha: str) -> Optional[Dict[str, Any]]:
-        with self._cursor() as cur:
+        with self._cursor_tx() as cur:
             cur.execute(
                 "SELECT inventory_json FROM content_inventory_cache WHERE repo_sha=%s ORDER BY created_at DESC LIMIT 1",
                 (repo_sha,),
@@ -325,13 +394,46 @@ class StateStore:
 
     def sum_tokens_for_run(self, run_id: str) -> int:
         """Return total LLM tokens consumed across all agents for a run."""
-        with self._cursor() as cur:
+        with self._cursor_tx() as cur:
             cur.execute(
                 "SELECT COALESCE(SUM(total_tokens), 0) AS total FROM agent_outputs WHERE run_id=%s",
                 (run_id,),
             )
             row = cur.fetchone()
         return int(row["total"]) if row else 0
+
+    # ------------------------------------------------------------------
+    # Forensic event trail
+    # ------------------------------------------------------------------
+
+    def log_event(self, run_id: str, event: str, detail: Optional[Dict[str, Any]] = None) -> None:
+        """Append a row to pipeline_events. Best-effort: never raises.
+
+        This is the one write path that's allowed to fail silently — it
+        exists purely so we have *something* on disk even when a run dies
+        before reaching its normal write paths. Logging an event must never
+        be the thing that takes down a pipeline node.
+        """
+        try:
+            with self._cursor_tx() as cur:
+                cur.execute(
+                    "INSERT INTO pipeline_events (run_id, event, detail_json) VALUES (%s, %s, %s)",
+                    (run_id, event, json.dumps(detail or {}, default=str)),
+                )
+        except Exception as exc:
+            # NB: must not pass event=... here — structlog's bound logger
+            # takes the log message itself as a positional "event" arg, so a
+            # same-named keyword collides with it ("multiple values for
+            # argument 'event'") instead of raising a clean DB error.
+            log.warning("state_store.log_event_failed", event_name=event, error=str(exc))
+
+    def get_events_for_run(self, run_id: str) -> List[Dict[str, Any]]:
+        with self._cursor_tx() as cur:
+            cur.execute(
+                "SELECT * FROM pipeline_events WHERE run_id=%s ORDER BY created_at ASC",
+                (run_id,),
+            )
+            return [dict(r) for r in cur.fetchall()]
 
     # ------------------------------------------------------------------
     # Maintenance
@@ -342,8 +444,14 @@ class StateStore:
         log_retention_days: int = 90,
         search_retention_days: int = 30,
     ) -> None:
-        """Delete pipeline runs older than log_retention_days and stale inventory cache."""
-        with self._cursor() as cur:
+        """Delete pipeline runs older than log_retention_days and stale inventory cache.
+
+        Deleting an old pipeline_runs row cascades (ON DELETE CASCADE) to
+        agent_outputs, approval_tokens, content_inventory_cache,
+        topic_history, run_metrics, and pipeline_events automatically — no
+        need to delete children first.
+        """
+        with self._cursor_tx() as cur:
             cur.execute(
                 """
                 DELETE FROM pipeline_runs
@@ -361,7 +469,6 @@ class StateStore:
                 (search_retention_days,),
             )
             deleted_cache = cur.rowcount
-        self._conn.commit()
         log.info(
             "state_store.cleanup_done",
             deleted_runs=deleted_runs,
