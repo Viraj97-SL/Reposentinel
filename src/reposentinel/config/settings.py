@@ -40,7 +40,7 @@ class Settings(BaseSettings):
 
     # LLM
     provider: str = "gemini"
-    model_name: str = "gemini-2.5-pro"
+    model_name: str = "gemini-3.5-flash"
     gemini_api_key: str = ""
     temperature: float = 0.0
     max_tokens_per_call: int = 4096

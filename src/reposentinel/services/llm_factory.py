@@ -33,7 +33,7 @@ def build_chat_llm(
     settings: Settings,
     max_output_tokens: Optional[int] = None,
     temperature: Optional[float] = None,
-    thinking_budget: int = 0,
+    thinking_budget: Optional[int] = None,
 ):
     """Build the configured chat model with an explicit, safe token budget.
 
@@ -41,22 +41,24 @@ def build_chat_llm(
         settings: application settings (provider, model name, API keys).
         max_output_tokens: overrides ``settings.max_tokens_per_call`` when given.
         temperature: overrides ``settings.temperature`` when given.
-        thinking_budget: Gemini "thinking" tokens to reserve. Defaults to 0
-            (thinking disabled), which is correct for the structured
-            extraction/classification/generation tasks every agent in this
-            codebase performs. Ignored for non-Gemini providers.
+        thinking_budget: Gemini thinking token cap. None (default) = dynamic
+            thinking — the model decides; this is the only mode supported by
+            gemini-2.5-pro. Pass 0 only with gemini-2.5-flash to fully disable
+            thinking for very simple calls. Ignored for non-Gemini providers.
     """
     resolved_tokens = max_output_tokens if max_output_tokens is not None else settings.max_tokens_per_call
     resolved_temp = temperature if temperature is not None else settings.temperature
 
     if settings.provider == "gemini":
-        return ChatGoogleGenerativeAI(
+        kwargs: dict = dict(
             model=settings.model_name,
             temperature=resolved_temp,
             max_output_tokens=resolved_tokens,
             google_api_key=settings.gemini_api_key or None,
-            thinking_budget=thinking_budget,
         )
+        if thinking_budget is not None:
+            kwargs["thinking_budget"] = thinking_budget
+        return ChatGoogleGenerativeAI(**kwargs)
     return ChatOpenAI(
         model=settings.model_name,
         temperature=resolved_temp,
