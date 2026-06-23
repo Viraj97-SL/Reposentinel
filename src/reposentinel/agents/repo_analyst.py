@@ -305,11 +305,15 @@ class RepoAnalystAgent(BaseAgent):
         try:
             import json, re
 
-            # Use JSON mode + raised token budget for gap analysis
+            # Use JSON mode + raised token budget for gap analysis.
+            # langchain-google-genai 2.x requires generation_config dict for
+            # structured output params; top-level bind kwargs are silently ignored.
             llm = (
                 self._llm.bind(
-                    response_mime_type="application/json",
-                    max_output_tokens=8192,
+                    generation_config={
+                        "response_mime_type": "application/json",
+                        "max_output_tokens": 8192,
+                    }
                 )
                 if self._s.provider == "gemini"
                 else self._llm.bind(max_tokens=8192)
@@ -317,12 +321,18 @@ class RepoAnalystAgent(BaseAgent):
             response = await llm.ainvoke([system, human])
 
             raw = response.content
+            # content may be a list (thinking models return multi-part content)
+            if isinstance(raw, list):
+                raw = " ".join(
+                    p.get("text", "") if isinstance(p, dict) else str(p) for p in raw
+                )
             gaps_raw = self._parse_json_array(raw)
             if gaps_raw is None:
                 log.warning(
                     "repo_analyst.gap_parse_failed",
                     raw_length=len(raw),
-                    raw_preview=raw[:200],
+                    raw_head=raw[:300],
+                    raw_tail=raw[-300:],
                 )
                 return []
             return [
@@ -369,6 +379,11 @@ class RepoAnalystAgent(BaseAgent):
         return None
 
     @staticmethod
+    def _strip_trailing_commas(text: str) -> str:
+        import re
+        return re.sub(r",\s*([}\]])", r"\1", text)
+
+    @staticmethod
     def _parse_json_array(raw: str) -> Optional[list]:
         """Try several strategies to extract and parse a JSON array from *raw*."""
         import json, re
@@ -389,13 +404,27 @@ class RepoAnalystAgent(BaseAgent):
             except json.JSONDecodeError:
                 pass
 
+            # Trailing-comma removal (common LLM quirk)
+            fixed = RepoAnalystAgent._strip_trailing_commas(text)
+            if fixed != text:
+                try:
+                    data = json.loads(fixed)
+                    if isinstance(data, list):
+                        return data
+                except json.JSONDecodeError:
+                    pass
+
             # Bracket-depth scan to find the outermost array
             segment = RepoAnalystAgent._extract_outermost_array(text)
             if segment:
                 try:
                     return json.loads(segment)
                 except json.JSONDecodeError:
-                    pass
+                    # Also try with trailing commas removed
+                    try:
+                        return json.loads(RepoAnalystAgent._strip_trailing_commas(segment))
+                    except json.JSONDecodeError:
+                        pass
 
         return None
 
