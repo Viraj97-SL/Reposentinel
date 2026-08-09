@@ -291,6 +291,47 @@ class TestGitHubClient:
         results = client.search_repositories("deep learning")
         assert results == []
 
+    def test_search_repositories_handles_short_paginated_result(self, client, mock_github):
+        """Regression test for the months-long "list index out of range" bug.
+
+        Production logs showed content_scout.github_search_failed with
+        error="list index out of range" on essentially every GitHub search,
+        every week. The old code did `results[:max_results]` on PyGithub's
+        PaginatedList — slicing fetches pages lazily and indexes into them
+        internally, and when fewer results exist than max_results the last
+        page fetch can come up short and raise a bare IndexError deep inside
+        PyGithub. That's not a GithubException, so it skipped this method's
+        except clause entirely and silently zeroed out every GitHub search
+        result. This fake reproduces exactly that: normal iteration works,
+        but `__getitem__` with a slice blows up, like the real PaginatedList
+        does when it runs out of results mid-page.
+        """
+        from datetime import datetime, timezone
+
+        class _FakePaginatedListWithBrokenSlicing:
+            def __init__(self, items):
+                self._items = items
+
+            def __iter__(self):
+                return iter(self._items)
+
+            def __getitem__(self, index):
+                if isinstance(index, slice):
+                    raise IndexError("list index out of range")
+                return self._items[index]
+
+        repo = MagicMock()
+        repo.full_name = "awesome/repo"
+        repo.html_url = "https://github.com/awesome/repo"
+        repo.description = "Cool stuff"
+        repo.stargazers_count = 42
+        repo.updated_at = datetime(2025, 1, 1, tzinfo=timezone.utc)
+        mock_github.search_repositories.return_value = _FakePaginatedListWithBrokenSlicing([repo])
+
+        results = client.search_repositories("deep learning", max_results=5)
+        assert len(results) == 1
+        assert results[0]["title"] == "awesome/repo"
+
     def test_get_repo_tree_raises_on_github_error(self, client, mock_github):
         from github import GithubException
         mock_repo = MagicMock()

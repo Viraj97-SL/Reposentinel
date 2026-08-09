@@ -38,6 +38,7 @@ from reposentinel.services.email_gateway import EmailGateway
 from reposentinel.services.github_client import GitHubClient
 from reposentinel.services.memory_store import MemoryStore
 from reposentinel.services.ml_scorer import MLScorer
+from reposentinel.services.preflight import check_github_auth, validate_settings
 from reposentinel.services.state_store import StateStore
 from reposentinel.utils.logging import bind_run_context, clear_run_context, configure_logging, get_logger
 
@@ -80,9 +81,16 @@ class Orchestrator:
 
     def __init__(self) -> None:
         self._s = get_settings()
+        preflight = validate_settings(self._s)
+        if not preflight.ok:
+            raise RuntimeError(
+                "Refusing to start — critical configuration is missing/invalid: "
+                + "; ".join(preflight.critical_errors)
+            )
         self._store = StateStore(self._s.database_url)
         self._memory = MemoryStore(self._s.database_url)
         self._gh = GitHubClient(self._s.github_pat, self._s.github_repo_url)
+        check_github_auth(self._gh)
         self._email = EmailGateway(self._s, self._store)
         self._ml_scorer = MLScorer(self._store)
 

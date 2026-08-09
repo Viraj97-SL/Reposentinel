@@ -308,6 +308,15 @@ class ContentScoutAgent(BaseAgent):
             "&relevanceLanguage=en&videoCategoryId=27"
         )
         async with self._sem_youtube:
+            # Re-check after acquiring the semaphore: many coroutines can be
+            # created (via asyncio.gather across every topic/query) and pass
+            # the check above before the very first response comes back and
+            # trips the breaker. Without this second check, all of them still
+            # queue behind the semaphore and fire off a doomed request once
+            # their turn comes, defeating the "skip all remaining queries"
+            # guarantee and burning through YouTube quota for nothing.
+            if self._youtube_quota_exhausted:
+                return []
             try:
                 async with httpx.AsyncClient(timeout=15) as client:
                     resp = await client.get(url)

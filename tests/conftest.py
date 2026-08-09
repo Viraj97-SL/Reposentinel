@@ -40,6 +40,7 @@ def settings() -> Settings:
         recipient_email="test@example.com",
         provider="gemini",
         model_name="gemini-1.5-flash",
+        gemini_api_key="AIzaFAKE_test_key_do_not_use",
         temperature=0.0,
         max_tokens_per_call=512,
         quality_threshold=75,

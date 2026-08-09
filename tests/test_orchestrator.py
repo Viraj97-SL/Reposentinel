@@ -102,6 +102,34 @@ class TestHandleFailureErrorMessage:
         assert sent_error != "None"
         assert "42.0" in sent_error or "42" in sent_error
 
+
+# ---------------------------------------------------------------------------
+# Fail-fast preflight validation
+# ---------------------------------------------------------------------------
+
+class TestOrchestratorPreflight:
+    """The pipeline's historical failure mode was silent degradation: a
+    missing/invalid required secret never crashed anything, it just made
+    individual agent calls fail and get logged as warnings deep in the run.
+    Orchestrator() must now refuse to construct at all when required
+    configuration is missing, so misconfiguration is a loud startup error
+    instead of a mystery a few weeks later.
+    """
+
+    def test_construction_raises_on_missing_critical_config(self, settings):
+        settings.gemini_api_key = ""
+        with patch("reposentinel.agents.orchestrator.get_settings", return_value=settings), \
+             patch("reposentinel.services.github_client.Github"):
+            from reposentinel.agents.orchestrator import Orchestrator
+            with pytest.raises(RuntimeError, match="gemini_api_key"):
+                Orchestrator()
+
+    def test_construction_succeeds_with_valid_config(self, settings):
+        with patch("reposentinel.agents.orchestrator.get_settings", return_value=settings), \
+             patch("reposentinel.services.github_client.Github"):
+            from reposentinel.agents.orchestrator import Orchestrator
+            Orchestrator()  # must not raise
+
     @pytest.mark.asyncio
     async def test_preserves_explicit_exception_error(self, orchestrator):
         state = {"run_id": "run-1", "error": "ValueError: something broke", "retry_count": 0}

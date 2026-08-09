@@ -16,11 +16,17 @@ from reposentinel.services.llm_factory import build_chat_llm
 
 
 class TestBuildChatLlm:
-    def test_gemini_disables_thinking_by_default(self, settings):
-        """thinking_budget must default to 0 — the whole point of this factory."""
+    def test_gemini_uses_dynamic_thinking_by_default(self, settings):
+        """thinking_budget must be omitted (dynamic thinking) by default.
+
+        gemini-2.5-pro only supports dynamic thinking — passing
+        thinking_budget=0 to it is invalid. thinking_budget must therefore
+        stay unset unless a caller explicitly opts in via the
+        thinking_budget parameter (see test_explicit_thinking_budget_override).
+        """
         with patch("reposentinel.services.llm_factory.ChatGoogleGenerativeAI") as MockLLM:
             build_chat_llm(settings)
-            assert MockLLM.call_args.kwargs["thinking_budget"] == 0
+            assert "thinking_budget" not in MockLLM.call_args.kwargs
 
     def test_gemini_uses_settings_defaults(self, settings):
         with patch("reposentinel.services.llm_factory.ChatGoogleGenerativeAI") as MockLLM:

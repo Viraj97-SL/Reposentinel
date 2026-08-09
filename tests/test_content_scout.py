@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Dict, List
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -164,3 +165,66 @@ class TestContentScoutAgent:
         assert output.status == AgentStatus.SUCCESS
         assert "discovered_content" in output.data
         assert "source_statistics" in output.data
+
+    # ------------------------------------------------------------------
+    # YouTube circuit breaker — race condition regression
+    # ------------------------------------------------------------------
+    #
+    # Production logs showed dozens of duplicate 403s per run, all in a tight
+    # burst, well after `_youtube_quota_exhausted` should have tripped. The
+    # cause: `_search_youtube` only checked the flag once, *before* queuing
+    # on `_sem_youtube`. Under `asyncio.gather()` across every topic/query,
+    # every task passes that check before the first response even comes
+    # back, so they all still queue on the semaphore and fire off a doomed
+    # request once their turn comes — burning YouTube quota for nothing and
+    # flooding the logs. The fix re-checks the flag immediately after
+    # acquiring the semaphore, so once the breaker trips, every task still
+    # waiting bails out without making a request.
+
+    @pytest.mark.asyncio
+    async def test_youtube_breaker_stops_queued_calls_after_first_403(self, agent):
+        forbidden_resp = MagicMock()
+        forbidden_resp.status_code = 403
+        forbidden_resp.json.return_value = {
+            "error": {"errors": [{"reason": "accessNotConfigured"}]}
+        }
+
+        call_count = 0
+
+        async def fake_get(url):
+            nonlocal call_count
+            call_count += 1
+            return forbidden_resp
+
+        with patch("httpx.AsyncClient") as mock_client_cls:
+            mock_client = AsyncMock()
+            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+            mock_client.__aexit__ = AsyncMock(return_value=False)
+            mock_client.get = AsyncMock(side_effect=fake_get)
+            mock_client_cls.return_value = mock_client
+
+            # Simulate the real fan-out: many queries dispatched together via
+            # asyncio.gather, exactly like _search_for_item does across every
+            # gap topic's 3 query variants.
+            results = await asyncio.gather(
+                *[agent._search_youtube(f"query {i}", "Deep Learning") for i in range(12)]
+            )
+
+        assert all(r == [] for r in results)
+        # _sem_youtube caps real concurrency at 2, so at most 2 requests can
+        # already be in flight when the first 403 trips the breaker. Every
+        # other queued task must bail out on the post-semaphore re-check
+        # instead of also hitting the network.
+        assert call_count <= 2, (
+            f"expected the breaker to stop queued calls once tripped, "
+            f"but {call_count} requests were made for 12 queued tasks"
+        )
+        assert agent._youtube_quota_exhausted is True
+
+    @pytest.mark.asyncio
+    async def test_youtube_breaker_short_circuits_when_already_tripped(self, agent):
+        agent._youtube_quota_exhausted = True
+        with patch("httpx.AsyncClient") as mock_client_cls:
+            items = await agent._search_youtube("anything", "Deep Learning")
+            mock_client_cls.assert_not_called()
+        assert items == []

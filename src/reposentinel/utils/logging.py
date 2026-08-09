@@ -32,6 +32,15 @@ def configure_logging(level: str = "INFO") -> None:
         cache_logger_on_first_use=True,
     )
 
+    # httpx/httpcore log the full request URL (including query-string secrets
+    # like our YouTube API key) at INFO level. Under basicConfig(level=INFO)
+    # that propagates straight to stdout on every single request — which is
+    # exactly how the youtube_api_key ended up in plaintext in production
+    # logs for months. Keep these two loggers at WARNING regardless of the
+    # app's configured level so request URLs are never printed.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
+
 
 def get_logger(name: str) -> structlog.BoundLogger:
     """Return a bound structlog logger, configuring on first call."""

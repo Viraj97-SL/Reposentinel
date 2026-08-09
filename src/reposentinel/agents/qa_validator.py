@@ -318,9 +318,11 @@ class QAValidatorAgent(BaseAgent):
 
     def _build_llm(self):
         # Deterministic, short-answer call ("reply with a single integer").
-        # thinking_budget=0 (the build_chat_llm default) matters even more
-        # here than elsewhere: with only 256 output tokens budgeted, dynamic
-        # thinking could previously consume the *entire* budget and leave
-        # zero tokens for the actual answer, silently forcing every
-        # completeness check to its 50%-coverage fallback.
-        return build_chat_llm(self._s, max_output_tokens=256, temperature=0.0)
+        # thinking_budget must be explicit here: build_chat_llm's default is
+        # now None (dynamic thinking, required for gemini-2.5-pro), not 0.
+        # With only 256 output tokens budgeted, dynamic thinking can consume
+        # the *entire* budget and leave zero tokens for the actual answer,
+        # silently forcing every completeness check to its 50%-coverage
+        # fallback — this is the exact failure mode build_chat_llm's
+        # thinking_budget centralization was written to prevent.
+        return build_chat_llm(self._s, max_output_tokens=256, temperature=0.0, thinking_budget=0)

@@ -121,6 +121,32 @@ class TestRepoAnalystAgent:
         assert gaps[0].priority == Priority.P2
 
     @pytest.mark.asyncio
+    async def test_identify_gaps_binds_json_mode_via_generation_config(self, agent, mock_llm):
+        """Regression test for the silently-ignored-bind-kwargs bug.
+
+        langchain-google-genai only honors `response_mime_type` /
+        `max_output_tokens` overrides passed at call time when they're
+        nested inside a `generation_config` dict — top-level `.bind(...)`
+        kwargs for those two params are not read by `_prepare_params`
+        (`max_output_tokens` in particular was silently dropped, capping
+        gap-analysis output at the default 4096 tokens and truncating the
+        JSON mid-object). If this ever regresses back to top-level kwargs,
+        gap analysis quietly loses its raised token budget again.
+        """
+        mock_llm.ainvoke.return_value = MagicMock(content="[]")
+        from reposentinel.schemas.core import ContentItem
+        inventory = [ContentItem(path="README.md", file_type="markdown", topics=[])]
+
+        await agent._identify_gaps(inventory)
+
+        mock_llm.bind.assert_called_once_with(
+            generation_config={
+                "response_mime_type": "application/json",
+                "max_output_tokens": 8192,
+            }
+        )
+
+    @pytest.mark.asyncio
     async def test_identify_gaps_handles_llm_error(self, agent, mock_llm):
         mock_llm.ainvoke.side_effect = Exception("API error")
         from reposentinel.schemas.core import ContentItem

@@ -49,6 +49,23 @@ class TestQAValidatorAgent:
         assert await agent.validate_input(base_context) is False
 
     # ------------------------------------------------------------------
+    # _build_llm — thinking_budget regression
+    # ------------------------------------------------------------------
+
+    def test_build_llm_explicitly_disables_thinking(self, settings):
+        """build_chat_llm's default thinking_budget changed from 0 to None
+        (dynamic) so gemini-2.5-pro callers get valid behavior. QAValidator
+        never updated its call site to match — it silently went back to
+        dynamic thinking with a 256-token budget, which is exactly the bug
+        that made completeness checks fall back to 50% coverage in the
+        first place. thinking_budget=0 must be passed explicitly here.
+        """
+        with patch("reposentinel.services.llm_factory.ChatGoogleGenerativeAI") as MockLLM:
+            QAValidatorAgent(settings=settings)  # __init__ calls _build_llm()
+            assert MockLLM.call_args.kwargs["thinking_budget"] == 0
+            assert MockLLM.call_args.kwargs["max_output_tokens"] == 256
+
+    # ------------------------------------------------------------------
     # _check_formatting
     # ------------------------------------------------------------------
 

@@ -124,7 +124,18 @@ class GitHubClient:
         try:
             results = self._g.search_repositories(query=query, sort="stars", order="desc")
             items = []
-            for repo in results[:max_results]:
+            # `results[:max_results]` looked equivalent but isn't: PaginatedList
+            # slicing fetches pages lazily and indexes into them internally, and
+            # when the search returns fewer results than max_results the last
+            # page fetch can come up short, raising a bare IndexError from deep
+            # inside PyGithub — not a GithubException, so it skipped the except
+            # below entirely and silently killed every single GitHub search for
+            # months (content_scout.github_search_failed / "list index out of
+            # range", every query, every run). Manual bounded iteration has no
+            # such edge case: it just stops early if the iterator runs dry.
+            for i, repo in enumerate(results):
+                if i >= max_results:
+                    break
                 items.append(
                     {
                         "title": repo.full_name,
