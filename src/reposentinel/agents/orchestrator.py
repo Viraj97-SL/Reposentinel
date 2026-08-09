@@ -38,6 +38,7 @@ from reposentinel.services.github_client import GitHubClient
 from reposentinel.services.memory_store import MemoryStore
 from reposentinel.services.ml_scorer import MLScorer
 from reposentinel.services.preflight import check_github_auth, validate_settings
+from reposentinel.services.run_health import evaluate as evaluate_run_health
 from reposentinel.services.state_store import StateStore
 from reposentinel.utils.logging import (
     bind_run_context,
@@ -411,6 +412,13 @@ class Orchestrator:
         return {}
 
     async def _node_post_run_analyst(self, state: PipelineState) -> dict:
+        # Health is independent of memory_enabled -- it's a diagnostic
+        # record of this run, not a cross-run learning signal, and must be
+        # recorded even when memory is off.
+        health = self._record_run_health(state)
+        if not health.is_healthy:
+            self._email.send_degraded_notification(state["run_id"], health)
+
         if not self._s.memory_enabled:
             return {}
         vdata = state.get("validation_data") or {}
@@ -437,6 +445,29 @@ class Orchestrator:
         except Exception as exc:
             log.warning("orchestrator.post_run_analyst_failed", error=str(exc))
             return {}
+
+    def _record_run_health(self, state: PipelineState):
+        """Evaluate and persist this run's health verdict. Best-effort: a
+        failure here must never take down post_run_analyst, which is
+        itself the last-chance node that runs for every failed run too.
+        """
+        health = evaluate_run_health(dict(state))
+        try:
+            self._store.save_run_health(
+                state["run_id"],
+                verdict=health.verdict.value,
+                signals=[s.model_dump() for s in health.signals],
+            )
+        except Exception as exc:
+            log.warning("orchestrator.save_run_health_failed", error=str(exc))
+        if not health.is_healthy:
+            log.warning(
+                "orchestrator.run_degraded",
+                run_id=state["run_id"],
+                verdict=health.verdict.value,
+                signals=[s.name for s in health.signals],
+            )
+        return health
 
     async def _node_handle_failure(self, state: PipelineState) -> dict:
         # state["error"] is present (initialised to None) from the very first

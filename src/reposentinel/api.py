@@ -115,10 +115,12 @@ def list_runs(limit: int = 20, offset: int = 0) -> dict[str, Any]:
     try:
         store.connect()
         rows = store.list_recent_runs(limit=limit)
+        verdicts = store.get_verdicts_for_runs([r["run_id"] for r in rows])
         for row in rows:
             for k, v in row.items():
                 if hasattr(v, "isoformat"):
                     row[k] = v.isoformat()
+            row["health_verdict"] = verdicts.get(row["run_id"])
         return {"runs": rows, "limit": limit, "offset": offset}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
@@ -144,6 +146,30 @@ def get_run(run_id: str) -> dict[str, Any]:
             if output is not None:
                 agent_outputs[agent] = output
         return {"run": run, "agent_outputs": agent_outputs}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+    finally:
+        store.close()
+
+
+@app.get("/runs/{run_id}/health")
+def get_run_health(run_id: str) -> dict[str, Any]:
+    """Health verdict + signals for a single run -- e.g. a source that
+    returned zero results or an LLM response that fell back to a default,
+    surfaced explicitly instead of requiring a log dive to notice a run
+    that "succeeded" while quietly under-performing.
+    """
+    try:
+        store.connect()
+        health = store.get_run_health(run_id)
+        if not health:
+            raise HTTPException(status_code=404, detail=f"No health record for run {run_id}")
+        for k, v in health.items():
+            if hasattr(v, "isoformat"):
+                health[k] = v.isoformat()
+        return health
     except HTTPException:
         raise
     except Exception as exc:

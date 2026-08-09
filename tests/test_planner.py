@@ -90,6 +90,28 @@ class TestPlannerAgent:
         assert plan["strategies"] == [{"type": "balanced", "description": "Cover new topics and refresh stale ones."}]
         assert plan["skip_topics"] == ["X"]
 
+    def test_parse_plan_failure_sets_last_parse_failed_flag(self, agent):
+        """Previously silent: a bad LLM response fell back to the default
+        plan with no log line and nothing recording that it happened.
+        """
+        assert agent._last_parse_failed is False
+        agent._parse_plan("not json at all", skip_topics=["X"])
+        assert agent._last_parse_failed is True
+
+    @pytest.mark.asyncio
+    async def test_execute_surfaces_parse_failure_count(self, agent, base_context, mock_llm):
+        mock_llm.ainvoke.return_value = MagicMock(content="not valid json")
+        output = await agent.execute(base_context)
+        assert output.data["llm_parse_failures"] == 1
+
+    @pytest.mark.asyncio
+    async def test_execute_reports_zero_parse_failures_on_success(self, agent, base_context, mock_llm):
+        mock_llm.ainvoke.return_value = MagicMock(
+            content='{"strategies": [], "focus_areas": [], "skip_topics": [], "source_weights": {}, "rationale": "r"}'
+        )
+        output = await agent.execute(base_context)
+        assert output.data["llm_parse_failures"] == 0
+
     # ------------------------------------------------------------------
     # execute — integration
     # ------------------------------------------------------------------

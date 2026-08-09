@@ -95,6 +95,26 @@ class TestContentScoutAgent:
         assert scored[0].relevance_score == 0.5  # fallback default
 
     @pytest.mark.asyncio
+    async def test_score_relevance_error_increments_parse_failure_counter(self, agent, mock_llm):
+        mock_llm.ainvoke.side_effect = Exception("API error")
+        items = [DiscoveredItem(title="A", url="https://a.com", source="tavily", gap_topic="DL")]
+        assert agent._last_parse_failures == 0
+        await agent._score_relevance(items)
+        assert agent._last_parse_failures == 1
+
+    @pytest.mark.asyncio
+    async def test_score_relevance_no_array_in_response_increments_counter(self, agent, mock_llm):
+        """Previously silent: no regex match on the response fell straight
+        to the 0.5 fallback with no log line and no counter at all.
+        """
+        mock_llm.ainvoke.return_value = MagicMock(content="I cannot provide scores for this content.")
+        items = [DiscoveredItem(title="A", url="https://a.com", source="tavily", gap_topic="DL")]
+        assert agent._last_parse_failures == 0
+        scored = await agent._score_relevance(items)
+        assert scored[0].relevance_score == 0.5
+        assert agent._last_parse_failures == 1
+
+    @pytest.mark.asyncio
     async def test_score_relevance_sums_usage_across_batches(self, agent, mock_llm):
         """_score_relevance batches items 10 at a time, calling ainvoke once
         per batch -- token usage must be summed across every batch, not

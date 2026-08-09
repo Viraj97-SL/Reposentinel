@@ -24,6 +24,7 @@ _RUN_ID_CHILD_TABLES = (
     "content_inventory_cache",
     "topic_history",
     "run_metrics",
+    "run_health",
 )
 
 _DDL = """
@@ -120,6 +121,17 @@ CREATE TABLE IF NOT EXISTS pipeline_events (
     event       VARCHAR(100) NOT NULL,
     detail_json JSONB       DEFAULT '{}',
     created_at  TIMESTAMP   DEFAULT NOW()
+);
+
+-- One row per run, written by post_run_analyst regardless of outcome. This
+-- is what makes a "successful" run that actually returned zero YouTube
+-- results, or silently fell back to a default plan, distinguishable from a
+-- genuinely healthy one without reading raw logs.
+CREATE TABLE IF NOT EXISTS run_health (
+    run_id       VARCHAR(36) PRIMARY KEY REFERENCES pipeline_runs(run_id) ON DELETE CASCADE,
+    verdict      VARCHAR(20) NOT NULL,
+    signals_json JSONB       DEFAULT '[]',
+    recorded_at  TIMESTAMP   DEFAULT NOW()
 );
 """
 
@@ -457,6 +469,41 @@ class StateStore:
                 (run_id,),
             )
             return [dict(r) for r in cur.fetchall()]
+
+    # ------------------------------------------------------------------
+    # Run health
+    # ------------------------------------------------------------------
+
+    def save_run_health(self, run_id: str, verdict: str, signals: list[dict[str, Any]]) -> None:
+        with self._cursor_tx() as cur:
+            cur.execute(
+                """
+                INSERT INTO run_health (run_id, verdict, signals_json)
+                VALUES (%s, %s, %s)
+                ON CONFLICT (run_id) DO UPDATE
+                    SET verdict = EXCLUDED.verdict,
+                        signals_json = EXCLUDED.signals_json,
+                        recorded_at = NOW()
+                """,
+                (run_id, verdict, json.dumps(signals)),
+            )
+
+    def get_run_health(self, run_id: str) -> dict[str, Any] | None:
+        with self._cursor_tx() as cur:
+            cur.execute("SELECT * FROM run_health WHERE run_id=%s", (run_id,))
+            row = cur.fetchone()
+        return dict(row) if row else None
+
+    def get_verdicts_for_runs(self, run_ids: list[str]) -> dict[str, str]:
+        """Batched verdict lookup for a page of runs -- one query, not N."""
+        if not run_ids:
+            return {}
+        with self._cursor_tx() as cur:
+            cur.execute(
+                "SELECT run_id, verdict FROM run_health WHERE run_id = ANY(%s)",
+                (run_ids,),
+            )
+            return {r["run_id"]: r["verdict"] for r in cur.fetchall()}
 
     # ------------------------------------------------------------------
     # Maintenance

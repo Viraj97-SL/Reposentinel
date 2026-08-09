@@ -66,6 +66,11 @@ class PlannerAgent(BaseAgent):
         self._memory = memory_store
         self._state_store = state_store
         self._llm = self._build_llm()
+        # Set by _parse_plan on a JSON parse failure, read by execute() so
+        # it can be surfaced on the output instead of vanishing silently --
+        # this and post_run_analyst's equivalent were the only two agents
+        # whose LLM-response parsing had no log line and no counter at all.
+        self._last_parse_failed = False
 
     @property
     def name(self) -> str:
@@ -86,6 +91,7 @@ class PlannerAgent(BaseAgent):
         prior_summary = self._summarise_prior(prior, skip_topics)
 
         usage = LLMUsage()
+        self._last_parse_failed = False
         try:
             prompt = _PROMPT_TMPL.format(prior_summary=prior_summary)
             response = await self._llm.ainvoke(
@@ -97,6 +103,9 @@ class PlannerAgent(BaseAgent):
         except Exception as exc:
             log.warning("planner.llm_failed_using_default", error=str(exc))
             plan = self._default_plan(skip_topics)
+            self._last_parse_failed = True
+
+        plan["llm_parse_failures"] = 1 if self._last_parse_failed else 0
 
         elapsed_ms = int((time.monotonic() - t0) * 1000)
         log.info(
@@ -157,7 +166,13 @@ class PlannerAgent(BaseAgent):
             if "skip_topics" not in data or not data["skip_topics"]:
                 data["skip_topics"] = skip_topics
             return data
-        except (json.JSONDecodeError, KeyError):
+        except (json.JSONDecodeError, KeyError) as exc:
+            # Previously silent: no log line, no counter, just a canned
+            # default with nothing telling anyone the LLM's response didn't
+            # parse. repo_analyst's equivalent path always logged; this one
+            # never did.
+            log.warning("planner.plan_parse_failed", error=str(exc), raw_head=raw[:300])
+            self._last_parse_failed = True
             return self._default_plan(skip_topics)
 
     def _default_plan(self, skip_topics: list[str]) -> dict[str, Any]:

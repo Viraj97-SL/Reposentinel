@@ -81,6 +81,11 @@ class TestPostRunAnalystAgent:
         result = agent._parse_analysis("not json", {"quality_score": 50.0}, 1000, "boom")
         assert result["anomalies"] == ["boom"]
 
+    def test_parse_analysis_failure_sets_last_parse_failed_flag(self, agent):
+        assert agent._last_parse_failed is False
+        agent._parse_analysis("not json", {"quality_score": 50.0}, 1000, "boom")
+        assert agent._last_parse_failed is True
+
     # ------------------------------------------------------------------
     # execute — integration
     # ------------------------------------------------------------------
@@ -115,3 +120,4 @@ class TestPostRunAnalystAgent:
         assert output.status == AgentStatus.SUCCESS
         assert output.data["performance_summary"]["outcome"] == "failure"
         assert output.data["anomalies"] == ["pipeline failed"]
+        assert output.data["llm_parse_failures"] == 1

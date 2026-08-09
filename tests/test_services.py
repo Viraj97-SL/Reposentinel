@@ -150,6 +150,21 @@ class TestStateStore:
         mock_conn.cursor.return_value.fetchone.return_value = None
         assert store.sum_cost_for_run("run-001") == 0.0
 
+    def test_save_run_health_inserts_verdict_and_signals(self, store, mock_conn):
+        store.save_run_health("run-001", verdict="degraded", signals=[{"name": "x", "detail": "y"}])
+        cursor = mock_conn.cursor.return_value
+        sql, params = cursor.execute.call_args[0]
+        assert "INSERT INTO run_health" in sql
+        assert "degraded" in params
+
+    def test_get_run_health_returns_row_as_dict(self, store, mock_conn):
+        mock_conn.cursor.return_value.fetchone.return_value = {"run_id": "run-001", "verdict": "healthy"}
+        assert store.get_run_health("run-001") == {"run_id": "run-001", "verdict": "healthy"}
+
+    def test_get_run_health_returns_none_when_missing(self, store, mock_conn):
+        mock_conn.cursor.return_value.fetchone.return_value = None
+        assert store.get_run_health("run-001") is None
+
     def test_save_agent_output_persists_cost_usd(self, store, mock_conn):
         store.save_agent_output(
             run_id="run-001",
@@ -437,3 +452,26 @@ class TestEmailGateway:
         running (status update, etc.)."""
         with patch("smtplib.SMTP", side_effect=ConnectionRefusedError("no server")):
             gateway.send_failure_notification("run-001", "boom")  # must not raise
+
+    def test_send_degraded_notification_sends_email_with_signals(self, gateway):
+        from reposentinel.services.run_health import HealthSignal, RunHealth, RunVerdict
+
+        health = RunHealth(
+            verdict=RunVerdict.DEGRADED,
+            signals=[HealthSignal(name="source_zero_results", detail="youtube returned 0 results")],
+        )
+        with patch("smtplib.SMTP") as mock_smtp:
+            mock_smtp.return_value.__enter__ = MagicMock(return_value=mock_smtp.return_value)
+            mock_smtp.return_value.__exit__ = MagicMock(return_value=False)
+            gateway.send_degraded_notification("run-001", health)
+        mock_smtp.return_value.send_message.assert_called_once()
+        sent_body = str(mock_smtp.return_value.send_message.call_args[0][0])
+        assert "source_zero_results" in sent_body
+        assert "youtube returned 0 results" in sent_body
+
+    def test_send_degraded_notification_swallows_smtp_error(self, gateway):
+        from reposentinel.services.run_health import RunHealth, RunVerdict
+
+        health = RunHealth(verdict=RunVerdict.DEGRADED, signals=[])
+        with patch("smtplib.SMTP", side_effect=ConnectionRefusedError("no server")):
+            gateway.send_degraded_notification("run-001", health)  # must not raise

@@ -323,6 +323,85 @@ class TestBudgetCheck:
 
 
 # ---------------------------------------------------------------------------
+# Run health recording — the health verdict must be persisted (and, when
+# degraded, emailed) even for runs where memory_enabled is False, since
+# health is a diagnostic of this run, not a cross-run learning signal.
+# ---------------------------------------------------------------------------
+
+class TestRunHealthRecording:
+    def _healthy_state(self, **overrides) -> dict:
+        base = {
+            "run_id": "run-1",
+            "repo_url": "https://github.com/test-owner/test-repo",
+            "target_branch": "main",
+            "error": None,
+            "status": "COMPLETED",
+            "content_scout_data": {
+                "source_statistics": [{"source": "tavily", "total_found": 5}],
+                "discovered_content": [{"title": "x"}],
+                "llm_parse_failures": 0,
+            },
+            "synthesis_data": {"generated_files": {"docs/x.md": "content"}},
+            "repo_analyst_data": {"llm_parse_failures": 0},
+            "run_plan": {"llm_parse_failures": 0},
+            "post_run_analysis": {"llm_parse_failures": 0},
+        }
+        base.update(overrides)
+        return base
+
+    def test_record_run_health_persists_verdict(self, orchestrator):
+        orchestrator._store.save_run_health = MagicMock()
+        orchestrator._record_run_health(self._healthy_state())
+        orchestrator._store.save_run_health.assert_called_once()
+        assert orchestrator._store.save_run_health.call_args.kwargs["verdict"] == "healthy"
+
+    def test_record_run_health_returns_verdict_object(self, orchestrator):
+        from reposentinel.services.run_health import RunVerdict
+        orchestrator._store.save_run_health = MagicMock()
+        health = orchestrator._record_run_health(self._healthy_state())
+        assert health.verdict == RunVerdict.HEALTHY
+
+    def test_record_run_health_save_failure_does_not_raise(self, orchestrator):
+        orchestrator._store.save_run_health = MagicMock(side_effect=RuntimeError("db down"))
+        orchestrator._record_run_health(self._healthy_state())  # must not raise
+
+    @pytest.mark.asyncio
+    async def test_post_run_analyst_sends_degraded_notification_when_unhealthy(self, orchestrator):
+        state = self._healthy_state(content_scout_data={
+            "source_statistics": [], "discovered_content": [], "llm_parse_failures": 0,
+        })
+        orchestrator._store.save_run_health = MagicMock()
+        orchestrator._store.save_agent_output = MagicMock()
+        orchestrator._memory.get_source_quality = MagicMock(return_value={})
+        with patch.object(orchestrator._post_run_analyst, "execute", AsyncMock(
+            return_value=AgentOutput(run_id="run-1", agent_name="post_run_analyst", status=AgentStatus.SUCCESS, data={})
+        )), patch.object(orchestrator._email, "send_degraded_notification") as mock_notify:
+            await orchestrator._node_post_run_analyst(state)
+        mock_notify.assert_called_once()
+        assert mock_notify.call_args[0][0] == "run-1"
+
+    @pytest.mark.asyncio
+    async def test_post_run_analyst_does_not_notify_when_healthy(self, orchestrator):
+        state = self._healthy_state()
+        orchestrator._store.save_run_health = MagicMock()
+        orchestrator._store.save_agent_output = MagicMock()
+        orchestrator._memory.get_source_quality = MagicMock(return_value={})
+        with patch.object(orchestrator._post_run_analyst, "execute", AsyncMock(
+            return_value=AgentOutput(run_id="run-1", agent_name="post_run_analyst", status=AgentStatus.SUCCESS, data={})
+        )), patch.object(orchestrator._email, "send_degraded_notification") as mock_notify:
+            await orchestrator._node_post_run_analyst(state)
+        mock_notify.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_health_recorded_even_when_memory_disabled(self, orchestrator):
+        orchestrator._s.memory_enabled = False
+        orchestrator._store.save_run_health = MagicMock()
+        result = await orchestrator._node_post_run_analyst(self._healthy_state())
+        orchestrator._store.save_run_health.assert_called_once()
+        assert result == {}  # early-return path for memory_enabled=False is unaffected
+
+
+# ---------------------------------------------------------------------------
 # Full pipeline smoke test
 # ---------------------------------------------------------------------------
 

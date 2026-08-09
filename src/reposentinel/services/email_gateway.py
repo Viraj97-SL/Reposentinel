@@ -13,6 +13,7 @@ from typing import Any
 
 from reposentinel.config.settings import Settings
 from reposentinel.schemas.core import ApprovalStatus
+from reposentinel.services.run_health import RunHealth
 from reposentinel.services.state_store import StateStore
 from reposentinel.utils.logging import get_logger
 
@@ -170,6 +171,37 @@ class EmailGateway:
                 server.send_message(msg)
         except Exception as exc:
             log.error("email_gateway.failure_notify_failed", error=str(exc))
+
+    def send_degraded_notification(self, run_id: str, health: RunHealth) -> None:
+        """Notify the repo owner that a run finished DEGRADED -- i.e. it
+        did not raise, did not fail QA, and would otherwise look like any
+        other clean weekly run. This is the notification the pipeline
+        never sent for the months a source silently returned zero results
+        or an LLM response silently fell back to a default every run.
+        """
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = f"[RepoSentinel] ⚠️ Run DEGRADED — run {run_id[:12]}"
+        msg["From"] = self._s.smtp_user or "reposentinel@localhost"
+        msg["To"] = self._s.recipient_email
+        signal_rows = "".join(
+            f"<li><strong>{s.name}</strong>: {s.detail}</li>" for s in health.signals
+        )
+        body = (
+            "<h3>RepoSentinel run finished, but degraded</h3>"
+            f"<p><strong>Run ID:</strong> {run_id}</p>"
+            "<p>This run completed without an error or QA failure, but one or more "
+            "signals below indicate it under-performed silently:</p>"
+            f"<ul>{signal_rows}</ul>"
+        )
+        msg.attach(MIMEText(body, "html"))
+        try:
+            with smtplib.SMTP(self._s.smtp_host, self._s.smtp_port, timeout=15) as server:
+                if self._s.smtp_user:
+                    server.starttls()
+                    server.login(self._s.smtp_user, self._s.smtp_password)
+                server.send_message(msg)
+        except Exception as exc:
+            log.error("email_gateway.degraded_notify_failed", error=str(exc))
 
     # ------------------------------------------------------------------
     # Approval polling

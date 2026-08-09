@@ -156,6 +156,24 @@ class TestRepoAnalystAgent:
         gaps = await agent._identify_gaps(inventory)
         assert gaps == []
 
+    @pytest.mark.asyncio
+    async def test_identify_gaps_llm_error_sets_last_parse_failed_flag(self, agent, mock_llm):
+        mock_llm.ainvoke.side_effect = Exception("API error")
+        from reposentinel.schemas.core import ContentItem
+        inventory = [ContentItem(path="README.md", file_type="markdown", topics=[])]
+        assert agent._last_parse_failed is False
+        await agent._identify_gaps(inventory)
+        assert agent._last_parse_failed is True
+
+    @pytest.mark.asyncio
+    async def test_identify_gaps_bad_json_sets_last_parse_failed_flag(self, agent, mock_llm):
+        mock_llm.ainvoke.return_value = MagicMock(content="not a json array at all")
+        from reposentinel.schemas.core import ContentItem
+        inventory = [ContentItem(path="README.md", file_type="markdown", topics=[])]
+        assert agent._last_parse_failed is False
+        await agent._identify_gaps(inventory)
+        assert agent._last_parse_failed is True
+
     # ------------------------------------------------------------------
     # _generate_improvement_plan
     # ------------------------------------------------------------------
@@ -202,3 +220,9 @@ class TestRepoAnalystAgent:
         assert output.total_tokens == 700
         assert output.prompt_tokens == 500
         assert output.completion_tokens == 200
+
+    @pytest.mark.asyncio
+    async def test_execute_surfaces_gap_parse_failure_count(self, agent, base_context, mock_llm):
+        mock_llm.ainvoke.return_value = MagicMock(content="not valid json")
+        output = await agent.execute(base_context)
+        assert output.data["llm_parse_failures"] == 1

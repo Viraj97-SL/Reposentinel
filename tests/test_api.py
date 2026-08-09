@@ -125,12 +125,29 @@ class TestMetricsEndpoint:
 class TestRunsEndpoint:
     def test_list_runs_paginated_shape(self, client, mock_store):
         mock_store.list_recent_runs.return_value = [{"run_id": "run-1", "status": "COMPLETED"}]
+        mock_store.get_verdicts_for_runs.return_value = {}
         resp = client.get("/runs", params={"limit": 10, "offset": 0})
         assert resp.status_code == 200
         body = resp.json()
         assert body["limit"] == 10
         assert body["offset"] == 0
-        assert body["runs"] == [{"run_id": "run-1", "status": "COMPLETED"}]
+        assert body["runs"] == [{"run_id": "run-1", "status": "COMPLETED", "health_verdict": None}]
+
+    def test_list_runs_includes_health_verdict_per_row(self, client, mock_store):
+        """The batched verdict lookup, not per-row queries -- was the whole
+        point of get_verdicts_for_runs existing instead of N calls to
+        get_run_health inside the loop.
+        """
+        mock_store.list_recent_runs.return_value = [
+            {"run_id": "run-1", "status": "COMPLETED"},
+            {"run_id": "run-2", "status": "COMPLETED"},
+        ]
+        mock_store.get_verdicts_for_runs.return_value = {"run-1": "healthy", "run-2": "degraded"}
+        resp = client.get("/runs")
+        rows = resp.json()["runs"]
+        assert rows[0]["health_verdict"] == "healthy"
+        assert rows[1]["health_verdict"] == "degraded"
+        mock_store.get_verdicts_for_runs.assert_called_once_with(["run-1", "run-2"])
 
     def test_get_run_not_found_returns_404(self, client, mock_store):
         mock_store.get_run.return_value = None
@@ -147,6 +164,29 @@ class TestRunsEndpoint:
         body = resp.json()
         assert body["run"]["run_id"] == "run-1"
         assert body["agent_outputs"] == {"qa_validator": {"quality_score": 90.0}}
+
+
+class TestRunHealthEndpoint:
+    def test_returns_health_record(self, client, mock_store):
+        mock_store.get_run_health.return_value = {
+            "run_id": "run-1", "verdict": "degraded",
+            "signals_json": [{"name": "source_zero_results", "detail": "youtube"}],
+        }
+        resp = client.get("/runs/run-1/health")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["verdict"] == "degraded"
+        assert body["signals_json"][0]["name"] == "source_zero_results"
+
+    def test_missing_health_record_returns_404(self, client, mock_store):
+        mock_store.get_run_health.return_value = None
+        resp = client.get("/runs/no-such-run/health")
+        assert resp.status_code == 404
+
+    def test_error_returns_500(self, client, mock_store):
+        mock_store.get_run_health.side_effect = RuntimeError("db down")
+        resp = client.get("/runs/run-1/health")
+        assert resp.status_code == 500
 
 
 class TestKnowledgeEndpoint:

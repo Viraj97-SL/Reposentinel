@@ -55,6 +55,7 @@ class RepoAnalystAgent(BaseAgent):
         # method makes the LLM call, so execute() can read the real usage
         # without every private helper needing to change its return type.
         self._last_usage = LLMUsage()
+        self._last_parse_failed = False
 
     # ------------------------------------------------------------------
     # BaseAgent interface
@@ -74,6 +75,7 @@ class RepoAnalystAgent(BaseAgent):
         log.info("repo_analyst.started", run_id=context.run_id)
         t0 = time.monotonic()
         self._last_usage = LLMUsage()
+        self._last_parse_failed = False
 
         tree = self._gh.get_repo_tree(context.target_branch)
         head_sha = self._gh.get_latest_commit_sha(context.target_branch)
@@ -110,6 +112,7 @@ class RepoAnalystAgent(BaseAgent):
             improvement_plan=improvement_plan,
             freshness_report=freshness,
             head_sha=head_sha,
+            llm_parse_failures=1 if self._last_parse_failed else 0,
         )
         return AgentOutput(
             run_id=context.run_id,
@@ -340,6 +343,7 @@ class RepoAnalystAgent(BaseAgent):
                     raw_head=raw[:300],
                     raw_tail=raw[-300:],
                 )
+                self._last_parse_failed = True
                 return []
             return [
                 GapItem(
@@ -353,6 +357,7 @@ class RepoAnalystAgent(BaseAgent):
             ]
         except Exception as exc:
             log.error("repo_analyst.gap_analysis_failed", error=str(exc))
+            self._last_parse_failed = True
             return []
 
     @staticmethod

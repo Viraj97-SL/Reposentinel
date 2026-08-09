@@ -62,6 +62,7 @@ class PostRunAnalystAgent(BaseAgent):
         self._memory = memory_store
         self._state_store = state_store
         self._llm = self._build_llm()
+        self._last_parse_failed = False
 
     @property
     def name(self) -> str:
@@ -89,6 +90,7 @@ class PostRunAnalystAgent(BaseAgent):
         )
 
         usage = LLMUsage()
+        self._last_parse_failed = False
         try:
             prompt = _PROMPT_TMPL.format(summary=summary)
             response = await self._llm.ainvoke(
@@ -99,7 +101,9 @@ class PostRunAnalystAgent(BaseAgent):
         except Exception as exc:
             log.warning("post_run_analyst.llm_failed_using_default", error=str(exc))
             analysis = self._default_analysis(vdata, total_tokens, error)
+            self._last_parse_failed = True
 
+        analysis["llm_parse_failures"] = 1 if self._last_parse_failed else 0
         elapsed_ms = int((time.monotonic() - t0) * 1000)
         log.info(
             "post_run_analyst.completed",
@@ -163,7 +167,9 @@ class PostRunAnalystAgent(BaseAgent):
             data.setdefault("recommendations", [])
             data.setdefault("anomalies", [])
             return data
-        except (json.JSONDecodeError, KeyError):
+        except (json.JSONDecodeError, KeyError) as exc:
+            log.warning("post_run_analyst.analysis_parse_failed", error=str(exc), raw_head=raw[:300])
+            self._last_parse_failed = True
             return self._default_analysis(vdata, total_tokens, error)
 
     def _default_analysis(

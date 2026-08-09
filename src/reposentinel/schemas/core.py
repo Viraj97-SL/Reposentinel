@@ -168,6 +168,7 @@ class RepoAnalystOutput(BaseModel):
     improvement_plan: list[ImprovementAction]
     freshness_report: list[FreshnessEntry]
     head_sha: str | None = None
+    llm_parse_failures: int = 0
 
 
 # ---------------------------------------------------------------------------
@@ -195,6 +196,7 @@ class ContentScoutOutput(BaseModel):
     discovered_content: list[DiscoveredItem]
     source_statistics: list[SourceStatistics]
     search_log: list[dict[str, Any]] = Field(default_factory=list)
+    llm_parse_failures: int = 0
 
 
 # ---------------------------------------------------------------------------

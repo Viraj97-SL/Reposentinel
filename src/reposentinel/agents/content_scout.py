@@ -91,6 +91,7 @@ class ContentScoutAgent(BaseAgent):
         self._sem_tavily = asyncio.Semaphore(4)
         self._youtube_quota_exhausted: bool = False  # circuit breaker; set on first 403
         self._last_usage = LLMUsage()
+        self._last_parse_failures = 0
 
     def set_ml_scorer(self, ml_scorer: Any) -> None:
         self._ml_scorer = ml_scorer
@@ -127,6 +128,7 @@ class ContentScoutAgent(BaseAgent):
         t0 = time.monotonic()
         self._search_log = []
         self._last_usage = LLMUsage()
+        self._last_parse_failures = 0
 
         # Load source quality history from memory for adaptive allocation
         if self._memory and self._s.memory_enabled:
@@ -166,6 +168,7 @@ class ContentScoutAgent(BaseAgent):
             discovered_content=filtered,
             source_statistics=stats,
             search_log=self._search_log,
+            llm_parse_failures=self._last_parse_failures,
         )
         return AgentOutput(
             run_id=context.run_id,
@@ -445,12 +448,19 @@ class ContentScoutAgent(BaseAgent):
                 resp = await llm.ainvoke([system, human])
                 self._last_usage = self._last_usage + extract_usage(resp, self._s.model_name)
                 match = re.search(r"\[[\d.,\s]+\]", resp.content)
+                if match is None:
+                    # Previously silent: fell straight to the 0.5 fallback
+                    # with no log line and no signal that the response
+                    # didn't contain a parseable score array at all.
+                    log.warning("content_scout.scoring_no_score_array", raw_head=str(resp.content)[:300])
+                    self._last_parse_failures += 1
                 scores = json.loads(match.group()) if match else [0.5] * len(batch)
                 for item, score in zip(batch, scores):
                     item.relevance_score = round(float(score), 3)
                     scored.append(item)
             except Exception as exc:
                 log.warning("content_scout.scoring_failed", error=str(exc))
+                self._last_parse_failures += 1
                 for item in batch:
                     item.relevance_score = 0.5
                     scored.append(item)
