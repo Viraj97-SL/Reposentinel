@@ -10,8 +10,6 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-import pytest
-
 from reposentinel.services.llm_factory import build_chat_llm
 
 

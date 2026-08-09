@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any
 
 from reposentinel.utils.logging import get_logger
 
@@ -20,8 +20,8 @@ class MLScorer:
 
     def __init__(self, state_store: Any) -> None:
         self._store = state_store
-        self._source_weights: Dict[str, float] = {}
-        self._topic_weights: Dict[str, float] = {}
+        self._source_weights: dict[str, float] = {}
+        self._topic_weights: dict[str, float] = {}
 
     def load_from_db(self) -> None:
         """Populate scorer weights from historical source quality and run metrics."""
@@ -62,8 +62,8 @@ class MLScorer:
         adjusted = raw_score * 0.6 + source_weight * 0.3 + topic_weight * 0.1
         return min(1.0, max(0.0, adjusted))
 
-    def get_source_weights(self) -> Dict[str, float]:
+    def get_source_weights(self) -> dict[str, float]:
         return dict(self._source_weights)
 
-    def get_topic_weight(self, topic: str) -> Optional[float]:
+    def get_topic_weight(self, topic: str) -> float | None:
         return self._topic_weights.get(topic)

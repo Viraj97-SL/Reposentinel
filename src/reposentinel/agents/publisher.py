@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import time
 from datetime import datetime
-from typing import Dict, List, Type
 
 from pydantic import BaseModel
 
@@ -14,7 +13,6 @@ from reposentinel.schemas.core import (
     AgentContext,
     AgentOutput,
     AgentStatus,
-    ChangeManifestEntry,
     PublisherOutput,
 )
 from reposentinel.services.github_client import GitHubClient
@@ -38,7 +36,7 @@ class PublisherAgent(BaseAgent):
     def name(self) -> str:
         return "publisher"
 
-    def get_schema(self) -> Type[BaseModel]:
+    def get_schema(self) -> type[BaseModel]:
         return PublisherOutput
 
     async def validate_input(self, context: AgentContext) -> bool:
@@ -48,8 +46,8 @@ class PublisherAgent(BaseAgent):
         log.info("publisher.started", run_id=context.run_id)
         t0 = time.monotonic()
 
-        generated_files: Dict[str, str] = context.payload.get("generated_files", {})
-        change_manifest: List[Dict] = context.payload.get("change_manifest", [])
+        generated_files: dict[str, str] = context.payload.get("generated_files", {})
+        change_manifest: list[dict] = context.payload.get("change_manifest", [])
         quality_score: float = context.payload.get("quality_score", 0.0)
 
         date_str = datetime.utcnow().strftime("%Y%m%d")
@@ -113,7 +111,7 @@ class PublisherAgent(BaseAgent):
     def _build_pr_body(
         self,
         run_id: str,
-        change_manifest: List[Dict],
+        change_manifest: list[dict],
         quality_score: float,
         date_str: str,
     ) -> str:

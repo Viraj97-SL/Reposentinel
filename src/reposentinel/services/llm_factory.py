@@ -21,8 +21,6 @@ the thinking budget, instead of six places that all have to remember.
 
 from __future__ import annotations
 
-from typing import Optional
-
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_openai import ChatOpenAI
 
@@ -31,9 +29,9 @@ from reposentinel.config.settings import Settings
 
 def build_chat_llm(
     settings: Settings,
-    max_output_tokens: Optional[int] = None,
-    temperature: Optional[float] = None,
-    thinking_budget: Optional[int] = None,
+    max_output_tokens: int | None = None,
+    temperature: float | None = None,
+    thinking_budget: int | None = None,
 ):
     """Build the configured chat model with an explicit, safe token budget.
 
@@ -62,5 +60,8 @@ def build_chat_llm(
     return ChatOpenAI(
         model=settings.model_name,
         temperature=resolved_temp,
-        max_tokens=resolved_tokens,
+        # max_tokens is a real pydantic field on ChatOpenAI at runtime; mypy
+        # can't see it because langchain-openai's stubs don't expose the
+        # dynamically-generated pydantic __init__ signature.
+        max_tokens=resolved_tokens,  # type: ignore[call-arg]
     )

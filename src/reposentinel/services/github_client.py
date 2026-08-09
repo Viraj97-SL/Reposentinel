@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional
-
 from github import Github, GithubException
 from github.Repository import Repository
 
@@ -19,7 +17,7 @@ class GitHubClient:
         self._g = Github(token, per_page=100)
         parts = repo_url.rstrip("/").split("/")
         self._repo_name = f"{parts[-2]}/{parts[-1]}"
-        self._repo: Optional[Repository] = None
+        self._repo: Repository | None = None
 
     @property
     def repo(self) -> Repository:
@@ -32,7 +30,7 @@ class GitHubClient:
     # Read operations
     # ------------------------------------------------------------------
 
-    def get_repo_tree(self, branch: str = "main") -> List[Dict]:
+    def get_repo_tree(self, branch: str = "main") -> list[dict]:
         """Return the full repo file tree as a list of dicts."""
         try:
             tree = self.repo.get_git_tree(branch, recursive=True)
@@ -52,7 +50,7 @@ class GitHubClient:
     def get_latest_commit_sha(self, branch: str = "main") -> str:
         return self.repo.get_branch(branch).commit.sha
 
-    def get_file_content(self, path: str, branch: str = "main") -> Optional[str]:
+    def get_file_content(self, path: str, branch: str = "main") -> str | None:
         """Fetch a single file's decoded text content. Returns None if not found."""
         try:
             content_file = self.repo.get_contents(path, ref=branch)
@@ -62,7 +60,7 @@ class GitHubClient:
         except GithubException:
             return None
 
-    def get_file_last_modified(self, path: str, branch: str = "main") -> Optional[str]:
+    def get_file_last_modified(self, path: str, branch: str = "main") -> str | None:
         """Return the ISO date of the last commit that touched *path*."""
         try:
             commits = self.repo.get_commits(sha=branch, path=path)
@@ -119,7 +117,7 @@ class GitHubClient:
         log.info("github.pr_created", pr=pr.number, url=pr.html_url)
         return pr.html_url
 
-    def search_repositories(self, query: str, max_results: int = 5) -> List[Dict]:
+    def search_repositories(self, query: str, max_results: int = 5) -> list[dict]:
         """Search public GitHub repositories matching *query*."""
         try:
             results = self._g.search_repositories(query=query, sort="stars", order="desc")

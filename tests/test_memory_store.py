@@ -4,6 +4,7 @@ topic_history, source_quality, and run_metrics."""
 
 from __future__ import annotations
 
+from datetime import UTC
 from unittest.mock import MagicMock, patch
 
 import psycopg2
@@ -124,17 +125,17 @@ class TestClassifyTopicPriority:
         assert store.classify_topic_priority("Some Topic", {}) == "new"
 
     def test_fresh_and_strong_is_skip(self, store):
-        from datetime import datetime, timezone
+        from datetime import datetime
         known = {
-            "last_covered_at": datetime.now(timezone.utc).isoformat(),
+            "last_covered_at": datetime.now(UTC).isoformat(),
             "best_quality_score": 95.0,
         }
         assert store.classify_topic_priority("Deep Learning", known) == "skip"
 
     def test_weak_quality_is_refresh(self, store):
-        from datetime import datetime, timezone
+        from datetime import datetime
         known = {
-            "last_covered_at": datetime.now(timezone.utc).isoformat(),
+            "last_covered_at": datetime.now(UTC).isoformat(),
             "best_quality_score": 50.0,
         }
         assert store.classify_topic_priority("Deep Learning", known) == "refresh"

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -36,7 +36,7 @@ class TestPlannerAgent:
             "known_topics": {
                 "Deep Learning": {
                     "best_quality_score": 90,
-                    "last_covered_at": (datetime.now(timezone.utc) - timedelta(days=5)).isoformat(),
+                    "last_covered_at": (datetime.now(UTC) - timedelta(days=5)).isoformat(),
                 }
             }
         }
@@ -47,7 +47,7 @@ class TestPlannerAgent:
             "known_topics": {
                 "Deep Learning": {
                     "best_quality_score": 90,
-                    "last_covered_at": (datetime.now(timezone.utc) - timedelta(days=60)).isoformat(),
+                    "last_covered_at": (datetime.now(UTC) - timedelta(days=60)).isoformat(),
                 }
             }
         }
@@ -58,7 +58,7 @@ class TestPlannerAgent:
             "known_topics": {
                 "Deep Learning": {
                     "best_quality_score": 50,
-                    "last_covered_at": (datetime.now(timezone.utc) - timedelta(days=5)).isoformat(),
+                    "last_covered_at": (datetime.now(UTC) - timedelta(days=5)).isoformat(),
                 }
             }
         }
@@ -123,7 +123,7 @@ class TestPlannerAgent:
                 "known_topics": {
                     "Deep Learning": {
                         "best_quality_score": 95,
-                        "last_covered_at": (datetime.now(timezone.utc) - timedelta(days=2)).isoformat(),
+                        "last_covered_at": (datetime.now(UTC) - timedelta(days=2)).isoformat(),
                     }
                 },
                 "source_quality": {},

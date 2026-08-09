@@ -5,7 +5,6 @@ from __future__ import annotations
 import ast
 import re
 import time
-from typing import Any, Dict, List, Optional, Tuple, Type
 
 import httpx
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -46,7 +45,7 @@ class QAValidatorAgent(BaseAgent):
     def name(self) -> str:
         return "qa_validator"
 
-    def get_schema(self) -> Type[BaseModel]:
+    def get_schema(self) -> type[BaseModel]:
         return QAValidatorOutput
 
     async def validate_input(self, context: AgentContext) -> bool:
@@ -56,17 +55,17 @@ class QAValidatorAgent(BaseAgent):
         log.info("qa_validator.started", run_id=context.run_id)
         t0 = time.monotonic()
 
-        generated_files: Dict[str, str] = context.payload.get("generated_files", {})
-        content_inventory: List[Dict] = context.payload.get("content_inventory", [])
-        improvement_plan: List[Dict] = context.payload.get("improvement_plan", [])
+        generated_files: dict[str, str] = context.payload.get("generated_files", {})
+        content_inventory: list[dict] = context.payload.get("content_inventory", [])
+        improvement_plan: list[dict] = context.payload.get("improvement_plan", [])
 
         existing_content = {ci["path"]: ci for ci in content_inventory}
-        auto_fixes: List[str] = []
-        file_results: List[FileValidationResult] = []
-        final_files: Dict[str, str] = dict(generated_files)
+        auto_fixes: list[str] = []
+        file_results: list[FileValidationResult] = []
+        final_files: dict[str, str] = dict(generated_files)
 
         for file_path, content in generated_files.items():
-            checks: List[ValidationCheck] = []
+            checks: list[ValidationCheck] = []
 
             # 1. Formatting
             fixed_content, fmt_fixes = self._check_formatting(content, file_path)
@@ -173,9 +172,9 @@ class QAValidatorAgent(BaseAgent):
 
     def _check_formatting(
         self, content: str, file_path: str
-    ) -> Tuple[str, List[str]]:
+    ) -> tuple[str, list[str]]:
         """Apply basic Markdown formatting fixes. Returns (fixed_content, fixes_applied)."""
-        fixes: List[str] = []
+        fixes: list[str] = []
         fixed = content
 
         # Ensure single trailing newline
@@ -195,30 +194,30 @@ class QAValidatorAgent(BaseAgent):
 
         return fixed, fixes
 
-    async def _check_links(self, content: str) -> Tuple[bool, List[str]]:
+    async def _check_links(self, content: str) -> tuple[bool, list[str]]:
         """HEAD-request all URLs found in *content*. Returns (all_ok, dead_url_list).
 
         403/401/405/429 are treated as reachable (bot-protection, not missing content).
         Only 404/410 and genuine network errors are flagged as dead.
         """
         urls = list({m.group(2) for m in _LINK_RE.finditer(content)})
-        dead: List[str] = []
+        dead: list[str] = []
         # Status codes that mean "resource exists but access is restricted" — not dead
-        _BOT_BLOCK_CODES = {401, 403, 405, 406, 429}
+        bot_block_codes = {401, 403, 405, 406, 429}
         async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
             for url in urls[:20]:  # cap at 20 checks per file
                 try:
                     r = await client.head(url)
-                    if r.status_code >= 400 and r.status_code not in _BOT_BLOCK_CODES:
+                    if r.status_code >= 400 and r.status_code not in bot_block_codes:
                         dead.append(f"{url} ({r.status_code})")
                 except Exception:
                     dead.append(f"{url} (unreachable)")
         return (not dead), dead
 
-    def _check_code_syntax(self, content: str, file_path: str) -> Tuple[bool, str]:
+    def _check_code_syntax(self, content: str, file_path: str) -> tuple[bool, str]:
         """Extract and syntax-check Python code blocks."""
         python_blocks = re.findall(r"```python\n([\s\S]+?)```", content)
-        errors: List[str] = []
+        errors: list[str] = []
         for idx, block in enumerate(python_blocks):
             try:
                 ast.parse(block)
@@ -234,8 +233,8 @@ class QAValidatorAgent(BaseAgent):
         return True, f"OK ({len(python_blocks)} block(s) checked)"
 
     def _check_duplication(
-        self, new_content: str, existing: Optional[Dict]
-    ) -> Tuple[bool, str]:
+        self, new_content: str, existing: dict | None
+    ) -> tuple[bool, str]:
         """Simple n-gram overlap check against the existing file."""
         if not existing:
             return True, "New file — no existing content to compare"
@@ -255,8 +254,8 @@ class QAValidatorAgent(BaseAgent):
         self,
         file_path: str,
         content: str,
-        improvement_plan: List[Dict],
-    ) -> Tuple[bool, str]:
+        improvement_plan: list[dict],
+    ) -> tuple[bool, str]:
         """Ask the LLM whether the generated content adequately covers the planned changes."""
         relevant_actions = [p for p in improvement_plan if p.get("target_path") == file_path]
         if not relevant_actions:
@@ -291,7 +290,7 @@ class QAValidatorAgent(BaseAgent):
     # Scoring
     # ------------------------------------------------------------------
 
-    def _compute_quality_score(self, results: List[FileValidationResult]) -> float:
+    def _compute_quality_score(self, results: list[FileValidationResult]) -> float:
         """Weighted average quality score across all validated files (0–100)."""
         if not results:
             return 0.0
@@ -305,7 +304,7 @@ class QAValidatorAgent(BaseAgent):
         }
 
         total_weight = sum(check_weights.values())
-        scores: List[float] = []
+        scores: list[float] = []
 
         for result in results:
             file_score = 0.0

@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
-from datetime import datetime, timedelta, timezone
-from unittest.mock import MagicMock, patch, AsyncMock
+from datetime import UTC, datetime, timedelta
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from reposentinel.schemas.core import ApprovalStatus
-
 
 # ---------------------------------------------------------------------------
 # StateStore tests
@@ -223,11 +220,11 @@ class TestGitHubClient:
         assert client.get_latest_commit_sha("main") == "headsha123"
 
     def test_get_file_last_modified_returns_iso_date(self, client, mock_github):
-        from datetime import datetime, timezone
+        from datetime import datetime
         mock_repo = MagicMock()
         mock_github.get_repo.return_value = mock_repo
         commit = MagicMock()
-        commit.commit.author.date = datetime(2025, 1, 15, tzinfo=timezone.utc)
+        commit.commit.author.date = datetime(2025, 1, 15, tzinfo=UTC)
         mock_repo.get_commits.return_value = [commit]
 
         result = client.get_file_last_modified("docs/x.md", "main")
@@ -271,13 +268,13 @@ class TestGitHubClient:
         mock_repo.create_file.assert_called_once()
 
     def test_search_repositories_returns_items(self, client, mock_github):
-        from datetime import datetime, timezone
+        from datetime import datetime
         repo = MagicMock()
         repo.full_name = "awesome/repo"
         repo.html_url = "https://github.com/awesome/repo"
         repo.description = "Cool stuff"
         repo.stargazers_count = 42
-        repo.updated_at = datetime(2025, 1, 1, tzinfo=timezone.utc)
+        repo.updated_at = datetime(2025, 1, 1, tzinfo=UTC)
         mock_github.search_repositories.return_value = [repo]
 
         results = client.search_repositories("deep learning", max_results=5)
@@ -306,7 +303,7 @@ class TestGitHubClient:
         but `__getitem__` with a slice blows up, like the real PaginatedList
         does when it runs out of results mid-page.
         """
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         class _FakePaginatedListWithBrokenSlicing:
             def __init__(self, items):
@@ -325,7 +322,7 @@ class TestGitHubClient:
         repo.html_url = "https://github.com/awesome/repo"
         repo.description = "Cool stuff"
         repo.stargazers_count = 42
-        repo.updated_at = datetime(2025, 1, 1, tzinfo=timezone.utc)
+        repo.updated_at = datetime(2025, 1, 1, tzinfo=UTC)
         mock_github.search_repositories.return_value = _FakePaginatedListWithBrokenSlicing([repo])
 
         results = client.search_repositories("deep learning", max_results=5)

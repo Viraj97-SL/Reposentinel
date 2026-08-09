@@ -2,26 +2,17 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List
-from unittest.mock import AsyncMock, MagicMock, patch
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from reposentinel.config.settings import Settings
 from reposentinel.schemas.core import (
     AgentContext,
-    AgentOutput,
-    AgentStatus,
     ApprovalStatus,
-    ContentItem,
-    DiscoveredItem,
-    FreshnessEntry,
-    GapItem,
-    ImprovementAction,
-    Priority,
 )
-
 
 # ---------------------------------------------------------------------------
 # Settings fixture — always use test values, never hit real APIs
@@ -80,7 +71,7 @@ def mock_github_client():
     client.get_latest_commit_sha.return_value = "sha123abc"
     client.get_file_content.return_value = "# Sample content\n\nSome text here."
     client.get_file_last_modified.return_value = (
-        datetime.now(timezone.utc) - timedelta(days=30)
+        datetime.now(UTC) - timedelta(days=30)
     ).isoformat()
     client.search_repositories.return_value = [
         {
@@ -135,7 +126,7 @@ def mock_llm():
 # ---------------------------------------------------------------------------
 
 @pytest.fixture()
-def sample_improvement_plan() -> List[Dict[str, Any]]:
+def sample_improvement_plan() -> list[dict[str, Any]]:
     return [
         {
             "action": "add_topic",
@@ -155,7 +146,7 @@ def sample_improvement_plan() -> List[Dict[str, Any]]:
 
 
 @pytest.fixture()
-def sample_discovered_content() -> List[Dict[str, Any]]:
+def sample_discovered_content() -> list[dict[str, Any]]:
     return [
         {
             "title": "Deep Learning with PyTorch",
@@ -179,7 +170,7 @@ def sample_discovered_content() -> List[Dict[str, Any]]:
 
 
 @pytest.fixture()
-def sample_generated_files() -> Dict[str, str]:
+def sample_generated_files() -> dict[str, str]:
     return {
         "docs/deep_learning/README.md": (
             "# Deep Learning\n\n"

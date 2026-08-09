@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from pydantic import BaseModel, Field
-
 
 # ---------------------------------------------------------------------------
 # Enumerations
@@ -61,10 +60,10 @@ class TopicMemoryEntry(BaseModel):
     """Prior-run knowledge for a single topic."""
 
     topic: str
-    last_covered_at: Optional[datetime] = None
-    last_run_id: Optional[str] = None
+    last_covered_at: datetime | None = None
+    last_run_id: str | None = None
     best_quality_score: float = 0.0
-    file_paths: List[str] = Field(default_factory=list)
+    file_paths: list[str] = Field(default_factory=list)
     classification: str = "new"  # new | refresh | skip
 
 
@@ -75,22 +74,22 @@ class RunMetrics(BaseModel):
     quality_score: float = 0.0
     files_created: int = 0
     files_updated: int = 0
-    topics_covered: List[str] = Field(default_factory=list)
-    agent_timings_ms: Dict[str, int] = Field(default_factory=dict)
-    human_approved: Optional[bool] = None
+    topics_covered: list[str] = Field(default_factory=list)
+    agent_timings_ms: dict[str, int] = Field(default_factory=dict)
+    human_approved: bool | None = None
 
 
 class AgentContext(BaseModel):
     """Context threaded through the pipeline from agent to agent."""
 
     run_id: str = Field(..., description="Unique identifier for the current pipeline run")
-    repo_url: Optional[str] = None
+    repo_url: str | None = None
     target_branch: str = "main"
-    payload: Dict[str, Any] = Field(
+    payload: dict[str, Any] = Field(
         default_factory=dict,
         description="Structured data produced by the previous agent",
     )
-    prior_knowledge: Dict[str, Any] = Field(
+    prior_knowledge: dict[str, Any] = Field(
         default_factory=dict,
         description="Cross-run memory: topic coverage, source quality, etc.",
     )
@@ -102,9 +101,9 @@ class AgentOutput(BaseModel):
     run_id: str
     agent_name: str
     status: AgentStatus
-    data: Dict[str, Any] = Field(default_factory=dict)
-    error_message: Optional[str] = None
-    execution_time_ms: Optional[int] = None
+    data: dict[str, Any] = Field(default_factory=dict)
+    error_message: str | None = None
+    execution_time_ms: int | None = None
     timestamp: datetime = Field(default_factory=datetime.utcnow)
 
 
@@ -116,16 +115,16 @@ class ContentItem(BaseModel):
     path: str
     file_type: str
     word_count: int = 0
-    last_modified: Optional[str] = None
-    topics: List[str] = Field(default_factory=list)
+    last_modified: str | None = None
+    topics: list[str] = Field(default_factory=list)
 
 
 class GapItem(BaseModel):
     topic: str
-    subtopic: Optional[str] = None
+    subtopic: str | None = None
     priority: Priority
     reason: str
-    suggested_actions: List[str] = Field(default_factory=list)
+    suggested_actions: list[str] = Field(default_factory=list)
 
 
 class ImprovementAction(BaseModel):
@@ -138,16 +137,16 @@ class ImprovementAction(BaseModel):
 
 class FreshnessEntry(BaseModel):
     path: str
-    days_since_update: Optional[int] = None
+    days_since_update: int | None = None
     freshness_score: float  # 0-1, 1 = very fresh
 
 
 class RepoAnalystOutput(BaseModel):
-    content_inventory: List[ContentItem]
-    gap_analysis: List[GapItem]
-    improvement_plan: List[ImprovementAction]
-    freshness_report: List[FreshnessEntry]
-    head_sha: Optional[str] = None
+    content_inventory: list[ContentItem]
+    gap_analysis: list[GapItem]
+    improvement_plan: list[ImprovementAction]
+    freshness_report: list[FreshnessEntry]
+    head_sha: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -158,7 +157,7 @@ class DiscoveredItem(BaseModel):
     title: str
     url: str
     source: str  # tavily | arxiv | youtube | github
-    published_date: Optional[str] = None
+    published_date: str | None = None
     summary: str = ""
     relevance_score: float = 0.0
     gap_topic: str = ""
@@ -172,9 +171,9 @@ class SourceStatistics(BaseModel):
 
 
 class ContentScoutOutput(BaseModel):
-    discovered_content: List[DiscoveredItem]
-    source_statistics: List[SourceStatistics]
-    search_log: List[Dict[str, Any]] = Field(default_factory=list)
+    discovered_content: list[DiscoveredItem]
+    source_statistics: list[SourceStatistics]
+    search_log: list[dict[str, Any]] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -195,9 +194,9 @@ class ChangeManifestEntry(BaseModel):
 
 
 class SynthesisEngineOutput(BaseModel):
-    generated_files: Dict[str, str]  # file_path -> content
-    change_manifest: List[ChangeManifestEntry]
-    citations: List[Citation]
+    generated_files: dict[str, str]  # file_path -> content
+    change_manifest: list[ChangeManifestEntry]
+    citations: list[Citation]
 
 
 # ---------------------------------------------------------------------------
@@ -214,16 +213,16 @@ class ValidationCheck(BaseModel):
 
 class FileValidationResult(BaseModel):
     file_path: str
-    checks: List[ValidationCheck]
+    checks: list[ValidationCheck]
     passed: bool
 
 
 class QAValidatorOutput(BaseModel):
-    validation_report: List[FileValidationResult]
+    validation_report: list[FileValidationResult]
     quality_score: float  # 0-100
-    auto_fixes_applied: List[str]
+    auto_fixes_applied: list[str]
     decision: QADecision
-    generated_files: Dict[str, str]  # may include auto-fixed content
+    generated_files: dict[str, str]  # may include auto-fixed content
 
 
 # ---------------------------------------------------------------------------
@@ -234,7 +233,7 @@ class PublisherOutput(BaseModel):
     branch_name: str
     pr_url: str
     files_published: int
-    commit_sha: Optional[str] = None
+    commit_sha: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -245,17 +244,17 @@ class ApprovalToken(BaseModel):
     token_hash: str
     run_id: str
     status: ApprovalStatus = ApprovalStatus.PENDING
-    feedback: Optional[str] = None
+    feedback: str | None = None
     expires_at: datetime
-    responded_at: Optional[datetime] = None
+    responded_at: datetime | None = None
 
 
 class PipelineRun(BaseModel):
     run_id: str
     trigger_time: datetime
     status: PipelineStatus
-    current_agent: Optional[str] = None
-    config_snapshot: Dict[str, Any] = Field(default_factory=dict)
-    started_at: Optional[datetime] = None
-    completed_at: Optional[datetime] = None
-    error_log: Optional[str] = None
+    current_agent: str | None = None
+    config_snapshot: dict[str, Any] = Field(default_factory=dict)
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    error_log: str | None = None

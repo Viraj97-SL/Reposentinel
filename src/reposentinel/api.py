@@ -1,8 +1,8 @@
 import asyncio
 import os
-from typing import Any, Dict, List, Optional
+from typing import Any
 
-from fastapi import FastAPI, HTTPException, BackgroundTasks
+from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 
 from reposentinel.schemas.core import ApprovalStatus
@@ -79,7 +79,7 @@ def approve_pr(token: str, action: str, background_tasks: BackgroundTasks):
 # ---------------------------------------------------------------------------
 
 @app.get("/health")
-def health() -> Dict[str, Any]:
+def health() -> dict[str, Any]:
     """Liveness check: verify DB connectivity and surface last run status."""
     try:
         store.connect()
@@ -93,7 +93,7 @@ def health() -> Dict[str, Any]:
 
 
 @app.get("/metrics")
-def metrics(limit: int = 20) -> List[Dict[str, Any]]:
+def metrics(limit: int = 20) -> list[dict[str, Any]]:
     """Return KPIs for the last N completed runs (quality score, timing, file counts)."""
     try:
         memory.connect()
@@ -110,7 +110,7 @@ def metrics(limit: int = 20) -> List[Dict[str, Any]]:
 
 
 @app.get("/runs")
-def list_runs(limit: int = 20, offset: int = 0) -> Dict[str, Any]:
+def list_runs(limit: int = 20, offset: int = 0) -> dict[str, Any]:
     """Paginated list of pipeline runs with status."""
     try:
         store.connect()
@@ -127,7 +127,7 @@ def list_runs(limit: int = 20, offset: int = 0) -> Dict[str, Any]:
 
 
 @app.get("/runs/{run_id}")
-def get_run(run_id: str) -> Dict[str, Any]:
+def get_run(run_id: str) -> dict[str, Any]:
     """Full detail for a single run including per-agent outputs."""
     try:
         store.connect()
@@ -138,7 +138,7 @@ def get_run(run_id: str) -> Dict[str, Any]:
             if hasattr(v, "isoformat"):
                 run[k] = v.isoformat()
         agents = ["repo_analyst", "content_scout", "synthesis_engine", "qa_validator", "publisher"]
-        agent_outputs: Dict[str, Any] = {}
+        agent_outputs: dict[str, Any] = {}
         for agent in agents:
             output = store.get_agent_output(run_id, agent)
             if output is not None:
@@ -153,7 +153,7 @@ def get_run(run_id: str) -> Dict[str, Any]:
 
 
 @app.get("/knowledge")
-def get_knowledge() -> Dict[str, Any]:
+def get_knowledge() -> dict[str, Any]:
     """Current repo knowledge state: all topics with quality scores and coverage dates."""
     try:
         memory.connect()

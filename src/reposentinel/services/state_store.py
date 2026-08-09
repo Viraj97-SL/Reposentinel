@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-import time
 from contextlib import contextmanager
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import psycopg2
 import psycopg2.extras
@@ -125,7 +124,7 @@ CREATE TABLE IF NOT EXISTS pipeline_events (
 # child rows raises a FK violation, aborts the connection's transaction, and
 # (because nothing downstream calls ROLLBACK) silently breaks every later
 # write in the same run — this is what caused weeks of empty tables.
-_CASCADE_MIGRATION = """
+_CASCADE_MIGRATION_TEMPLATE = """
 DO $$
 DECLARE
     tbl text;
@@ -146,7 +145,12 @@ BEGIN
         END IF;
     END LOOP;
 END $$;
-""".format(tables=", ".join(f"'{t}'" for t in _RUN_ID_CHILD_TABLES))
+"""
+# {tables} is filled from _RUN_ID_CHILD_TABLES, a hardcoded module-level
+# tuple of literal table names, never external/runtime data.
+_CASCADE_MIGRATION = _CASCADE_MIGRATION_TEMPLATE.format(  # nosec B608
+    tables=", ".join(f"'{t}'" for t in _RUN_ID_CHILD_TABLES)
+)
 
 
 class StateStore:
@@ -154,7 +158,7 @@ class StateStore:
 
     def __init__(self, database_url: str) -> None:
         self._url = database_url
-        self._conn: Optional[psycopg2.extensions.connection] = None
+        self._conn: psycopg2.extensions.connection | None = None
 
     # ------------------------------------------------------------------
     # Connection management
@@ -173,7 +177,7 @@ class StateStore:
     def _cursor(self) -> psycopg2.extensions.cursor:
         if not self._conn or self._conn.closed:
             self.connect()
-        return self._conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)  # type: ignore[return-value]
+        return self._conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)  # type: ignore[union-attr]
 
     @contextmanager
     def _cursor_tx(self):
@@ -214,7 +218,7 @@ class StateStore:
     def create_run(
         self,
         run_id: str,
-        config_snapshot: Dict[str, Any],
+        config_snapshot: dict[str, Any],
     ) -> None:
         sql = """
             INSERT INTO pipeline_runs (run_id, trigger_time, status, config_snapshot, started_at)
@@ -231,8 +235,8 @@ class StateStore:
         self,
         run_id: str,
         status: PipelineStatus,
-        current_agent: Optional[str] = None,
-        error_log: Optional[str] = None,
+        current_agent: str | None = None,
+        error_log: str | None = None,
     ) -> None:
         fields = ["status = %s", "current_agent = %s"]
         values: list = [status.value, current_agent]
@@ -242,17 +246,21 @@ class StateStore:
             fields.append("error_log = %s")
             values.append(error_log)
         values.append(run_id)
-        sql = f"UPDATE pipeline_runs SET {', '.join(fields)} WHERE run_id = %s"
+        # nosec B608 -- fields only ever contains hardcoded literal SQL
+        # fragments ("status = %s", "completed_at = NOW()", ...); every
+        # actual value is parameterized through `values` below, never
+        # interpolated into the SQL string.
+        sql = f"UPDATE pipeline_runs SET {', '.join(fields)} WHERE run_id = %s"  # nosec B608
         with self._cursor_tx() as cur:
             cur.execute(sql, values)
 
-    def get_run(self, run_id: str) -> Optional[Dict[str, Any]]:
+    def get_run(self, run_id: str) -> dict[str, Any] | None:
         with self._cursor_tx() as cur:
             cur.execute("SELECT * FROM pipeline_runs WHERE run_id = %s", (run_id,))
             row = cur.fetchone()
         return dict(row) if row else None
 
-    def list_recent_runs(self, limit: int = 10) -> List[Dict[str, Any]]:
+    def list_recent_runs(self, limit: int = 10) -> list[dict[str, Any]]:
         with self._cursor_tx() as cur:
             cur.execute(
                 "SELECT * FROM pipeline_runs ORDER BY trigger_time DESC LIMIT %s",
@@ -268,9 +276,9 @@ class StateStore:
         self,
         run_id: str,
         agent_name: str,
-        output: Dict[str, Any],
+        output: dict[str, Any],
         execution_time_ms: int = 0,
-        input_payload: Optional[Dict[str, Any]] = None,
+        input_payload: dict[str, Any] | None = None,
         total_tokens: int = 0,
     ) -> None:
         input_hash = None
@@ -289,7 +297,7 @@ class StateStore:
                 (run_id, agent_name, input_hash, json.dumps(output), execution_time_ms, total_tokens),
             )
 
-    def get_agent_output(self, run_id: str, agent_name: str) -> Optional[Dict[str, Any]]:
+    def get_agent_output(self, run_id: str, agent_name: str) -> dict[str, Any] | None:
         with self._cursor_tx() as cur:
             cur.execute(
                 "SELECT output_json FROM agent_outputs WHERE run_id=%s AND agent_name=%s ORDER BY created_at DESC LIMIT 1",
@@ -330,7 +338,7 @@ class StateStore:
             return ApprovalStatus.PENDING
         return ApprovalStatus(row["status"])
 
-    def get_run_id_from_token(self, token_hash: str) -> Optional[str]:
+    def get_run_id_from_token(self, token_hash: str) -> str | None:
         """Return the run_id associated with a token, or None if not found."""
         with self._cursor_tx() as cur:
             cur.execute(
@@ -372,14 +380,14 @@ class StateStore:
     # Content inventory cache
     # ------------------------------------------------------------------
 
-    def cache_inventory(self, run_id: str, repo_sha: str, inventory: Dict[str, Any]) -> None:
+    def cache_inventory(self, run_id: str, repo_sha: str, inventory: dict[str, Any]) -> None:
         with self._cursor_tx() as cur:
             cur.execute(
                 "INSERT INTO content_inventory_cache (run_id, repo_sha, inventory_json) VALUES (%s, %s, %s)",
                 (run_id, repo_sha, json.dumps(inventory)),
             )
 
-    def get_cached_inventory(self, repo_sha: str) -> Optional[Dict[str, Any]]:
+    def get_cached_inventory(self, repo_sha: str) -> dict[str, Any] | None:
         with self._cursor_tx() as cur:
             cur.execute(
                 "SELECT inventory_json FROM content_inventory_cache WHERE repo_sha=%s ORDER BY created_at DESC LIMIT 1",
@@ -406,7 +414,7 @@ class StateStore:
     # Forensic event trail
     # ------------------------------------------------------------------
 
-    def log_event(self, run_id: str, event: str, detail: Optional[Dict[str, Any]] = None) -> None:
+    def log_event(self, run_id: str, event: str, detail: dict[str, Any] | None = None) -> None:
         """Append a row to pipeline_events. Best-effort: never raises.
 
         This is the one write path that's allowed to fail silently — it
@@ -427,7 +435,7 @@ class StateStore:
             # argument 'event'") instead of raising a clean DB error.
             log.warning("state_store.log_event_failed", event_name=event, error=str(exc))
 
-    def get_events_for_run(self, run_id: str) -> List[Dict[str, Any]]:
+    def get_events_for_run(self, run_id: str) -> list[dict[str, Any]]:
         with self._cursor_tx() as cur:
             cur.execute(
                 "SELECT * FROM pipeline_events WHERE run_id=%s ORDER BY created_at ASC",

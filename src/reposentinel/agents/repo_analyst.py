@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import time
-from pathlib import PurePosixPath
-from typing import Any, Dict, List, Optional, Type
+from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath
+from typing import Any
 
 import yaml
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -30,9 +31,7 @@ from reposentinel.utils.logging import get_logger
 
 log = get_logger(__name__)
 
-import pathlib as _pl
-
-_PKG_DIR = _pl.Path(__file__).parent.parent  # src/reposentinel/
+_PKG_DIR = Path(__file__).parent.parent  # src/reposentinel/
 
 
 class RepoAnalystAgent(BaseAgent):
@@ -42,8 +41,8 @@ class RepoAnalystAgent(BaseAgent):
         self,
         github_client: GitHubClient,
         settings: Settings,
-        memory_store: Optional[MemoryStore] = None,
-        state_store: Optional[Any] = None,
+        memory_store: MemoryStore | None = None,
+        state_store: Any | None = None,
     ) -> None:
         self._gh = github_client
         self._s = settings
@@ -60,7 +59,7 @@ class RepoAnalystAgent(BaseAgent):
     def name(self) -> str:
         return "repo_analyst"
 
-    def get_schema(self) -> Type[BaseModel]:
+    def get_schema(self) -> type[BaseModel]:
         return RepoAnalystOutput
 
     async def validate_input(self, context: AgentContext) -> bool:
@@ -121,7 +120,7 @@ class RepoAnalystAgent(BaseAgent):
     def _build_llm(self):
         return build_chat_llm(self._s)
 
-    def _load_taxonomy(self) -> List[Dict[str, Any]]:
+    def _load_taxonomy(self) -> list[dict[str, Any]]:
         taxonomy_path = _PKG_DIR / "config" / "taxonomy.yaml"
         if not taxonomy_path.exists():
             log.warning("repo_analyst.taxonomy_missing")
@@ -130,9 +129,9 @@ class RepoAnalystAgent(BaseAgent):
             data = yaml.safe_load(fh)
         return data.get("topics", [])
 
-    def _build_inventory(self, tree: List[Dict], branch: str) -> List[ContentItem]:
+    def _build_inventory(self, tree: list[dict], branch: str) -> list[ContentItem]:
         """Convert the raw repo tree into structured ContentItem records."""
-        items: List[ContentItem] = []
+        items: list[ContentItem] = []
         for node in tree:
             if node["type"] != "blob":
                 continue
@@ -169,10 +168,10 @@ class RepoAnalystAgent(BaseAgent):
     # "random/unknown/file.txt" — "and" is a literal substring of "random".
     _TOPIC_MATCH_STOPWORDS = frozenset({"and", "or", "the", "a", "of", "for"})
 
-    def _infer_topics(self, path: str) -> List[str]:
+    def _infer_topics(self, path: str) -> list[str]:
         """Heuristically map a file path to taxonomy topics."""
         lowered = path.lower()
-        matched: List[str] = []
+        matched: list[str] = []
         for topic in self._taxonomy:
             name_slug = topic["name"].lower().replace(" ", "_").replace("&", "and")
             keywords = [
@@ -184,21 +183,19 @@ class RepoAnalystAgent(BaseAgent):
         return matched
 
     def _score_freshness(
-        self, inventory: List[ContentItem], branch: str
-    ) -> List[FreshnessEntry]:
+        self, inventory: list[ContentItem], branch: str
+    ) -> list[FreshnessEntry]:
         """Score a single file's freshness (1.0 = updated today, 0.0 = very old)."""
-        from datetime import datetime, timezone
-
-        entries: List[FreshnessEntry] = []
+        entries: list[FreshnessEntry] = []
         for item in inventory:
             last_mod_str = self._gh.get_file_last_modified(item.path, branch)
-            days: Optional[int] = None
+            days: int | None = None
             score = 0.5
 
             if last_mod_str:
                 try:
                     last_mod = datetime.fromisoformat(last_mod_str.replace("Z", "+00:00"))
-                    delta = datetime.now(timezone.utc) - last_mod
+                    delta = datetime.now(UTC) - last_mod
                     days = delta.days
                     score = max(0.0, 1.0 - days / 365)
                 except ValueError:
@@ -214,11 +211,10 @@ class RepoAnalystAgent(BaseAgent):
         return entries
 
     async def _score_freshness_parallel(
-        self, inventory: List[ContentItem], branch: str
-    ) -> List[FreshnessEntry]:
+        self, inventory: list[ContentItem], branch: str
+    ) -> list[FreshnessEntry]:
         """Parallel freshness scoring using asyncio.gather over batched groups."""
         import asyncio
-        from datetime import datetime, timezone
 
         sem = asyncio.Semaphore(5)  # cap concurrent GitHub API calls
 
@@ -228,12 +224,12 @@ class RepoAnalystAgent(BaseAgent):
                 last_mod_str = await loop.run_in_executor(
                     None, self._gh.get_file_last_modified, item.path, branch
                 )
-            days: Optional[int] = None
+            days: int | None = None
             score = 0.5
             if last_mod_str:
                 try:
                     last_mod = datetime.fromisoformat(last_mod_str.replace("Z", "+00:00"))
-                    delta = datetime.now(timezone.utc) - last_mod
+                    delta = datetime.now(UTC) - last_mod
                     days = delta.days
                     score = max(0.0, 1.0 - days / 365)
                 except ValueError:
@@ -245,7 +241,7 @@ class RepoAnalystAgent(BaseAgent):
             )
 
         results = await asyncio.gather(*[_score_one(item) for item in inventory], return_exceptions=True)
-        entries: List[FreshnessEntry] = []
+        entries: list[FreshnessEntry] = []
         for item, result in zip(inventory, results):
             if isinstance(result, Exception):
                 log.warning("repo_analyst.freshness_failed", path=item.path, error=str(result))
@@ -255,8 +251,8 @@ class RepoAnalystAgent(BaseAgent):
         return entries
 
     async def _identify_gaps(
-        self, inventory: List[ContentItem], prior_knowledge: Optional[dict] = None
-    ) -> List[GapItem]:
+        self, inventory: list[ContentItem], prior_knowledge: dict | None = None
+    ) -> list[GapItem]:
         """Compare existing topics against the taxonomy using the LLM."""
         covered_topics = set()
         for item in inventory:
@@ -303,7 +299,6 @@ class RepoAnalystAgent(BaseAgent):
         )
 
         try:
-            import json, re
 
             # Use JSON mode + raised token budget for gap analysis.
             # langchain-google-genai 2.x requires generation_config dict for
@@ -350,7 +345,7 @@ class RepoAnalystAgent(BaseAgent):
             return []
 
     @staticmethod
-    def _extract_outermost_array(text: str) -> Optional[str]:
+    def _extract_outermost_array(text: str) -> str | None:
         """Scan character-by-character to extract the first complete [...] block."""
         start = text.find("[")
         if start == -1:
@@ -384,9 +379,10 @@ class RepoAnalystAgent(BaseAgent):
         return re.sub(r",\s*([}\]])", r"\1", text)
 
     @staticmethod
-    def _parse_json_array(raw: str) -> Optional[list]:
+    def _parse_json_array(raw: str) -> list | None:
         """Try several strategies to extract and parse a JSON array from *raw*."""
-        import json, re
+        import json
+        import re
 
         candidates: list[str] = [raw.strip()]
 
@@ -428,13 +424,13 @@ class RepoAnalystAgent(BaseAgent):
 
         return None
 
-    def _build_folder_index(self, inventory: List[ContentItem]) -> Dict[str, str]:
+    def _build_folder_index(self, inventory: list[ContentItem]) -> dict[str, str]:
         """Map normalised folder-name tokens → the actual folder path in the repo.
 
         Each directory component in the tree is indexed so we can find the
         best existing home for a new topic without creating a duplicate folder.
         """
-        folders: Dict[str, str] = {}
+        folders: dict[str, str] = {}
         for item in inventory:
             parts = PurePosixPath(item.path).parts
             # Walk every directory level (skip the filename itself)
@@ -449,8 +445,8 @@ class RepoAnalystAgent(BaseAgent):
         return folders
 
     def _find_best_matching_folder(
-        self, topic_slug: str, folder_index: Dict[str, str]
-    ) -> Optional[str]:
+        self, topic_slug: str, folder_index: dict[str, str]
+    ) -> str | None:
         """Return the existing folder path that best matches *topic_slug*, or None.
 
         Matching strategy (in order of preference):
@@ -464,8 +460,8 @@ class RepoAnalystAgent(BaseAgent):
         if topic_slug in folder_index:
             return folder_index[topic_slug]
 
-        best_path: Optional[str] = None
-        best_score = 0
+        best_path: str | None = None
+        best_score = 0.0
 
         for folder_key, folder_path in folder_index.items():
             folder_tokens = set(folder_key.split("_")) - {"and", "or", "the", "a"}
@@ -482,8 +478,8 @@ class RepoAnalystAgent(BaseAgent):
         return best_path
 
     def _generate_improvement_plan(
-        self, gap_analysis: List[GapItem], inventory: List[ContentItem]
-    ) -> List[ImprovementAction]:
+        self, gap_analysis: list[GapItem], inventory: list[ContentItem]
+    ) -> list[ImprovementAction]:
         """Convert gap items into ordered improvement actions.
 
         For each gap the target path is resolved as follows:
@@ -496,7 +492,7 @@ class RepoAnalystAgent(BaseAgent):
 
         folder_index = self._build_folder_index(inventory)
 
-        actions: List[ImprovementAction] = []
+        actions: list[ImprovementAction] = []
         for gap in sorted_gaps:
             for action_text in gap.suggested_actions or ["add_topic"]:
                 action_type = "add_topic"

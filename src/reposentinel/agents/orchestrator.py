@@ -14,7 +14,7 @@ import asyncio
 import traceback
 import uuid
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any
 
 from langgraph.graph import END, StateGraph
 from typing_extensions import TypedDict
@@ -30,7 +30,6 @@ from reposentinel.agents.synthesis_engine import SynthesisEngineAgent
 from reposentinel.config.settings import get_settings
 from reposentinel.schemas.core import (
     AgentContext,
-    AgentStatus,
     ApprovalStatus,
     PipelineStatus,
 )
@@ -40,7 +39,12 @@ from reposentinel.services.memory_store import MemoryStore
 from reposentinel.services.ml_scorer import MLScorer
 from reposentinel.services.preflight import check_github_auth, validate_settings
 from reposentinel.services.state_store import StateStore
-from reposentinel.utils.logging import bind_run_context, clear_run_context, configure_logging, get_logger
+from reposentinel.utils.logging import (
+    bind_run_context,
+    clear_run_context,
+    configure_logging,
+    get_logger,
+)
 
 log = get_logger(__name__)
 
@@ -54,21 +58,21 @@ class PipelineState(TypedDict):
     repo_url: str
     target_branch: str
     # Per-agent outputs (all Optional until the agent runs)
-    prior_knowledge: Optional[Dict[str, Any]]
-    run_plan: Optional[Dict[str, Any]]            # PlannerAgent
-    repo_analyst_data: Optional[Dict[str, Any]]
-    content_scout_data: Optional[Dict[str, Any]]
-    synthesis_data: Optional[Dict[str, Any]]
-    validation_data: Optional[Dict[str, Any]]
-    approval_status: Optional[str]
-    publisher_data: Optional[Dict[str, Any]]
-    post_run_analysis: Optional[Dict[str, Any]]   # PostRunAnalystAgent
+    prior_knowledge: dict[str, Any] | None
+    run_plan: dict[str, Any] | None            # PlannerAgent
+    repo_analyst_data: dict[str, Any] | None
+    content_scout_data: dict[str, Any] | None
+    synthesis_data: dict[str, Any] | None
+    validation_data: dict[str, Any] | None
+    approval_status: str | None
+    publisher_data: dict[str, Any] | None
+    post_run_analysis: dict[str, Any] | None   # PostRunAnalystAgent
     # Accumulated metrics
-    agent_timings_ms: Dict[str, int]
+    agent_timings_ms: dict[str, int]
     total_tokens: int
     # Control
     retry_count: int
-    error: Optional[str]
+    error: str | None
     status: str
 
 
@@ -480,8 +484,8 @@ class Orchestrator:
     def _make_context(
         self,
         state: PipelineState,
-        payload: Optional[Dict[str, Any]] = None,
-        prior_knowledge: Optional[Dict[str, Any]] = None,
+        payload: dict[str, Any] | None = None,
+        prior_knowledge: dict[str, Any] | None = None,
     ) -> AgentContext:
         return AgentContext(
             run_id=state["run_id"],
@@ -495,8 +499,8 @@ class Orchestrator:
         self,
         run_id: str,
         status: PipelineStatus,
-        current_agent: Optional[str] = None,
-        error_log: Optional[str] = None,
+        current_agent: str | None = None,
+        error_log: str | None = None,
     ) -> None:
         try:
             self._store.update_run_status(run_id, status, current_agent, error_log)
@@ -535,8 +539,8 @@ class Orchestrator:
 
     def _prepare_connections(
         self,
-        run_id: Optional[str] = None,
-        config_snapshot: Optional[Dict[str, Any]] = None,
+        run_id: str | None = None,
+        config_snapshot: dict[str, Any] | None = None,
     ) -> None:
         """Open DB connections, init schemas, create the run row, run cleanup, load ML scorer.
 
@@ -673,7 +677,7 @@ class Orchestrator:
                 timeout=self._s.global_timeout_minutes * 60,
             )
 
-        except asyncio.TimeoutError:
+        except TimeoutError:
             log.error("pipeline.timeout", run_id=run_id)
             self._update_status(run_id, PipelineStatus.FAILED, error_log="Global timeout exceeded")
             self._email.send_failure_notification(run_id, "Pipeline timed out")

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import json
 import time
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Type
+from datetime import UTC, datetime
+from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
@@ -46,10 +46,10 @@ Generate a run plan with the following JSON structure:
 
 
 class _OutputSchema(BaseModel):
-    strategies: List[Dict[str, str]]
-    focus_areas: List[str]
-    skip_topics: List[str]
-    source_weights: Dict[str, float]
+    strategies: list[dict[str, str]]
+    focus_areas: list[str]
+    skip_topics: list[str]
+    source_weights: dict[str, float]
     rationale: str
 
 
@@ -60,7 +60,7 @@ class PlannerAgent(BaseAgent):
         self,
         settings: Settings,
         memory_store: MemoryStore,
-        state_store: Optional[Any] = None,
+        state_store: Any | None = None,
     ) -> None:
         self._s = settings
         self._memory = memory_store
@@ -71,7 +71,7 @@ class PlannerAgent(BaseAgent):
     def name(self) -> str:
         return "planner"
 
-    def get_schema(self) -> Type[BaseModel]:
+    def get_schema(self) -> type[BaseModel]:
         return _OutputSchema
 
     async def validate_input(self, context: AgentContext) -> bool:
@@ -117,10 +117,10 @@ class PlannerAgent(BaseAgent):
     # Internals
     # ------------------------------------------------------------------
 
-    def _derive_skip_topics(self, prior: Dict[str, Any]) -> List[str]:
+    def _derive_skip_topics(self, prior: dict[str, Any]) -> list[str]:
         known = prior.get("known_topics", {})
         skip = []
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         for topic, info in known.items():
             quality = info.get("best_quality_score", 0)
             last_covered = info.get("last_covered_at")
@@ -129,13 +129,13 @@ class PlannerAgent(BaseAgent):
             if isinstance(last_covered, str):
                 last_covered = datetime.fromisoformat(last_covered)
             if last_covered.tzinfo is None:
-                last_covered = last_covered.replace(tzinfo=timezone.utc)
+                last_covered = last_covered.replace(tzinfo=UTC)
             days_ago = (now - last_covered).days
             if days_ago <= _FRESH_DAYS and quality >= _SKIP_QUALITY:
                 skip.append(topic)
         return skip
 
-    def _summarise_prior(self, prior: Dict[str, Any], skip_topics: List[str]) -> str:
+    def _summarise_prior(self, prior: dict[str, Any], skip_topics: list[str]) -> str:
         known = prior.get("known_topics", {})
         source_quality = prior.get("source_quality", {})
         lines = [
@@ -145,7 +145,7 @@ class PlannerAgent(BaseAgent):
         ]
         return "\n".join(lines)
 
-    def _parse_plan(self, raw: str, skip_topics: List[str]) -> Dict[str, Any]:
+    def _parse_plan(self, raw: str, skip_topics: list[str]) -> dict[str, Any]:
         try:
             data = json.loads(raw)
             if "skip_topics" not in data or not data["skip_topics"]:
@@ -154,7 +154,7 @@ class PlannerAgent(BaseAgent):
         except (json.JSONDecodeError, KeyError):
             return self._default_plan(skip_topics)
 
-    def _default_plan(self, skip_topics: List[str]) -> Dict[str, Any]:
+    def _default_plan(self, skip_topics: list[str]) -> dict[str, Any]:
         return {
             "strategies": [{"type": "balanced", "description": "Cover new topics and refresh stale ones."}],
             "focus_areas": [],

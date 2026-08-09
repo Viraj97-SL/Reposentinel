@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
-from unittest.mock import AsyncMock, MagicMock, patch
+from datetime import UTC
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -85,20 +85,22 @@ class TestRepoAnalystAgent:
     # ------------------------------------------------------------------
 
     def test_freshness_recent_file(self, agent, mock_github_client):
-        from datetime import datetime, timezone, timedelta
+        from datetime import datetime, timedelta
+
         from reposentinel.schemas.core import ContentItem
         mock_github_client.get_file_last_modified.return_value = (
-            datetime.now(timezone.utc) - timedelta(days=5)
+            datetime.now(UTC) - timedelta(days=5)
         ).isoformat()
         inventory = [ContentItem(path="README.md", file_type="markdown", word_count=100)]
         entries = agent._score_freshness(inventory, "main")
         assert entries[0].freshness_score > 0.9
 
     def test_freshness_old_file(self, agent, mock_github_client):
-        from datetime import datetime, timezone, timedelta
+        from datetime import datetime, timedelta
+
         from reposentinel.schemas.core import ContentItem
         mock_github_client.get_file_last_modified.return_value = (
-            datetime.now(timezone.utc) - timedelta(days=400)
+            datetime.now(UTC) - timedelta(days=400)
         ).isoformat()
         inventory = [ContentItem(path="old.md", file_type="markdown", word_count=50)]
         entries = agent._score_freshness(inventory, "main")

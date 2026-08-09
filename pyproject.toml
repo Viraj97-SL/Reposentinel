@@ -28,6 +28,7 @@ pyyaml = ">=6.0"
 typing-extensions = ">=4.9.0"
 fastapi = "^0.135.1"
 uvicorn = "^0.41.0"
+defusedxml = "^0.7.1"
 
 [tool.poetry.group.dev.dependencies]
 pytest = ">=8.0.0"
@@ -40,6 +41,7 @@ mypy = ">=1.8.0"
 pre-commit = ">=3.6.0"
 bandit = ">=1.7.7"
 safety = ">=3.0.0"
+types-PyYAML = ">=6.0.0"
 
 [build-system]
 requires = ["poetry-core"]
@@ -56,7 +58,19 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "N", "UP"]
-ignore = ["E501"]
+ignore = [
+    "E501",
+    # StrEnum changes str()/repr() output for every schemas/core.py enum
+    # consumer (logging, API responses, DB storage) -- not worth the risk
+    # for a style modernization with no functional benefit.
+    "UP042",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# PascalCase (MockLLM, MockG, ...) is the established convention here for a
+# variable that represents a mocked *class*, not a value -- matches the
+# class it stands in for.
+"tests/*" = ["N806"]
 
 [tool.mypy]
 python_version = "3.11"

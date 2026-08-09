@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Any, Dict, List, Optional, Type
+from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
@@ -43,10 +43,10 @@ Produce a JSON analysis with this structure:
 
 
 class _OutputSchema(BaseModel):
-    performance_summary: Dict[str, Any]
-    insights: List[str]
-    recommendations: List[str]
-    anomalies: List[str]
+    performance_summary: dict[str, Any]
+    insights: list[str]
+    recommendations: list[str]
+    anomalies: list[str]
 
 
 class PostRunAnalystAgent(BaseAgent):
@@ -56,7 +56,7 @@ class PostRunAnalystAgent(BaseAgent):
         self,
         settings: Settings,
         memory_store: MemoryStore,
-        state_store: Optional[Any] = None,
+        state_store: Any | None = None,
     ) -> None:
         self._s = settings
         self._memory = memory_store
@@ -67,7 +67,7 @@ class PostRunAnalystAgent(BaseAgent):
     def name(self) -> str:
         return "post_run_analyst"
 
-    def get_schema(self) -> Type[BaseModel]:
+    def get_schema(self) -> type[BaseModel]:
         return _OutputSchema
 
     async def validate_input(self, context: AgentContext) -> bool:
@@ -119,18 +119,18 @@ class PostRunAnalystAgent(BaseAgent):
 
     def _build_summary(
         self,
-        vdata: Dict[str, Any],
-        publisher_data: Dict[str, Any],
-        agent_timings: Dict[str, int],
+        vdata: dict[str, Any],
+        publisher_data: dict[str, Any],
+        agent_timings: dict[str, int],
         total_tokens: int,
-        run_plan: Dict[str, Any],
-        error: Optional[str],
+        run_plan: dict[str, Any],
+        error: str | None,
     ) -> str:
         quality = vdata.get("quality_score", 0.0)
         decision = vdata.get("decision", "FAIL")
         files = len(vdata.get("generated_files", {}))
         pr_url = publisher_data.get("pr_url", "")
-        slowest = max(agent_timings, key=agent_timings.get) if agent_timings else "n/a"
+        slowest = max(agent_timings, key=lambda k: agent_timings[k]) if agent_timings else "n/a"
         lines = [
             f"QA decision: {decision}, quality score: {quality}",
             f"Files generated: {files}, PR: {pr_url or 'none'}",
@@ -139,15 +139,15 @@ class PostRunAnalystAgent(BaseAgent):
             f"Planned strategies: {json.dumps(run_plan.get('strategies', []))}",
             f"Error: {error}" if error else "",
         ]
-        return "\n".join(l for l in lines if l)
+        return "\n".join(line for line in lines if line)
 
     def _parse_analysis(
         self,
         raw: str,
-        vdata: Dict[str, Any],
+        vdata: dict[str, Any],
         total_tokens: int,
-        error: Optional[str],
-    ) -> Dict[str, Any]:
+        error: str | None,
+    ) -> dict[str, Any]:
         try:
             data = json.loads(raw)
             ps = data.setdefault("performance_summary", {})
@@ -162,10 +162,10 @@ class PostRunAnalystAgent(BaseAgent):
 
     def _default_analysis(
         self,
-        vdata: Dict[str, Any],
+        vdata: dict[str, Any],
         total_tokens: int,
-        error: Optional[str],
-    ) -> Dict[str, Any]:
+        error: str | None,
+    ) -> dict[str, Any]:
         quality = vdata.get("quality_score", 0.0)
         outcome = "failure" if error else ("success" if quality >= self._s.quality_threshold else "partial")
         efficiency = "high" if total_tokens < 50_000 else ("medium" if total_tokens < 100_000 else "low")

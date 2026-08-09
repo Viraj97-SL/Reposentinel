@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from typing import Any, Dict, List, Optional, Type
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -16,15 +16,15 @@ log = get_logger(__name__)
 
 
 class _OutputSchema(BaseModel):
-    topics_written: List[str]
-    sources_updated: List[str]
+    topics_written: list[str]
+    sources_updated: list[str]
     metrics_recorded: bool
 
 
 class MemoryUpdateAgent(BaseAgent):
     """Persist learnings from a completed run so future runs start smarter."""
 
-    def __init__(self, memory: MemoryStore, state_store: Optional[Any] = None) -> None:
+    def __init__(self, memory: MemoryStore, state_store: Any | None = None) -> None:
         self._memory = memory
         self._state_store = state_store
 
@@ -32,7 +32,7 @@ class MemoryUpdateAgent(BaseAgent):
     def name(self) -> str:
         return "memory_update"
 
-    def get_schema(self) -> Type[BaseModel]:
+    def get_schema(self) -> type[BaseModel]:
         return _OutputSchema
 
     async def validate_input(self, context: AgentContext) -> bool:
@@ -42,22 +42,20 @@ class MemoryUpdateAgent(BaseAgent):
         log.info("memory_update.started", run_id=context.run_id)
         t0 = time.monotonic()
 
-        vdata: Dict[str, Any] = context.payload.get("validation_data") or {}
-        publisher_data: Dict[str, Any] = context.payload.get("publisher_data") or {}
-        scout_data: Dict[str, Any] = context.payload.get("content_scout_data") or {}
-        improvement_plan: List[Dict] = context.payload.get("improvement_plan") or []
-        agent_timings: Dict[str, int] = context.payload.get("agent_timings_ms") or {}
-        human_approved: Optional[bool] = context.payload.get("human_approved")
+        vdata: dict[str, Any] = context.payload.get("validation_data") or {}
+        scout_data: dict[str, Any] = context.payload.get("content_scout_data") or {}
+        improvement_plan: list[dict] = context.payload.get("improvement_plan") or []
+        agent_timings: dict[str, int] = context.payload.get("agent_timings_ms") or {}
+        human_approved: bool | None = context.payload.get("human_approved")
 
         quality_score: float = vdata.get("quality_score", 0.0)
-        generated_files: Dict[str, str] = vdata.get("generated_files") or {}
-        change_manifest: List[Dict] = vdata.get("change_manifest") or []
+        change_manifest: list[dict] = vdata.get("change_manifest") or []
 
-        path_to_topic: Dict[str, str] = {
+        path_to_topic: dict[str, str] = {
             p["target_path"]: p["topic"] for p in improvement_plan if "target_path" in p
         }
 
-        topics_written: List[str] = []
+        topics_written: list[str] = []
         for entry in change_manifest:
             file_path = entry.get("path", "")
             action = entry.get("action", "create")
@@ -79,8 +77,8 @@ class MemoryUpdateAgent(BaseAgent):
             )
             topics_written.append(topic)
 
-        source_stats: List[Dict] = scout_data.get("source_statistics") or []
-        sources_updated: List[str] = []
+        source_stats: list[dict] = scout_data.get("source_statistics") or []
+        sources_updated: list[str] = []
         if source_stats:
             self._memory.update_source_quality(source_stats)
             sources_updated = [s["source"] for s in source_stats]

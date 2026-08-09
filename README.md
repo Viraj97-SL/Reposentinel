@@ -1,6 +1,14 @@
 # RepoSentinel
 
-An autonomous multi-agent system that keeps a GitHub learning-resources repository fresh, well-organised, and continuously improving. Each run generates a strategic plan from prior memory, analyses the target repo, discovers new high-quality content, updates existing files in-place, validates quality, requests human approval by email, opens a Pull Request, and analyses its own performance — all without manual intervention. Cross-run memory and an adaptive ML scorer mean every run starts smarter than the last.
+An autonomous multi-agent system that keeps a GitHub learning-resources repository fresh, well-organised, and continuously improving. Each run generates a strategic plan from prior memory, analyses the target repo, discovers new high-quality content, updates existing files in-place, validates quality, requests human approval by email, opens a Pull Request, and analyses its own performance — all without manual intervention.
+
+> **Known gaps (as of 2026-08).** Several pieces described below as active feedback loops are currently wired but not consumed — read this before debugging from the rest of this document:
+> - `PlannerAgent`'s run plan (focus areas, skip list, source weights) is generated every run but never read by `RepoAnalystAgent` or `ContentScoutAgent`. It costs an LLM call and currently influences nothing.
+> - `MLScorer` is constructed and loaded from the DB every run but `adjust_score()` has no callers — it does not affect source allocation or relevance scoring despite the section below.
+> - `AgentOutput` has no `total_tokens` field yet, so every "total tokens" figure in emails, `run_metrics`, and `post_run_analyst`'s efficiency rating is currently always `0`.
+> - The default LLM model is `gemini-3.5-flash` (see `config/settings.py`), not `gemini-2.5-pro` as an earlier version of this README stated.
+>
+> These are the first items on the current upgrade plan (real token/cost accounting, then a decision to wire or remove each dead subsystem). Until that lands, treat this README as describing the intended architecture, not necessarily the live behavior of every subsystem.
 
 ---
 
@@ -184,7 +192,7 @@ reposentinel/
 |---|---|
 | Language | Python 3.11+ |
 | Agent framework | LangGraph 0.2.x, LangChain 0.3.x |
-| LLM | Google Gemini (`gemini-2.5-pro`) via `langchain-google-genai` |
+| LLM | Google Gemini (default `gemini-3.5-flash`, configurable) via `langchain-google-genai` |
 | Web search | Tavily Python SDK |
 | Academic papers | arXiv REST API |
 | Video content | YouTube Data API v3 |
@@ -230,7 +238,9 @@ APPROVAL_TTL_HOURS=72        # Pipeline moves to REJECTED after this window
 
 # LLM
 PROVIDER=gemini
-MODEL_NAME=gemini-2.5-pro    # or gemini-1.5-flash for faster/cheaper runs
+MODEL_NAME=gemini-3.5-flash  # default; gemini-2.5-pro only supports dynamic
+                              # thinking (thinking_budget must stay unset for
+                              # it — see services/llm_factory.py)
 GEMINI_API_KEY=AIza...
 TEMPERATURE=0.0
 MAX_TOKENS_PER_CALL=4096

@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import defaultdict
-from typing import Any, Dict, List, Optional, Tuple, Type
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
@@ -18,7 +17,6 @@ from reposentinel.schemas.core import (
     AgentStatus,
     ChangeManifestEntry,
     Citation,
-    ContentItem,
     DiscoveredItem,
     SynthesisEngineOutput,
 )
@@ -55,7 +53,7 @@ class SynthesisEngineAgent(BaseAgent):
     def __init__(
         self,
         settings: Settings,
-        github_client: Optional[GitHubClient] = None,
+        github_client: GitHubClient | None = None,
         memory_store=None,
     ) -> None:
         self._s = settings
@@ -72,7 +70,7 @@ class SynthesisEngineAgent(BaseAgent):
     def name(self) -> str:
         return "synthesis_engine"
 
-    def get_schema(self) -> Type[BaseModel]:
+    def get_schema(self) -> type[BaseModel]:
         return SynthesisEngineOutput
 
     async def validate_input(self, context: AgentContext) -> bool:
@@ -82,15 +80,15 @@ class SynthesisEngineAgent(BaseAgent):
         log.info("synthesis_engine.started", run_id=context.run_id)
         t0 = time.monotonic()
 
-        discovered: List[Dict] = context.payload.get("discovered_content", [])
-        inventory: List[Dict] = context.payload.get("content_inventory", [])
-        improvement_plan: List[Dict] = context.payload.get("improvement_plan", [])
+        discovered: list[dict] = context.payload.get("discovered_content", [])
+        inventory: list[dict] = context.payload.get("content_inventory", [])
+        improvement_plan: list[dict] = context.payload.get("improvement_plan", [])
 
         items = [DiscoveredItem(**d) for d in discovered]
         existing_paths = {ci["path"] for ci in inventory}
 
         path_to_topic = {p["target_path"]: p["topic"] for p in improvement_plan}
-        grouped: Dict[str, List[DiscoveredItem]] = defaultdict(list)
+        grouped: dict[str, list[DiscoveredItem]] = defaultdict(list)
         for item in items:
             for action in improvement_plan:
                 if action["topic"].lower() in item.gap_topic.lower():
@@ -99,15 +97,15 @@ class SynthesisEngineAgent(BaseAgent):
 
         # Build synthesis tasks and run them all in parallel
         async def _synthesize_one(
-            target_path: str, resources: List[DiscoveredItem]
-        ) -> Optional[Tuple[str, str, List[Citation], ChangeManifestEntry]]:
+            target_path: str, resources: list[DiscoveredItem]
+        ) -> tuple[str, str, list[Citation], ChangeManifestEntry] | None:
             if not resources:
                 return None
             topic = path_to_topic.get(target_path, target_path)
             action = "update" if target_path in existing_paths else "create"
 
             # For updates, read the actual existing file content for in-place merging
-            existing_content: Optional[str] = None
+            existing_content: str | None = None
             if action == "update" and self._gh is not None:
                 existing_content = self._gh.get_file_content(
                     target_path, context.target_branch
@@ -131,12 +129,17 @@ class SynthesisEngineAgent(BaseAgent):
         ]
         results = await asyncio.gather(*tasks, return_exceptions=True)
 
-        generated_files: Dict[str, str] = {}
-        change_manifest: List[ChangeManifestEntry] = []
-        all_citations: List[Citation] = []
+        generated_files: dict[str, str] = {}
+        change_manifest: list[ChangeManifestEntry] = []
+        all_citations: list[Citation] = []
 
         for result in results:
-            if isinstance(result, Exception):
+            # BaseException, not Exception: asyncio.CancelledError inherits
+            # from BaseException directly, so an Exception-only check lets a
+            # cancelled sub-task fall through to the tuple-unpack below and
+            # crash instead of being logged and skipped like any other
+            # per-task failure.
+            if isinstance(result, BaseException):
                 log.error("synthesis_engine.task_failed", error=str(result))
                 continue
             if result is None:
@@ -174,10 +177,10 @@ class SynthesisEngineAgent(BaseAgent):
     async def _synthesize_section(
         self,
         topic: str,
-        resources: List[DiscoveredItem],
+        resources: list[DiscoveredItem],
         action: str,
-        existing_content: Optional[str] = None,
-    ) -> Tuple[str, List[Citation]]:
+        existing_content: str | None = None,
+    ) -> tuple[str, list[Citation]]:
         resource_block = "\n".join(
             f"- [{r.title}]({r.url}) ({r.source}) — {r.summary[:200]}"
             for r in resources
@@ -217,7 +220,7 @@ class SynthesisEngineAgent(BaseAgent):
         ]
         return content, citations
 
-    def _fallback_content(self, topic: str, resources: List[DiscoveredItem]) -> str:
+    def _fallback_content(self, topic: str, resources: list[DiscoveredItem]) -> str:
         resources_md = "\n".join(
             f"- [{r.title}]({r.url}) — {r.summary[:200]}" for r in resources
         )

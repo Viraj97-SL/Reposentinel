@@ -9,7 +9,7 @@ import smtplib
 from datetime import datetime, timedelta
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 from reposentinel.config.settings import Settings
 from reposentinel.schemas.core import ApprovalStatus
@@ -41,7 +41,7 @@ class EmailGateway:
     def _build_html_body(
         self,
         run_id: str,
-        summary: Dict[str, Any],
+        summary: dict[str, Any],
         approve_token: str,
         reject_token: str,
         quality_score: float,
@@ -107,9 +107,9 @@ class EmailGateway:
     def send_approval_email(
         self,
         run_id: str,
-        summary: Dict[str, Any],
+        summary: dict[str, Any],
         quality_score: float,
-    ) -> Tuple[str, str]:
+    ) -> tuple[str, str]:
         """
         Compose and dispatch the approval email.
 

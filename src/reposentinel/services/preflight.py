@@ -16,7 +16,6 @@ produce warnings — they must never block the run.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import List
 
 from github import GithubException
 
@@ -32,8 +31,8 @@ _PLACEHOLDER_RECIPIENT = "admin@example.com"
 
 @dataclass(frozen=True)
 class PreflightReport:
-    critical_errors: List[str] = field(default_factory=list)
-    warnings: List[str] = field(default_factory=list)
+    critical_errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -48,8 +47,8 @@ def validate_settings(settings: Settings) -> PreflightReport:
     collected and should cause the caller to refuse to start. Optional gaps
     (a search source that will just come back empty) are warnings only.
     """
-    errors: List[str] = []
-    warnings: List[str] = []
+    errors: list[str] = []
+    warnings: list[str] = []
 
     if not settings.github_pat:
         errors.append("github_pat is empty — publishing will fail")

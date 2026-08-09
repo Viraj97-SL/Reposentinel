@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import json
 from contextlib import contextmanager
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from datetime import UTC, datetime
+from typing import Any
 
 import psycopg2
 import psycopg2.extras
@@ -24,7 +24,7 @@ class MemoryStore:
 
     def __init__(self, database_url: str) -> None:
         self._url = database_url
-        self._conn: Optional[psycopg2.extensions.connection] = None
+        self._conn: psycopg2.extensions.connection | None = None
 
     # ------------------------------------------------------------------
     # Connection management
@@ -45,7 +45,7 @@ class MemoryStore:
     def _cursor(self) -> psycopg2.extensions.cursor:
         if not self._conn or self._conn.closed:
             self.connect()
-        return self._conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)  # type: ignore[return-value]
+        return self._conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)  # type: ignore[union-attr]
 
     @contextmanager
     def _cursor_tx(self):
@@ -73,12 +73,15 @@ class MemoryStore:
     # repo_knowledge
     # ------------------------------------------------------------------
 
-    def get_repo_knowledge(self, topics: List[str]) -> Dict[str, Dict[str, Any]]:
+    def get_repo_knowledge(self, topics: list[str]) -> dict[str, dict[str, Any]]:
         """Return prior coverage info keyed by topic name."""
         if not topics:
             return {}
         placeholders = ",".join(["%s"] * len(topics))
-        sql = f"SELECT * FROM repo_knowledge WHERE topic IN ({placeholders})"
+        # nosec B608 -- placeholders is only ever the literal "%s" repeated;
+        # the actual topic values are passed as query parameters below, not
+        # interpolated into the SQL string.
+        sql = f"SELECT * FROM repo_knowledge WHERE topic IN ({placeholders})"  # nosec B608
         with self._cursor_tx() as cur:
             cur.execute(sql, topics)
             rows = cur.fetchall()
@@ -128,7 +131,7 @@ class MemoryStore:
         with self._cursor_tx() as cur:
             cur.execute(sql, (run_id, topic, file_path, action, quality_score))
 
-    def get_topic_history(self, topic: str, limit: int = 5) -> List[Dict[str, Any]]:
+    def get_topic_history(self, topic: str, limit: int = 5) -> list[dict[str, Any]]:
         with self._cursor_tx() as cur:
             cur.execute(
                 "SELECT * FROM topic_history WHERE topic=%s ORDER BY created_at DESC LIMIT %s",
@@ -140,13 +143,13 @@ class MemoryStore:
     # source_quality
     # ------------------------------------------------------------------
 
-    def get_source_quality(self) -> Dict[str, float]:
+    def get_source_quality(self) -> dict[str, float]:
         """Return avg_relevance per source."""
         with self._cursor_tx() as cur:
             cur.execute("SELECT source, avg_relevance FROM source_quality")
             return {r["source"]: r["avg_relevance"] for r in cur.fetchall()}
 
-    def update_source_quality(self, source_stats: List[Dict[str, Any]]) -> None:
+    def update_source_quality(self, source_stats: list[dict[str, Any]]) -> None:
         """Incrementally update avg_relevance using exponential moving average."""
         alpha = 0.3  # weight for new observation
         sql = """
@@ -182,9 +185,9 @@ class MemoryStore:
         quality_score: float,
         files_created: int,
         files_updated: int,
-        topics_covered: List[str],
-        agent_timings_ms: Dict[str, int],
-        human_approved: Optional[bool] = None,
+        topics_covered: list[str],
+        agent_timings_ms: dict[str, int],
+        human_approved: bool | None = None,
     ) -> None:
         sql = """
             INSERT INTO run_metrics
@@ -214,7 +217,7 @@ class MemoryStore:
                 ),
             )
 
-    def get_historical_quality(self, limit: int = 20) -> List[Dict[str, Any]]:
+    def get_historical_quality(self, limit: int = 20) -> list[dict[str, Any]]:
         sql = """
             SELECT rm.run_id, rm.quality_score, rm.files_created, rm.files_updated,
                    rm.topics_covered, rm.agent_timings_ms, rm.human_approved,
@@ -228,12 +231,12 @@ class MemoryStore:
             cur.execute(sql, (limit,))
             return [dict(r) for r in cur.fetchall()]
 
-    def get_all_knowledge(self) -> List[Dict[str, Any]]:
+    def get_all_knowledge(self) -> list[dict[str, Any]]:
         with self._cursor_tx() as cur:
             cur.execute("SELECT * FROM repo_knowledge ORDER BY last_covered_at DESC")
             return [dict(r) for r in cur.fetchall()]
 
-    def get_all_semantic_topics(self) -> List[Dict[str, Any]]:
+    def get_all_semantic_topics(self) -> list[dict[str, Any]]:
         """Return topic history entries for semantic context (reuses topic_history table)."""
         with self._cursor_tx() as cur:
             cur.execute(
@@ -252,7 +255,7 @@ class MemoryStore:
     # Helpers used by agents
     # ------------------------------------------------------------------
 
-    def classify_topic_priority(self, topic: str, known: Dict[str, Any]) -> str:
+    def classify_topic_priority(self, topic: str, known: dict[str, Any]) -> str:
         """Return 'skip', 'refresh', or 'new' based on prior knowledge."""
         if not known:
             return "new"
@@ -262,8 +265,8 @@ class MemoryStore:
             if isinstance(last, str):
                 last = datetime.fromisoformat(last)
             if last.tzinfo is None:
-                last = last.replace(tzinfo=timezone.utc)
-            days_since = (datetime.now(timezone.utc) - last).days
+                last = last.replace(tzinfo=UTC)
+            days_since = (datetime.now(UTC) - last).days
 
         quality = known.get("best_quality_score", 0)
         if days_since is not None and days_since <= _FRESH_DAYS and quality >= _QUALITY_STRONG:

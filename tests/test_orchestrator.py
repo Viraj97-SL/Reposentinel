@@ -28,7 +28,6 @@ import pytest
 
 from reposentinel.schemas.core import AgentOutput, AgentStatus, PipelineStatus
 
-
 # ---------------------------------------------------------------------------
 # Shared fixtures
 # ---------------------------------------------------------------------------
