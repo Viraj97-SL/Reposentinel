@@ -523,9 +523,33 @@ class Orchestrator:
                 execution_time_ms=output.execution_time_ms or 0,
                 input_payload=input_payload,
                 total_tokens=total_tokens or getattr(output, "total_tokens", 0),
+                cost_usd=getattr(output, "cost_usd", 0.0),
             )
         except Exception as exc:
             log.warning("orchestrator.save_output_failed", error=str(exc))
+        self._check_budget(run_id)
+
+    def _check_budget(self, run_id: str) -> None:
+        """Warn-only budget check: settings.token_budget_per_run has been
+        configured and silently unenforced since it was added -- total_tokens
+        was always 0, so there was never anything to compare against. This
+        does not abort the run; the goal for now is visibility, not a hard
+        cutoff that could kill a run over an estimate. Revisit as a hard
+        stop once real numbers have been observed for a few weeks.
+        """
+        try:
+            spent = self._store.sum_tokens_for_run(run_id)
+        except Exception as exc:
+            log.warning("orchestrator.budget_check_failed", error=str(exc))
+            return
+        budget = self._s.token_budget_per_run
+        if budget > 0 and spent > budget:
+            log.warning(
+                "orchestrator.budget_exceeded",
+                run_id=run_id,
+                spent_tokens=spent,
+                budget_tokens=budget,
+            )
 
     def _error_state(self, state: PipelineState, exc: Exception) -> dict:
         tb = traceback.format_exc()

@@ -11,8 +11,8 @@ from pydantic import BaseModel
 
 from reposentinel.agents.base import BaseAgent
 from reposentinel.config.settings import Settings
-from reposentinel.schemas.core import AgentContext, AgentOutput, AgentStatus
-from reposentinel.services.llm_factory import build_chat_llm
+from reposentinel.schemas.core import AgentContext, AgentOutput, AgentStatus, LLMUsage
+from reposentinel.services.llm_factory import build_chat_llm, extract_usage
 from reposentinel.services.memory_store import MemoryStore
 from reposentinel.utils.logging import get_logger
 
@@ -88,11 +88,13 @@ class PostRunAnalystAgent(BaseAgent):
             vdata, publisher_data, agent_timings, total_tokens, run_plan, error
         )
 
+        usage = LLMUsage()
         try:
             prompt = _PROMPT_TMPL.format(summary=summary)
             response = await self._llm.ainvoke(
                 [SystemMessage(content=_SYSTEM), HumanMessage(content=prompt)]
             )
+            usage = extract_usage(response, self._s.model_name)
             analysis = self._parse_analysis(response.content.strip(), vdata, total_tokens, error)
         except Exception as exc:
             log.warning("post_run_analyst.llm_failed_using_default", error=str(exc))
@@ -111,6 +113,10 @@ class PostRunAnalystAgent(BaseAgent):
             status=AgentStatus.SUCCESS,
             data=analysis,
             execution_time_ms=elapsed_ms,
+            prompt_tokens=usage.prompt_tokens,
+            completion_tokens=usage.completion_tokens,
+            total_tokens=usage.total_tokens,
+            cost_usd=usage.cost_usd,
         )
 
     # ------------------------------------------------------------------

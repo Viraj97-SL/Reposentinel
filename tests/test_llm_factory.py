@@ -8,9 +8,11 @@ truncate JSON mid-object (repo_analyst.gap_parse_failed and friends).
 
 from __future__ import annotations
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
-from reposentinel.services.llm_factory import build_chat_llm
+import pytest
+
+from reposentinel.services.llm_factory import build_chat_llm, estimate_cost, extract_usage
 
 
 class TestBuildChatLlm:
@@ -63,3 +65,57 @@ class TestBuildChatLlm:
             build_chat_llm(settings)
             assert "thinking_budget" not in MockLLM.call_args.kwargs
             assert MockLLM.call_args.kwargs["max_tokens"] == settings.max_tokens_per_call
+
+
+class TestExtractUsage:
+    """total_tokens has been silently 0 in every stored run for as long as
+    AgentOutput lacked the field — these lock in the fix so it can't regress
+    back to "always zero" without a test failing.
+    """
+
+    def test_extracts_real_token_counts(self):
+        response = MagicMock()
+        response.usage_metadata = {
+            "input_tokens": 100,
+            "output_tokens": 50,
+            "total_tokens": 150,
+        }
+        usage = extract_usage(response, "gemini-2.5-flash")
+        assert usage.prompt_tokens == 100
+        assert usage.completion_tokens == 50
+        assert usage.total_tokens == 150
+        assert usage.cost_usd > 0
+
+    def test_missing_usage_metadata_returns_zeros_not_raises(self):
+        response = MagicMock()
+        response.usage_metadata = None
+        usage = extract_usage(response, "gemini-2.5-flash")
+        assert usage.total_tokens == 0
+        assert usage.cost_usd == 0.0
+
+    def test_response_without_usage_metadata_attr_returns_zeros(self):
+        # A bare object with no usage_metadata attribute at all, unlike a
+        # MagicMock (which fabricates any attribute access).
+        response = object()
+        usage = extract_usage(response, "gemini-2.5-flash")
+        assert usage.total_tokens == 0
+
+    def test_unknown_model_gets_zero_cost_not_a_guess(self):
+        usage = extract_usage(
+            MagicMock(usage_metadata={"input_tokens": 100, "output_tokens": 50, "total_tokens": 150}),
+            "some-future-model-not-in-pricing-table",
+        )
+        assert usage.total_tokens == 150
+        assert usage.cost_usd == 0.0
+
+
+class TestEstimateCost:
+    def test_known_model_computes_nonzero_cost(self):
+        cost = estimate_cost("gemini-2.5-flash", prompt_tokens=1_000_000, completion_tokens=1_000_000)
+        assert cost == pytest.approx(0.30 + 2.50)
+
+    def test_unknown_model_returns_zero(self):
+        assert estimate_cost("not-a-real-model", 1000, 1000) == 0.0
+
+    def test_zero_tokens_costs_zero(self):
+        assert estimate_cost("gemini-2.5-flash", 0, 0) == 0.0

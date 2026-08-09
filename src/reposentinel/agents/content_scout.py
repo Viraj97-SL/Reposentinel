@@ -20,10 +20,11 @@ from reposentinel.schemas.core import (
     ContentScoutOutput,
     DiscoveredItem,
     ImprovementAction,
+    LLMUsage,
     SourceStatistics,
 )
 from reposentinel.services.github_client import GitHubClient
-from reposentinel.services.llm_factory import build_chat_llm
+from reposentinel.services.llm_factory import build_chat_llm, extract_usage
 from reposentinel.services.memory_store import MemoryStore
 from reposentinel.utils.logging import get_logger
 
@@ -89,6 +90,7 @@ class ContentScoutAgent(BaseAgent):
         self._sem_youtube = asyncio.Semaphore(2)
         self._sem_tavily = asyncio.Semaphore(4)
         self._youtube_quota_exhausted: bool = False  # circuit breaker; set on first 403
+        self._last_usage = LLMUsage()
 
     def set_ml_scorer(self, ml_scorer: Any) -> None:
         self._ml_scorer = ml_scorer
@@ -124,6 +126,7 @@ class ContentScoutAgent(BaseAgent):
         log.info("content_scout.started", run_id=context.run_id)
         t0 = time.monotonic()
         self._search_log = []
+        self._last_usage = LLMUsage()
 
         # Load source quality history from memory for adaptive allocation
         if self._memory and self._s.memory_enabled:
@@ -170,6 +173,10 @@ class ContentScoutAgent(BaseAgent):
             status=AgentStatus.SUCCESS,
             data=output.model_dump(),
             execution_time_ms=elapsed_ms,
+            prompt_tokens=self._last_usage.prompt_tokens,
+            completion_tokens=self._last_usage.completion_tokens,
+            total_tokens=self._last_usage.total_tokens,
+            cost_usd=self._last_usage.cost_usd,
         )
 
     # ------------------------------------------------------------------
@@ -436,6 +443,7 @@ class ContentScoutAgent(BaseAgent):
                     else self._llm
                 )
                 resp = await llm.ainvoke([system, human])
+                self._last_usage = self._last_usage + extract_usage(resp, self._s.model_name)
                 match = re.search(r"\[[\d.,\s]+\]", resp.content)
                 scores = json.loads(match.group()) if match else [0.5] * len(batch)
                 for item, score in zip(batch, scores):

@@ -142,6 +142,27 @@ class TestStateStore:
         mock_conn.cursor.return_value.fetchone.return_value = None
         assert store.sum_tokens_for_run("run-001") == 0
 
+    def test_sum_cost_for_run(self, store, mock_conn):
+        mock_conn.cursor.return_value.fetchone.return_value = {"total": 1.2345}
+        assert store.sum_cost_for_run("run-001") == 1.2345
+
+    def test_sum_cost_for_run_defaults_to_zero(self, store, mock_conn):
+        mock_conn.cursor.return_value.fetchone.return_value = None
+        assert store.sum_cost_for_run("run-001") == 0.0
+
+    def test_save_agent_output_persists_cost_usd(self, store, mock_conn):
+        store.save_agent_output(
+            run_id="run-001",
+            agent_name="repo_analyst",
+            output={"result": "ok"},
+            total_tokens=500,
+            cost_usd=0.0123,
+        )
+        cursor = mock_conn.cursor.return_value
+        sql, params = cursor.execute.call_args[0]
+        assert "cost_usd" in sql
+        assert 0.0123 in params
+
 
 # ---------------------------------------------------------------------------
 # GitHubClient tests

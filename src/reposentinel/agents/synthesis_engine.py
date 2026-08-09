@@ -18,10 +18,11 @@ from reposentinel.schemas.core import (
     ChangeManifestEntry,
     Citation,
     DiscoveredItem,
+    LLMUsage,
     SynthesisEngineOutput,
 )
 from reposentinel.services.github_client import GitHubClient
-from reposentinel.services.llm_factory import build_chat_llm
+from reposentinel.services.llm_factory import build_chat_llm, extract_usage
 from reposentinel.utils.logging import get_logger
 
 log = get_logger(__name__)
@@ -61,6 +62,12 @@ class SynthesisEngineAgent(BaseAgent):
         self._memory = memory_store
         self._llm = self._build_llm()
         self._high_token_llm = self._build_high_token_llm()
+        # Accumulated across every concurrently-gathered _synthesize_one
+        # task. Safe under asyncio's cooperative scheduling: the
+        # read-modify-write in _synthesize_section happens synchronously
+        # right after its own `await ainvoke(...)`, with no further await
+        # in between, so no other task's turn can interleave mid-update.
+        self._last_usage = LLMUsage()
 
     # ------------------------------------------------------------------
     # BaseAgent interface
@@ -79,6 +86,7 @@ class SynthesisEngineAgent(BaseAgent):
     async def execute(self, context: AgentContext) -> AgentOutput:
         log.info("synthesis_engine.started", run_id=context.run_id)
         t0 = time.monotonic()
+        self._last_usage = LLMUsage()
 
         discovered: list[dict] = context.payload.get("discovered_content", [])
         inventory: list[dict] = context.payload.get("content_inventory", [])
@@ -168,6 +176,10 @@ class SynthesisEngineAgent(BaseAgent):
             status=AgentStatus.SUCCESS,
             data=output.model_dump(),
             execution_time_ms=elapsed_ms,
+            prompt_tokens=self._last_usage.prompt_tokens,
+            completion_tokens=self._last_usage.completion_tokens,
+            total_tokens=self._last_usage.total_tokens,
+            cost_usd=self._last_usage.cost_usd,
         )
 
     # ------------------------------------------------------------------
@@ -210,6 +222,7 @@ class SynthesisEngineAgent(BaseAgent):
         try:
             llm = self._high_token_llm if existing_content else self._llm
             resp = await llm.ainvoke([system, human])
+            self._last_usage = self._last_usage + extract_usage(resp, self._s.model_name)
             content = resp.content
         except Exception as exc:
             log.error("synthesis_engine.llm_failed", topic=topic, error=str(exc))

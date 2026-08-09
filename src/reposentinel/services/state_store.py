@@ -46,9 +46,11 @@ CREATE TABLE IF NOT EXISTS agent_outputs (
     output_json       JSONB,
     created_at        TIMESTAMP    DEFAULT NOW(),
     execution_time_ms INTEGER,
-    total_tokens      INTEGER      DEFAULT 0
+    total_tokens      INTEGER      DEFAULT 0,
+    cost_usd          DOUBLE PRECISION DEFAULT 0
 );
 ALTER TABLE agent_outputs ADD COLUMN IF NOT EXISTS total_tokens INTEGER DEFAULT 0;
+ALTER TABLE agent_outputs ADD COLUMN IF NOT EXISTS cost_usd DOUBLE PRECISION DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS approval_tokens (
     token_id     SERIAL      PRIMARY KEY,
@@ -101,10 +103,12 @@ CREATE TABLE IF NOT EXISTS run_metrics (
     files_updated    INTEGER   DEFAULT 0,
     topics_covered   JSONB     DEFAULT '[]',
     total_tokens     INTEGER   DEFAULT 0,
+    cost_usd         DOUBLE PRECISION DEFAULT 0,
     agent_timings_ms JSONB     DEFAULT '{}',
     human_approved   BOOLEAN,
     recorded_at      TIMESTAMP DEFAULT NOW()
 );
+ALTER TABLE run_metrics ADD COLUMN IF NOT EXISTS cost_usd DOUBLE PRECISION DEFAULT 0;
 
 -- Append-only forensic trail: every meaningful pipeline event, independent of
 -- whether the agent-specific tables above ever get written. Cheap insurance
@@ -280,6 +284,7 @@ class StateStore:
         execution_time_ms: int = 0,
         input_payload: dict[str, Any] | None = None,
         total_tokens: int = 0,
+        cost_usd: float = 0.0,
     ) -> None:
         input_hash = None
         if input_payload is not None:
@@ -288,13 +293,13 @@ class StateStore:
 
         sql = """
             INSERT INTO agent_outputs
-                (run_id, agent_name, input_hash, output_json, execution_time_ms, total_tokens)
-            VALUES (%s, %s, %s, %s, %s, %s)
+                (run_id, agent_name, input_hash, output_json, execution_time_ms, total_tokens, cost_usd)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
         """
         with self._cursor_tx() as cur:
             cur.execute(
                 sql,
-                (run_id, agent_name, input_hash, json.dumps(output), execution_time_ms, total_tokens),
+                (run_id, agent_name, input_hash, json.dumps(output), execution_time_ms, total_tokens, cost_usd),
             )
 
     def get_agent_output(self, run_id: str, agent_name: str) -> dict[str, Any] | None:
@@ -409,6 +414,16 @@ class StateStore:
             )
             row = cur.fetchone()
         return int(row["total"]) if row else 0
+
+    def sum_cost_for_run(self, run_id: str) -> float:
+        """Return total estimated USD cost across all agents for a run."""
+        with self._cursor_tx() as cur:
+            cur.execute(
+                "SELECT COALESCE(SUM(cost_usd), 0) AS total FROM agent_outputs WHERE run_id=%s",
+                (run_id,),
+            )
+            row = cur.fetchone()
+        return float(row["total"]) if row else 0.0
 
     # ------------------------------------------------------------------
     # Forensic event trail

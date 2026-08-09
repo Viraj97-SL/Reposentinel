@@ -187,3 +187,18 @@ class TestRepoAnalystAgent:
         assert output.agent_name == "repo_analyst"
         assert "gap_analysis" in output.data
         assert "improvement_plan" in output.data
+
+    @pytest.mark.asyncio
+    async def test_execute_reports_real_token_usage(self, agent, base_context, mock_llm):
+        """AgentOutput.total_tokens was always 0 before the field existed on
+        the schema -- this locks in that execute() now surfaces whatever
+        the LLM call actually reported, not a hardcoded zero.
+        """
+        mock_llm.ainvoke.return_value = MagicMock(
+            content='[{"topic": "Reinforcement Learning", "priority": "P1", "reason": "Gap", "suggested_actions": ["add_topic"]}]',
+            usage_metadata={"input_tokens": 500, "output_tokens": 200, "total_tokens": 700},
+        )
+        output = await agent.execute(base_context)
+        assert output.total_tokens == 700
+        assert output.prompt_tokens == 500
+        assert output.completion_tokens == 200

@@ -95,6 +95,23 @@ class AgentContext(BaseModel):
     )
 
 
+class LLMUsage(BaseModel):
+    """Token/cost accounting for a single LLM call, or summed across many."""
+
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+    cost_usd: float = 0.0
+
+    def __add__(self, other: LLMUsage) -> LLMUsage:
+        return LLMUsage(
+            prompt_tokens=self.prompt_tokens + other.prompt_tokens,
+            completion_tokens=self.completion_tokens + other.completion_tokens,
+            total_tokens=self.total_tokens + other.total_tokens,
+            cost_usd=self.cost_usd + other.cost_usd,
+        )
+
+
 class AgentOutput(BaseModel):
     """Standardised output envelope returned by every agent."""
 
@@ -105,6 +122,10 @@ class AgentOutput(BaseModel):
     error_message: str | None = None
     execution_time_ms: int | None = None
     timestamp: datetime = Field(default_factory=datetime.utcnow)
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+    cost_usd: float = 0.0
 
 
 # ---------------------------------------------------------------------------

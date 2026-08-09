@@ -94,6 +94,25 @@ class TestContentScoutAgent:
         scored = await agent._score_relevance(items)
         assert scored[0].relevance_score == 0.5  # fallback default
 
+    @pytest.mark.asyncio
+    async def test_score_relevance_sums_usage_across_batches(self, agent, mock_llm):
+        """_score_relevance batches items 10 at a time, calling ainvoke once
+        per batch -- token usage must be summed across every batch, not
+        overwritten by the last one. This is exactly the kind of
+        loop-accumulation bug that's easy to get backwards.
+        """
+        mock_llm.ainvoke.return_value = MagicMock(
+            content="[0.9]",
+            usage_metadata={"input_tokens": 100, "output_tokens": 10, "total_tokens": 110},
+        )
+        items = [
+            DiscoveredItem(title=f"item{i}", url=f"https://a.com/{i}", source="tavily", gap_topic="DL")
+            for i in range(12)  # batch_size=10 -> forces 2 batches (10 + 2)
+        ]
+        await agent._score_relevance(items)
+        assert agent._last_usage.total_tokens == 220  # 110 * 2 batches
+        assert agent._last_usage.prompt_tokens == 200
+
     def test_compute_stats(self, agent):
         raw = [
             DiscoveredItem(title="A", url="https://a.com", source="tavily", gap_topic="X"),

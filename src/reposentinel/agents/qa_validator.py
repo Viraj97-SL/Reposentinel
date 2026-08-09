@@ -17,11 +17,12 @@ from reposentinel.schemas.core import (
     AgentOutput,
     AgentStatus,
     FileValidationResult,
+    LLMUsage,
     QADecision,
     QAValidatorOutput,
     ValidationCheck,
 )
-from reposentinel.services.llm_factory import build_chat_llm
+from reposentinel.services.llm_factory import build_chat_llm, extract_usage
 from reposentinel.utils.logging import get_logger
 
 log = get_logger(__name__)
@@ -36,6 +37,7 @@ class QAValidatorAgent(BaseAgent):
     def __init__(self, settings: Settings) -> None:
         self._s = settings
         self._llm = self._build_llm()
+        self._last_usage = LLMUsage()
 
     # ------------------------------------------------------------------
     # BaseAgent interface
@@ -54,6 +56,7 @@ class QAValidatorAgent(BaseAgent):
     async def execute(self, context: AgentContext) -> AgentOutput:
         log.info("qa_validator.started", run_id=context.run_id)
         t0 = time.monotonic()
+        self._last_usage = LLMUsage()
 
         generated_files: dict[str, str] = context.payload.get("generated_files", {})
         content_inventory: list[dict] = context.payload.get("content_inventory", [])
@@ -164,6 +167,10 @@ class QAValidatorAgent(BaseAgent):
             status=AgentStatus.SUCCESS,
             data=output.model_dump(),
             execution_time_ms=elapsed_ms,
+            prompt_tokens=self._last_usage.prompt_tokens,
+            completion_tokens=self._last_usage.completion_tokens,
+            total_tokens=self._last_usage.total_tokens,
+            cost_usd=self._last_usage.cost_usd,
         )
 
     # ------------------------------------------------------------------
@@ -278,6 +285,7 @@ class QAValidatorAgent(BaseAgent):
         )
         try:
             resp = await self._llm.ainvoke([system, human])
+            self._last_usage = self._last_usage + extract_usage(resp, self._s.model_name)
             match = re.search(r"\d+", resp.content)
             coverage = int(match.group()) if match else 50
             passed = coverage >= 70

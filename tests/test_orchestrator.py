@@ -279,6 +279,50 @@ class TestPrepareConnectionsResilience:
 
 
 # ---------------------------------------------------------------------------
+# Token budget check — settings.token_budget_per_run had been configured
+# and silently unenforced since it was added, because total_tokens was
+# always 0 (the field didn't exist on AgentOutput). Warn-only by design: a
+# budget estimate is not a reason to kill a real run.
+# ---------------------------------------------------------------------------
+
+class TestBudgetCheck:
+    def test_logs_warning_when_over_budget(self, orchestrator):
+        orchestrator._s.token_budget_per_run = 1000
+        orchestrator._store.sum_tokens_for_run = MagicMock(return_value=1500)
+        with patch("reposentinel.agents.orchestrator.log") as mock_log:
+            orchestrator._check_budget("run-1")
+        mock_log.warning.assert_called_once()
+        assert mock_log.warning.call_args[0][0] == "orchestrator.budget_exceeded"
+
+    def test_no_warning_when_under_budget(self, orchestrator):
+        orchestrator._s.token_budget_per_run = 100_000
+        orchestrator._store.sum_tokens_for_run = MagicMock(return_value=500)
+        with patch("reposentinel.agents.orchestrator.log") as mock_log:
+            orchestrator._check_budget("run-1")
+        mock_log.warning.assert_not_called()
+
+    def test_budget_check_failure_does_not_raise(self, orchestrator):
+        orchestrator._store.sum_tokens_for_run = MagicMock(side_effect=RuntimeError("db down"))
+        orchestrator._check_budget("run-1")  # must not raise
+
+    def test_save_output_triggers_budget_check(self, orchestrator):
+        """_save_output must call the budget check even when the save
+        itself is what's being tested -- this is the actual wiring point,
+        not just _check_budget in isolation.
+        """
+        orchestrator._store.save_agent_output = MagicMock()
+        orchestrator._check_budget = MagicMock()
+        output = AgentOutput(
+            run_id="run-1", agent_name="planner", status=AgentStatus.SUCCESS,
+            total_tokens=42, cost_usd=0.001,
+        )
+        orchestrator._save_output("run-1", output, {})
+        orchestrator._check_budget.assert_called_once_with("run-1")
+        orchestrator._store.save_agent_output.assert_called_once()
+        assert orchestrator._store.save_agent_output.call_args.kwargs["cost_usd"] == 0.001
+
+
+# ---------------------------------------------------------------------------
 # Full pipeline smoke test
 # ---------------------------------------------------------------------------
 

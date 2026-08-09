@@ -12,8 +12,8 @@ from pydantic import BaseModel
 
 from reposentinel.agents.base import BaseAgent
 from reposentinel.config.settings import Settings
-from reposentinel.schemas.core import AgentContext, AgentOutput, AgentStatus
-from reposentinel.services.llm_factory import build_chat_llm
+from reposentinel.schemas.core import AgentContext, AgentOutput, AgentStatus, LLMUsage
+from reposentinel.services.llm_factory import build_chat_llm, extract_usage
 from reposentinel.services.memory_store import MemoryStore
 from reposentinel.utils.logging import get_logger
 
@@ -85,11 +85,13 @@ class PlannerAgent(BaseAgent):
         skip_topics = self._derive_skip_topics(prior)
         prior_summary = self._summarise_prior(prior, skip_topics)
 
+        usage = LLMUsage()
         try:
             prompt = _PROMPT_TMPL.format(prior_summary=prior_summary)
             response = await self._llm.ainvoke(
                 [SystemMessage(content=_SYSTEM), HumanMessage(content=prompt)]
             )
+            usage = extract_usage(response, self._s.model_name)
             raw = response.content.strip()
             plan = self._parse_plan(raw, skip_topics)
         except Exception as exc:
@@ -111,6 +113,10 @@ class PlannerAgent(BaseAgent):
             status=AgentStatus.SUCCESS,
             data=plan,
             execution_time_ms=elapsed_ms,
+            prompt_tokens=usage.prompt_tokens,
+            completion_tokens=usage.completion_tokens,
+            total_tokens=usage.total_tokens,
+            cost_usd=usage.cost_usd,
         )
 
     # ------------------------------------------------------------------

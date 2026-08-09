@@ -109,7 +109,13 @@ def mock_state_store():
 def mock_llm():
     llm = AsyncMock()
     llm.ainvoke.return_value = MagicMock(
-        content='[{"topic": "Deep Learning", "priority": "P1", "reason": "Missing coverage", "suggested_actions": ["add_topic"]}]'
+        content='[{"topic": "Deep Learning", "priority": "P1", "reason": "Missing coverage", "suggested_actions": ["add_topic"]}]',
+        # Explicit None, not the MagicMock default: a real response's
+        # usage_metadata is a dict or absent, never a MagicMock. Leaving
+        # this unset would make `response.usage_metadata` auto-fabricate a
+        # truthy MagicMock, which extract_usage() would then try to call
+        # .get(...) on and blow up computing a real cost from it.
+        usage_metadata=None,
     )
     # `.bind(...)` is a *synchronous* LangChain method that returns a new
     # Runnable — but AsyncMock makes every unconfigured child attribute an

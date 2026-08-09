@@ -21,11 +21,12 @@ from reposentinel.schemas.core import (
     FreshnessEntry,
     GapItem,
     ImprovementAction,
+    LLMUsage,
     Priority,
     RepoAnalystOutput,
 )
 from reposentinel.services.github_client import GitHubClient
-from reposentinel.services.llm_factory import build_chat_llm
+from reposentinel.services.llm_factory import build_chat_llm, extract_usage
 from reposentinel.services.memory_store import MemoryStore
 from reposentinel.utils.logging import get_logger
 
@@ -50,6 +51,10 @@ class RepoAnalystAgent(BaseAgent):
         self._state_store = state_store
         self._llm = self._build_llm()
         self._taxonomy = self._load_taxonomy()
+        # Reset at the top of execute() and updated by whichever internal
+        # method makes the LLM call, so execute() can read the real usage
+        # without every private helper needing to change its return type.
+        self._last_usage = LLMUsage()
 
     # ------------------------------------------------------------------
     # BaseAgent interface
@@ -68,6 +73,7 @@ class RepoAnalystAgent(BaseAgent):
     async def execute(self, context: AgentContext) -> AgentOutput:
         log.info("repo_analyst.started", run_id=context.run_id)
         t0 = time.monotonic()
+        self._last_usage = LLMUsage()
 
         tree = self._gh.get_repo_tree(context.target_branch)
         head_sha = self._gh.get_latest_commit_sha(context.target_branch)
@@ -111,6 +117,10 @@ class RepoAnalystAgent(BaseAgent):
             status=AgentStatus.SUCCESS,
             data=output.model_dump(),
             execution_time_ms=elapsed_ms,
+            prompt_tokens=self._last_usage.prompt_tokens,
+            completion_tokens=self._last_usage.completion_tokens,
+            total_tokens=self._last_usage.total_tokens,
+            cost_usd=self._last_usage.cost_usd,
         )
 
     # ------------------------------------------------------------------
@@ -314,6 +324,7 @@ class RepoAnalystAgent(BaseAgent):
                 else self._llm.bind(max_tokens=8192)
             )
             response = await llm.ainvoke([system, human])
+            self._last_usage = extract_usage(response, self._s.model_name)
 
             raw = response.content
             # content may be a list (thinking models return multi-part content)
