@@ -2,13 +2,11 @@
 
 An autonomous multi-agent system that keeps a GitHub learning-resources repository fresh, well-organised, and continuously improving. Each run generates a strategic plan from prior memory, analyses the target repo, discovers new high-quality content, updates existing files in-place, validates quality, requests human approval by email, opens a Pull Request, and analyses its own performance — all without manual intervention.
 
-> **Known gaps (as of 2026-08).** Several pieces described below as active feedback loops are currently wired but not consumed — read this before debugging from the rest of this document:
+> **Known gaps (as of 2026-08).** Two pieces described below as active feedback loops are currently wired but not consumed — read this before debugging from the rest of this document:
 > - `PlannerAgent`'s run plan (focus areas, skip list, source weights) is generated every run but never read by `RepoAnalystAgent` or `ContentScoutAgent`. It costs an LLM call and currently influences nothing.
 > - `MLScorer` is constructed and loaded from the DB every run but `adjust_score()` has no callers — it does not affect source allocation or relevance scoring despite the section below.
-> - `AgentOutput` has no `total_tokens` field yet, so every "total tokens" figure in emails, `run_metrics`, and `post_run_analyst`'s efficiency rating is currently always `0`.
-> - The default LLM model is `gemini-3.5-flash` (see `config/settings.py`), not `gemini-2.5-pro` as an earlier version of this README stated.
 >
-> These are the first items on the current upgrade plan (real token/cost accounting, then a decision to wire or remove each dead subsystem). Until that lands, treat this README as describing the intended architecture, not necessarily the live behavior of every subsystem.
+> Both are next on the upgrade plan (wire each one, or remove it — no subsystem should be both running and inert). Token/cost accounting, run-health/degradation detection, and a CI gate landed in the last pass and are real — see [Cost & Token Tracking](#cost--token-tracking) and [Run Health & Degradation Detection](#run-health--degradation-detection) below.
 
 ---
 
@@ -18,15 +16,19 @@ An autonomous multi-agent system that keeps a GitHub learning-resources reposito
 - [Pipeline State Machine](#pipeline-state-machine)
 - [Agents](#agents)
 - [Persistent Memory & Self-Improvement](#persistent-memory--self-improvement)
+- [Cost & Token Tracking](#cost--token-tracking)
+- [Run Health & Degradation Detection](#run-health--degradation-detection)
 - [Monitoring API](#monitoring-api)
 - [Project Structure](#project-structure)
 - [Tech Stack](#tech-stack)
 - [Configuration](#configuration)
 - [Local Setup](#local-setup)
+- [CI](#ci)
 - [Deployment (Railway)](#deployment-railway)
 - [Topic Taxonomy](#topic-taxonomy)
 - [Quality Gate](#quality-gate)
 - [v3 Changes](#v3-changes)
+- [v3.1 Changes (2026-08)](#v31-changes-2026-08)
 
 ---
 
@@ -35,15 +37,16 @@ An autonomous multi-agent system that keeps a GitHub learning-resources reposito
 RepoSentinel runs as a one-shot pipeline. Each run:
 
 1. **Loads memory** — reads prior topic coverage, quality scores, source statistics, and semantic topic history from the DB so the run starts with full context from all previous runs.
-2. **Plans** — `PlannerAgent` analyses prior memory with an LLM to produce a strategic run plan: which topics to focus on, which to skip (recently covered at high quality), and how to weight each search source.
-3. **Analyses** the target GitHub repository against a curated DS/ML/AI topic taxonomy to identify content gaps and stale material. The run plan's focus areas and skip list guide prioritisation.
-4. **Scouts** the web — Tavily search, arXiv papers, YouTube tutorials, and GitHub repositories — for fresh content. Source allocation is weighted by historical relevance scores and adjusted by the `MLScorer`, which learns from each run.
+2. **Plans** — `PlannerAgent` analyses prior memory with an LLM to produce a strategic run plan: which topics to focus on, which to skip (recently covered at high quality), and how to weight each search source. (Currently generated but not yet consumed downstream — see "Known gaps" above.)
+3. **Analyses** the target GitHub repository against a curated DS/ML/AI topic taxonomy to identify content gaps and stale material.
+4. **Scouts** the web — Tavily search, arXiv papers, YouTube tutorials, and GitHub repositories — for fresh content. Source allocation is weighted by `source_quality` history (`MLScorer` is loaded but not yet wired into scoring).
 5. **Synthesises** discovered content into Markdown files, running all files concurrently. For files that already exist, the LLM receives the current file content and merges new resources into it in-place rather than creating a new file.
 6. **Validates** the generated files through a 5-check quality gate (formatting, link validity, code syntax, duplication, completeness).
-7. **Requests approval** by sending a summary email (now includes total token usage) and waiting for a human approve/reject response.
+7. **Requests approval** by sending a summary email (including real per-run token usage and cost) and waiting for a human approve/reject response.
 8. **Publishes** the approved files by creating a new branch and opening a Pull Request on the target repository.
 9. **Updates memory** — writes topic coverage, source quality, and per-agent timing back to the DB.
 10. **Analyses performance** — `PostRunAnalystAgent` runs unconditionally after every completed or failed run, producing a performance summary, insights, recommendations, and anomaly flags stored in the DB.
+11. **Records run health** — every run (successful, failed, or degraded) gets a `healthy`/`degraded`/`failed` verdict written to `run_health`, and a separate email fires if a run finished without an error or QA failure but still under-performed (a source returning zero results, an LLM response silently falling back to a default, etc.). See [Run Health & Degradation Detection](#run-health--degradation-detection).
 
 ---
 
@@ -66,7 +69,8 @@ ANALYZING  ───────────────────────
     ▼
 SCOUTING   ──────────────────────────────────── ContentScoutAgent
     │                                            Tavily · arXiv · YouTube · GitHub
-    │                                            (MLScorer-adjusted allocation)
+    │                                            (source_quality-weighted allocation;
+    │                                             MLScorer is loaded but not yet wired in)
     ▼
 SYNTHESIZING ────────────────────────────────── SynthesisEngineAgent
     │                                            In-place updates + new files
@@ -104,13 +108,13 @@ VALIDATING ───────────────────────
 | Agent | Role |
 |---|---|
 | **PlannerAgent** | *(new in v3)* Opens every run by querying prior memory and calling the LLM to produce a strategic plan: topic focus areas, a skip list of recently well-covered topics, per-source weighting, and a rationale. Falls back gracefully to a balanced default if the LLM call fails. |
-| **RepoAnalystAgent** | Walks the repo tree, scores content freshness in parallel via `asyncio.gather`, maps files against the taxonomy, and loads prior knowledge from the DB to prioritise genuinely missing or low-quality topics. Receives the run plan to align gap analysis with the current strategy. |
-| **ContentScoutAgent** | Runs parallel searches across Tavily, arXiv, YouTube, and GitHub. Allocates result slots using the `MLScorer`-adjusted source weights from the run plan. Filters blocked/paywalled domains, deduplicates, and scores relevance with the LLM. |
+| **RepoAnalystAgent** | Walks the repo tree, scores content freshness in parallel via `asyncio.gather`, maps files against the taxonomy, and loads prior knowledge from the DB to prioritise genuinely missing or low-quality topics. Reports real token/cost usage and a parse-failure count on its output. |
+| **ContentScoutAgent** | Runs parallel searches across Tavily, arXiv, YouTube, and GitHub. Allocates result slots using `source_quality` history (`MLScorer` is loaded but not yet wired into scoring — see "Known gaps" at the top of this document). Filters blocked/paywalled domains, deduplicates, and scores relevance with the LLM. Reports real token/cost usage and a parse-failure count on its output. |
 | **SynthesisEngineAgent** | Converts discovered items into Markdown files concurrently. For existing files, reads the current content from GitHub and sends it to the LLM with a merge prompt (using a higher token budget) rather than always creating new files. |
 | **QAValidatorAgent** | Runs 5 checks per file (see [Quality Gate](#quality-gate)). Auto-fixes minor formatting issues. Produces a 0–100 composite score and a PASS/FAIL decision. |
 | **PublisherAgent** | Creates a timestamped branch, commits all approved files, and opens a Pull Request with a structured description and change manifest. |
 | **MemoryUpdateAgent** | Post-publish agent that writes topic coverage, source quality statistics, and per-agent timing back to PostgreSQL so future runs start smarter. |
-| **PostRunAnalystAgent** | *(new in v3)* Runs unconditionally after every completed or failed run. Uses the LLM to analyse quality scores, token usage, agent timings, and the original run plan to produce a performance summary, actionable insights, recommendations, and anomaly flags. |
+| **PostRunAnalystAgent** | *(new in v3)* Runs unconditionally after every completed or failed run. Uses the LLM to analyse quality scores, real token/cost usage, agent timings, and the original run plan to produce a performance summary, actionable insights, recommendations, and anomaly flags. Also triggers `run_health` scoring and, when a run finished degraded, a notification email — see [Run Health & Degradation Detection](#run-health--degradation-detection). |
 
 ---
 
@@ -123,12 +127,48 @@ RepoSentinel maintains persistent DB tables across runs:
 | `repo_knowledge` | Per-topic: last covered date, best quality score, file paths. Used to skip recently-covered high-quality topics and prioritise weak ones. |
 | `topic_history` | Append-only log of every topic touched per run, with action and quality score. Also drives `get_all_semantic_topics()` for richer context in the planning stage. |
 | `source_quality` | Running EMA of relevance scores per source (Tavily, arXiv, YouTube, GitHub). Drives adaptive slot allocation — better sources get more result slots over time. |
-| `run_metrics` | Per-run KPIs: quality score, files created/updated, topics covered, total tokens, per-agent timing. Surfaced via the `/metrics` API. |
-| `agent_outputs` | Raw output JSON for every agent per run, now including per-agent `total_tokens`. Used to restore state when resuming approved runs. |
+| `run_metrics` | Per-run KPIs: quality score, files created/updated, topics covered, real total tokens and `cost_usd`, per-agent timing. Surfaced via the `/metrics` API. |
+| `agent_outputs` | Raw output JSON for every agent per run, including per-agent `total_tokens` and `cost_usd`. Used to restore state when resuming approved runs. |
+| `run_health` | One row per run: `healthy`/`degraded`/`failed` verdict plus the specific signals that produced it. See [Run Health & Degradation Detection](#run-health--degradation-detection). |
 
-**MLScorer** (v3): At startup, `MLScorer.load_from_db()` reads `source_quality` and `topic_history` to build lightweight in-memory weights. `ContentScoutAgent` uses these to adjust raw relevance scores before filtering, making source selection increasingly accurate over time without any external ML dependencies.
+**MLScorer**: constructed and `load_from_db()`'d at startup (reads `source_quality` and `topic_history` into in-memory weights), but `adjust_score()` currently has no callers — it does not yet adjust `ContentScoutAgent`'s relevance scoring. Wiring it (or removing it) is next on the upgrade plan; see "Known gaps" at the top of this document.
 
-This creates a compound feedback loop: each run's results improve the next run's strategic plan, gap analysis, source allocation, and in-place update decisions.
+This creates a compound feedback loop today for everything except MLScorer and the run plan: each run's results improve the next run's gap analysis, source-quality-weighted allocation, and in-place update decisions.
+
+---
+
+## Cost & Token Tracking
+
+Every agent's `AgentOutput` carries real `prompt_tokens` / `completion_tokens` / `total_tokens` / `cost_usd`, extracted from the LLM response's `usage_metadata` (`services/llm_factory.extract_usage`). Cost is estimated against a small per-model USD-per-1M-token table (`MODEL_PRICING` in `llm_factory.py`) — an unrecognized model (including this repo's own configured default at the time pricing was last updated) logs one warning and reports `cost_usd = 0.0` rather than fabricating a number. Update `MODEL_PRICING` when you change `MODEL_NAME`.
+
+Usage is summed correctly across agents that make more than one LLM call per run — `ContentScoutAgent`'s batched relevance scoring and `SynthesisEngineAgent`'s concurrently-gathered per-file synthesis both accumulate rather than overwrite.
+
+`settings.token_budget_per_run` (default 100,000) is checked after every agent output is saved. Going over budget logs a warning (`orchestrator.budget_exceeded`) — it does not abort the run. This is deliberately soft until real-world numbers have been observed for a few weeks.
+
+---
+
+## Run Health & Degradation Detection
+
+A pipeline run can finish without raising an exception and without failing QA, while still having quietly under-performed — a search source returning zero results, an LLM response silently falling back to a default. `services/run_health.evaluate()` turns the signals the pipeline already captures into an explicit verdict, written once per run to the `run_health` table by `PostRunAnalystAgent`:
+
+| Verdict | Meaning |
+|---|---|
+| `healthy` | No signals fired. |
+| `degraded` | The run completed without an error or QA failure, but one or more thresholds below were tripped. |
+| `failed` | `state["error"]` was set or `status == "FAILED"` — short-circuits every other check. |
+
+Signals checked (each is independently named and logged, not just summed into one number):
+
+| Signal | Fires when |
+|---|---|
+| `source_zero_results` | Any content source (Tavily/arXiv/YouTube/GitHub) returned 0 results for the whole run — one signal per affected source. |
+| `low_discovered_items` | Fewer than `MIN_DISCOVERED_ITEMS` (1) items survived filtering. |
+| `low_generated_files` | Fewer than `MIN_GENERATED_FILES` (1) files were synthesised. |
+| `llm_parse_failures` | The sum of `llm_parse_failures` across `PlannerAgent`, `RepoAnalystAgent`, `ContentScoutAgent`, and `PostRunAnalystAgent` exceeds `MAX_LLM_PARSE_FAILURES` (0) — i.e. any LLM response silently fell back to a default this run. |
+
+Thresholds are module-level constants in `run_health.py`, shipped deliberately loose and warn-only: they're meant to be calibrated against real runs, not treated as production-ready cutoffs on day one.
+
+A `degraded` verdict triggers `EmailGateway.send_degraded_notification()` — a separate email from the normal approval request, sent specifically because a run that "succeeded" can otherwise look identical to one that quietly returned nothing useful. Health is recorded even when `MEMORY_ENABLED=false`, since it's a diagnostic of the run itself, not a cross-run learning signal.
 
 ---
 
@@ -140,8 +180,9 @@ The FastAPI service (`api.py`) exposes monitoring endpoints alongside the approv
 |---|---|
 | `GET /health` | Liveness check — verifies DB connectivity and returns the last run's status. |
 | `GET /metrics?limit=20` | KPIs for the last N completed runs (quality score, file counts, per-agent timing). |
-| `GET /runs?limit=20` | Paginated list of pipeline runs with status. |
+| `GET /runs?limit=20` | Paginated list of pipeline runs with status, including a `health_verdict` per row (batched lookup, not N+1). |
 | `GET /runs/{run_id}` | Full detail for a single run including all per-agent outputs. |
+| `GET /runs/{run_id}/health` | The run's `healthy`/`degraded`/`failed` verdict plus the specific signals that produced it. 404 if no health record exists yet for that run. |
 | `GET /knowledge` | Current topic knowledge state — all topics with quality scores, coverage dates, and source quality breakdown. |
 | `GET /approve?token=…&action=approve` | Human approval webhook (existing). |
 
@@ -151,17 +192,19 @@ The FastAPI service (`api.py`) exposes monitoring endpoints alongside the approv
 
 ```
 reposentinel/
+├── .github/workflows/
+│   └── ci.yml                   # ruff + mypy + bandit + pytest --cov, on push/PR
 ├── src/reposentinel/
 │   ├── agents/
 │   │   ├── orchestrator.py      # LangGraph StateGraph — main DAG (v3)
-│   │   ├── planner.py           # Strategic run planner (v3)
+│   │   ├── planner.py           # Strategic run planner (v3; output not yet consumed downstream)
 │   │   ├── repo_analyst.py      # Gap analysis + parallel freshness scoring
-│   │   ├── content_scout.py     # Multi-source discovery + MLScorer integration
+│   │   ├── content_scout.py     # Multi-source discovery
 │   │   ├── synthesis_engine.py  # Parallel LLM synthesis + in-place updates
 │   │   ├── qa_validator.py      # 5-check quality gate
 │   │   ├── publisher.py         # Branch + PR via GitHub API
 │   │   ├── memory_update.py     # Post-publish memory persistence
-│   │   ├── post_run_analyst.py  # Post-run performance analysis (v3)
+│   │   ├── post_run_analyst.py  # Post-run performance analysis + run_health recording (v3)
 │   │   └── base.py              # BaseAgent interface (+ set_state_store)
 │   ├── config/
 │   │   ├── settings.py          # Pydantic-settings (all env vars)
@@ -172,8 +215,11 @@ reposentinel/
 │   │   ├── github_client.py     # PyGithub wrapper
 │   │   ├── state_store.py       # PostgreSQL run state + schema DDL
 │   │   ├── memory_store.py      # Persistent cross-run memory
-│   │   ├── ml_scorer.py         # Adaptive relevance scorer (v3)
-│   │   └── email_gateway.py     # SMTP send + approval polling
+│   │   ├── ml_scorer.py         # Adaptive relevance scorer (constructed, not yet wired into scoring)
+│   │   ├── llm_factory.py       # Centralized LLM construction + token/cost extraction
+│   │   ├── run_health.py        # Degradation detection — healthy/degraded/failed verdicts
+│   │   ├── preflight.py         # Fail-fast config validation + live GitHub auth check
+│   │   └── email_gateway.py     # SMTP send + approval polling + degraded-run notifications
 │   ├── api.py                   # FastAPI — approval webhook + monitoring endpoints
 │   └── utils/
 │       └── logging.py           # structlog JSON logging
@@ -181,6 +227,7 @@ reposentinel/
 ├── Dockerfile                   # Multi-stage build
 ├── railway.toml                 # Railway deployment config
 ├── pyproject.toml               # Poetry dependencies
+├── .env.example                 # Template for local environment variables
 └── .env                         # Local environment variables (not committed)
 ```
 
@@ -203,7 +250,7 @@ reposentinel/
 | Logging | structlog (JSON to stdout) |
 | Containerisation | Docker (multi-stage, python:3.11-slim) |
 | Deployment | Railway (manual trigger or cron via dashboard) |
-| CI / linting | ruff, mypy, bandit, pre-commit |
+| CI / linting | GitHub Actions (`.github/workflows/ci.yml`) — ruff, mypy, bandit, pytest --cov (85% floor), on every push/PR |
 
 ---
 
@@ -244,6 +291,7 @@ MODEL_NAME=gemini-3.5-flash  # default; gemini-2.5-pro only supports dynamic
 GEMINI_API_KEY=AIza...
 TEMPERATURE=0.0
 MAX_TOKENS_PER_CALL=4096
+TOKEN_BUDGET_PER_RUN=100000   # soft budget; logs a warning if exceeded, does not abort the run
 
 # Database
 DATABASE_URL=postgresql://user:pass@host:5432/reposentinel
@@ -287,6 +335,22 @@ poetry run pytest --cov=src/reposentinel
 poetry run ruff check src/
 poetry run mypy src/
 ```
+
+---
+
+## CI
+
+`.github/workflows/ci.yml` runs on every push and pull request to `main`: `ruff check`, `mypy`, `bandit -ll`, then `pytest --cov=src/reposentinel --cov-fail-under=85`. A coverage report is uploaded as a build artifact.
+
+```bash
+# Reproduce the full CI gate locally before pushing
+poetry run ruff check src/ tests/
+poetry run mypy src/
+poetry run bandit -r src/ -ll
+poetry run pytest tests/ --cov=src/reposentinel --cov-fail-under=85
+```
+
+There is currently no scheduled canary job checking external credentials (GitHub PAT, Tavily/YouTube/Gemini keys) ahead of the Sunday cron run — this was deliberately deferred. `services/preflight.py`'s `check_github_auth()` still fails the run immediately and loudly if the GitHub PAT is invalid, rather than surfacing as a stack trace three pipeline stages deep.
 
 ---
 
@@ -359,7 +423,7 @@ The composite score (0–100) must reach `QUALITY_THRESHOLD` (default 75) to pro
 
 ### Pipeline State Changes
 - New `PipelineState` fields: `run_plan`, `post_run_analysis`, `total_tokens`
-- `total_tokens` is accumulated across every agent node and included in approval emails and the post-run analysis
+- `total_tokens` was *intended* to be accumulated across every agent node from this point, but `AgentOutput` had no backing field for it — every read was silently `0` until v3.1 (below) actually added the field.
 - `PipelineStatus` gained two new values: `PLANNING` and `POST_ANALYZING`
 
 ### Infrastructure
@@ -370,3 +434,31 @@ The composite score (0–100) must reach `QUALITY_THRESHOLD` (default 75) to pro
 - `memory_store.initialise_schema()` — no-op stub; schema is fully managed by `StateStore`
 - `BaseAgent.set_state_store()` — concrete method added to the base class; lets the orchestrator wire DB access into any agent post-construction
 - New settings: `LOG_RETENTION_DAYS` (default 90) and `SEARCH_RETENTION_DAYS` (default 30)
+
+---
+
+## v3.1 Changes (2026-08)
+
+A pass focused on a recurring theme in this system's incident history: individual failures (a dead API key, a swallowed exception, a truncated LLM response) were always caught and logged as warnings, and the run "succeeded" regardless — so nothing surfaced until someone happened to read raw logs weeks later. v3.1 makes cost and health real and visible instead of silently zero, and adds a CI gate so a regression can't sit unnoticed the way a stale test previously did for months.
+
+### Real cost/token accounting
+- `AgentOutput` gains `prompt_tokens`, `completion_tokens`, `total_tokens`, `cost_usd` — the fields `total_tokens` needed since v3 but never had.
+- `services/llm_factory.extract_usage()` / `estimate_cost()` — centralised, null-safe usage extraction and cost estimation against a `MODEL_PRICING` table. See [Cost & Token Tracking](#cost--token-tracking).
+- `run_metrics` and `agent_outputs` both gain a `cost_usd` column.
+- `settings.token_budget_per_run` is now actually checked (warn-only) after every agent output is saved.
+
+### Run health & degradation detection
+- New `services/run_health.py` and `run_health` DB table. See [Run Health & Degradation Detection](#run-health--degradation-detection).
+- `RepoAnalystOutput` and `ContentScoutOutput` gain a real `llm_parse_failures` field; `PlannerAgent` and `PostRunAnalystAgent` (which build loose dicts rather than a validated schema) set the equivalent key directly. All four previously had at least one silent LLM-response-parsing fallback with no log line and no counter — `content_scout._score_relevance`'s "no regex match" path and `planner._parse_plan` / `post_run_analyst._parse_analysis`'s bare `json.loads()` failures never logged anything at all before this pass.
+- `EmailGateway.send_degraded_notification()` and two new API endpoints (`GET /runs/{run_id}/health`, `health_verdict` on `GET /runs`).
+
+### CI
+- `.github/workflows/ci.yml`: ruff, mypy, bandit, and `pytest --cov --cov-fail-under=85` on every push/PR. See [CI](#ci).
+- Fixed ~470 pre-existing ruff findings (mostly `typing.Dict`/`List`/`Optional` → builtin generics) and 7 mypy errors, one of which was a real bug: `isinstance(result, Exception)` after `asyncio.gather(..., return_exceptions=True)` doesn't catch `asyncio.CancelledError` (inherits `BaseException`, not `Exception`), so a cancelled synthesis sub-task could crash instead of being logged and skipped.
+- Swapped `content_scout`'s arXiv XML parsing from stdlib `xml.etree.ElementTree` to `defusedxml` — stdlib's parser is vulnerable to entity-expansion attacks on any network response, regardless of how trusted the source looks.
+- `github_client.search_repositories()` no longer slices PyGithub's `PaginatedList` directly (`results[:max_results]`); that pattern could raise a bare `IndexError` — not a `GithubException` — when fewer results existed than requested, silently zeroing every GitHub search result for months without it ever being caught by the method's own exception handler.
+
+### Not yet done
+- `PlannerAgent`'s run plan and `MLScorer` are both still unwired — see "Known gaps" at the top of this document.
+- No scheduled canary job probing external credentials ahead of the Sunday run (deliberately deferred; `check_github_auth()` in `preflight.py` still fails fast on a bad GitHub PAT at startup).
+- DAG error routing is still unconditional past `analyze_repo`/`scout_content`/`synthesize` — a node failure can still cascade through downstream stages before `validate`'s routing notices `state["error"]`. Next planned pass.
