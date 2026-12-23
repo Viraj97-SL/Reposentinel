@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     quality_threshold: int = 75
 
     # "v1" writes loose files; "v2" writes curriculum lessons (SPEC-001).
-    workflow_version: Literal["v1", "v2"] = "v1"
+    workflow_version: Literal["v1", "v2"] = "v2"
     lesson_token_limit: int = 400_000
     # v2 only. "report" lists outdated code in the run email; "fix" also gives a broken
     # lesson the weekly slot (SPEC-004).

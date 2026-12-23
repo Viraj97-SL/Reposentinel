@@ -8,7 +8,7 @@
 - [x] T1 Rules file and scanner (FR-1 to FR-5, FR-8): `config/outdated.yaml`, `curriculum/outdated.py`
 - [x] T2 Choose, check and report (FR-6, FR-7, FR-9 to FR-13, FR-15): `lessons/repairs.py`, `lessons/workflow.py`, `OUTDATED_LESSONS`
 - [x] T3 Read the vendor's page first (FR-14): `lessons/sources.py`
-- [ ] T4 One supervised run in `fix` mode. Needs v2 switched on and working keys.
+- [x] T4 One supervised run in `fix` mode: the LangChain lesson, learning-repo PR 37, 2 minutes and $0.07
 
 ## Data and API changes
 - No schema change. Rule ids are stored inside `lesson_runs.work_order_json`.
