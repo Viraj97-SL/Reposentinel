@@ -1,0 +1,4 @@
+# Core
+numpy>=2.0.0
+uvicorn[standard]>=0.23.0
+# pinecone-client>=2.2.0
