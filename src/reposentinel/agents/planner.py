@@ -7,6 +7,7 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
 
@@ -187,5 +188,5 @@ class PlannerAgent(BaseAgent):
             "rationale": "Default balanced strategy.",
         }
 
-    def _build_llm(self):
+    def _build_llm(self) -> BaseChatModel:
         return build_chat_llm(self._s, json_mode=True)

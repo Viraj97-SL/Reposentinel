@@ -17,8 +17,9 @@ from typing import Annotated, Any
 from urllib.parse import parse_qs
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from starlette.middleware.base import RequestResponseEndpoint
 
 from reposentinel.config.settings import get_settings
 from reposentinel.schemas.core import ApprovalStatus
@@ -114,7 +115,7 @@ app = FastAPI(
 
 
 @app.middleware("http")
-async def _harden(request: Request, call_next):
+async def _harden(request: Request, call_next: RequestResponseEndpoint) -> Response:
     if rate_limiter.allow(_client_key(request)):
         response = await call_next(request)
     else:

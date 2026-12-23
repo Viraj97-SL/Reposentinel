@@ -44,12 +44,12 @@ class MemoryUpdateAgent(BaseAgent):
 
         vdata: dict[str, Any] = context.payload.get("validation_data") or {}
         scout_data: dict[str, Any] = context.payload.get("content_scout_data") or {}
-        improvement_plan: list[dict] = context.payload.get("improvement_plan") or []
+        improvement_plan: list[dict[str, Any]] = context.payload.get("improvement_plan") or []
         agent_timings: dict[str, int] = context.payload.get("agent_timings_ms") or {}
         human_approved: bool | None = context.payload.get("human_approved")
 
         quality_score: float = vdata.get("quality_score", 0.0)
-        change_manifest: list[dict] = vdata.get("change_manifest") or []
+        change_manifest: list[dict[str, Any]] = vdata.get("change_manifest") or []
 
         path_to_topic: dict[str, str] = {
             p["target_path"]: p["topic"] for p in improvement_plan if "target_path" in p
@@ -77,7 +77,7 @@ class MemoryUpdateAgent(BaseAgent):
             )
             topics_written.append(topic)
 
-        source_stats: list[dict] = scout_data.get("source_statistics") or []
+        source_stats: list[dict[str, Any]] = scout_data.get("source_statistics") or []
         sources_updated: list[str] = []
         if source_stats:
             self._memory.update_source_quality(source_stats)
