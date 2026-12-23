@@ -201,7 +201,7 @@ def test_amend_is_a_fast_forward_commit() -> None:
     repo = _repo()
     repo.get_pull.return_value = _pr()
     repo.get_git_ref.return_value.object.sha = "head1"
-    DraftPR(repo, "master", load_curriculum()).amend(7, {LESSON: "{}"})
+    DraftPR(repo, "master", load_curriculum()).amend(7, {LESSON: "{}"}, "head1")
     repo.get_git_ref.assert_called_once_with(f"heads/{BRANCH}")
     assert repo.create_git_commit.call_args.args[2][0].sha == "head1"
     repo.get_git_ref.return_value.edit.assert_called_once_with("new-commit", force=False)
@@ -221,16 +221,27 @@ def test_changes_refused_for_prs_that_are_not_ours(pr: MagicMock) -> None:
     repo.get_pull.return_value = pr
     publisher = DraftPR(repo, "master", load_curriculum())
     with pytest.raises(LessonStoppedError):
-        publisher.amend(7, {LESSON: "{}"})
+        publisher.amend(7, {LESSON: "{}"}, "head1")
     with pytest.raises(LessonStoppedError):
         publisher.mark_ready(7)
     pr.mark_ready_for_review.assert_not_called()
 
 
+def test_amend_stops_when_someone_else_pushed() -> None:
+    """FR-13: a person's edit on the branch is never overwritten."""
+    repo = _repo()
+    repo.get_pull.return_value = _pr()
+    repo.get_git_ref.return_value.object.sha = "human-commit"
+    with pytest.raises(LessonStoppedError, match="changed by someone else"):
+        DraftPR(repo, "master", load_curriculum()).amend(7, {LESSON: "{}"}, "head1")
+    repo.create_git_commit.assert_not_called()
+    repo.get_git_ref.return_value.edit.assert_not_called()
+
+
 def test_amend_refuses_a_forbidden_path() -> None:
     """AC-5: repairs obey the same path rule."""
     with pytest.raises(LessonStoppedError, match="not allowed"):
-        DraftPR(_repo(), "master", load_curriculum()).amend(7, {"docs/x.md": "y"})
+        DraftPR(_repo(), "master", load_curriculum()).amend(7, {"docs/x.md": "y"}, "head1")
 
 
 def test_mark_ready_and_head_sha() -> None:

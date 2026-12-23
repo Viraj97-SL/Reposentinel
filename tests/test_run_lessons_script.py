@@ -167,6 +167,7 @@ def _commit(repo: Path) -> str:
     return _git(repo, "rev-parse", "HEAD")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot store these file names")
 def test_changed_notebooks_with_odd_names(tmp_path: Path) -> None:
     """FR-9: odd names are handled; metadata-only changes and symlinks are not run."""
     _git(tmp_path, "init", "-q")

@@ -6,7 +6,6 @@ lesson folders and index files, and to the bot's own ``reposentinel/`` branches.
 
 from __future__ import annotations
 
-import posixpath
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -17,7 +16,8 @@ from github.GitCommit import GitCommit
 from github.PullRequest import PullRequest
 from github.Repository import Repository
 
-from reposentinel.curriculum.models import Curriculum, LessonFormat, PlacedOrder
+from reposentinel.curriculum.models import Curriculum, PlacedOrder
+from reposentinel.curriculum.placement import is_approved_path
 from reposentinel.lessons.models import (
     ExecutionReport,
     LessonStoppedError,
@@ -32,7 +32,6 @@ log = get_logger(__name__)
 
 BRANCH_PREFIX = "reposentinel/"
 _BRANCH_RE = re.compile(r"reposentinel/[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*")
-_EXTENSIONS = {LessonFormat.NOTEBOOK: ".ipynb", LessonFormat.MARKDOWN: ".md"}
 _SHARED_FILES = ("PROGRESS.md", "CHANGELOG.md", "requirements.txt", ".mkdocs/mkdocs.yml")
 _FAIL_START = "<!-- reposentinel:failure -->"
 _FAIL_END = "<!-- /reposentinel:failure -->"
@@ -64,17 +63,7 @@ class DraftPR:
 
     def is_allowed(self, path: str) -> bool:
         """True for an index file, or a lesson directly inside an approved home."""
-        if path in self._index_files:
-            return True
-        if path != posixpath.normpath(path) or not path.isprintable() or "\\" in path:
-            return False
-        home = self._curriculum.home_for(path)
-        name = posixpath.basename(path)
-        return (
-            home is not None
-            and not name.startswith(".")
-            and name.endswith(_EXTENSIONS[home.format])
-        )
+        return path in self._index_files or is_approved_path(path, self._curriculum)
 
     def open_paths(self) -> frozenset[str]:
         """Files changed by open bot PRs, so a second one is not opened for them."""
@@ -114,12 +103,17 @@ class DraftPR:
         log.info("draft_pr.opened", number=pr.number, branch=branch, files=len(files))
         return pr.number
 
-    def amend(self, pr_number: int, files: Mapping[str, str]) -> str:
-        """Add a commit to the PR's branch, fast-forward only. Returns its SHA."""
+    def amend(self, pr_number: int, files: Mapping[str, str], expected_head: str) -> str:
+        """Add a commit to the PR's branch, fast-forward only. Returns its SHA.
+
+        Stops if the branch is not at *expected_head*: a person has pushed to it.
+        """
         self._check_paths(files)
         pr = self._our_pr(pr_number)
         with _github("update the branch"):
             ref = self._repo.get_git_ref(f"heads/{pr.head.ref}")
+            if ref.object.sha != expected_head:
+                raise LessonStoppedError(f"PR #{pr_number} was changed by someone else")
             commit = self._commit(files, ref.object.sha, "fix: repair lesson")
             ref.edit(commit.sha, force=False)
         return commit.sha
