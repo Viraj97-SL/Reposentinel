@@ -119,19 +119,19 @@ Causes in the code:
 Rollback: set `WORKFLOW_VERSION=v1` on Railway. Database changes only add tables. A bad lesson is undone by closing or reverting its PR.
 
 ## 13. Traceability
-Test names are planned; none exist yet.
+"Built" means the tests pass with fake model answers. The model's own judgement is only proven by the M3 live runs.
 
 | Requirement | Acceptance criteria | Tests | Status |
 |---|---|---|---|
-| FR-1 | AC-1 | `test_repo_map.py` | Planned |
-| FR-2 | AC-2 | `test_architect.py` | Planned |
-| FR-3, FR-4, FR-5 | AC-3, AC-4, AC-5 | `test_placement.py` | Planned |
-| FR-6 | AC-6 | `test_researcher.py` | Planned |
-| FR-7, FR-8 | AC-7, AC-8 | `test_lesson_author.py` | Planned |
-| FR-9, FR-10 | AC-9, AC-10 | `test_notebook_runner.py` | Planned |
-| FR-11 | AC-11 | `test_reviewer.py`, golden set | Planned |
-| FR-12 | AC-12 | `test_integrator.py` | Planned |
-| FR-13, FR-14 | AC-13, AC-14 | `test_lesson_workflow.py` | Planned |
-| NFR-1, NFR-4 | AC-18, AC-19 | `test_lesson_workflow.py`, M3 live runs | Planned |
-| NFR-2 | AC-15 | `test_lesson_injection.py` | Planned |
-| NFR-3, NFR-5 | AC-16, AC-17 | `test_lesson_workflow.py` | Planned |
+| FR-1 | AC-1 | `test_repo_map.py` | Built |
+| FR-2 | AC-2 | `test_architect.py` | Built |
+| FR-3, FR-4, FR-5 | AC-3, AC-4, AC-5 | `test_placement.py` | Built |
+| FR-6 | AC-6 | `test_researcher.py` | Built |
+| FR-7, FR-8 | AC-7, AC-8 | `test_lesson_author.py` | Built |
+| FR-9, FR-10 | AC-9, AC-10 | `test_notebook_runner.py` | Built |
+| FR-11 | AC-11 | `test_reviewer.py`, planted errors | Built; live check open |
+| FR-12 | AC-12 | `test_integrator.py` | Built |
+| FR-13, FR-14 | AC-13, AC-14 | `test_lesson_workflow.py`, `test_lesson_run.py` | Built |
+| NFR-1, NFR-4 | AC-18, AC-19 | `test_lesson_workflow.py`, M3 live runs | Built; live runs open |
+| NFR-2 | AC-15 | `test_lesson_injection.py` | Built |
+| NFR-3, NFR-5 | AC-16, AC-17 | `test_lesson_workflow.py` | Built |

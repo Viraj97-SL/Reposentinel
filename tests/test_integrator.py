@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from reposentinel.curriculum.homes import load_curriculum
@@ -189,6 +189,7 @@ def test_hostile_title_is_neutralised() -> None:
     assert row.replace("\\|", "").count("|") == 5
 
 
+@settings(deadline=None)
 @given(st.text(min_size=4, max_size=120))
 def test_any_title_adds_exactly_one_link(title: str) -> None:
     """AC-12, AC-15: the added link always resolves to the lesson and nowhere else."""

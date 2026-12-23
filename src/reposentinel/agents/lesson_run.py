@@ -1,0 +1,182 @@
+"""Run the v2 lesson workflow with real services (SPEC-001, FR-14)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+
+from reposentinel.agents.analysis_nodes import AnalysisNodes
+from reposentinel.agents.pipeline_log import log
+from reposentinel.curriculum.homes import load_curriculum
+from reposentinel.curriculum.models import PlacedOrder
+from reposentinel.lessons.draft_pr import DraftPR
+from reposentinel.lessons.hub import read_hub
+from reposentinel.lessons.llm import BudgetedLLM, LessonLLM
+from reposentinel.lessons.models import ExecutionReport, ResearchNotes
+from reposentinel.lessons.researcher import research
+from reposentinel.lessons.reviewer import review
+from reposentinel.lessons.runner import wait_for_run
+from reposentinel.lessons.sources import SourceFinder, WebSourceFinder
+from reposentinel.lessons.workflow import LessonProgress, LessonWorkflow
+from reposentinel.schemas.core import LLMUsage, PipelineStatus
+from reposentinel.schemas.pipeline_state import PipelineState
+from reposentinel.services.email_gateway import EmailGateway
+from reposentinel.services.github_client import GitHubClient
+from reposentinel.utils.logging import bind_run_context, clear_run_context
+
+_TREND_LIMIT = 8
+_TREND_CHARS = 300
+_DEFAULT_TRENDS = ("new AI engineering techniques", "new machine learning engineering practice")
+_STATUS = {
+    "reading the repository": PipelineStatus.ANALYZING,
+    "choosing a lesson": PipelineStatus.PLANNING,
+    "researching": PipelineStatus.SCOUTING,
+    "writing": PipelineStatus.SYNTHESIZING,
+    "revising": PipelineStatus.SYNTHESIZING,
+    "repairing": PipelineStatus.SYNTHESIZING,
+    "reviewing": PipelineStatus.VALIDATING,
+    "running the notebook": PipelineStatus.VALIDATING,
+    "opening the pull request": PipelineStatus.PUBLISHING,
+    "asking for review": PipelineStatus.PUBLISHING,
+}
+
+
+async def find_trends(finder: SourceFinder, plan: dict[str, Any]) -> str:
+    """Titles and first lines of recent sources on the planner's focus areas."""
+    queries = [str(area)[:120] for area in plan.get("focus_areas") or []][:3]
+    found = await finder.find(queries or _DEFAULT_TRENDS, _TREND_LIMIT)
+    return "\n".join(f"- {s.title}: {' '.join(s.text.split())[:_TREND_CHARS]}" for s in found)
+
+
+def lesson_record(progress: LessonProgress, usage: LLMUsage) -> dict[str, Any]:
+    """The stored evidence for one lesson (NFR-4)."""
+    notes = progress.notes
+    return {
+        "status": "ready" if progress.ready else "stopped",
+        "pr_number": progress.pr_number,
+        "work_order": progress.placed.model_dump(mode="json") if progress.placed else None,
+        "sources": [{"url": s.url, "title": s.title} for s in notes.sources] if notes else [],
+        "review": progress.review.model_dump(mode="json") if progress.review else None,
+        "execution": progress.execution.model_dump(mode="json") if progress.execution else None,
+        "total_tokens": usage.total_tokens,
+        "cost_usd": usage.cost_usd,
+        "error": progress.error,
+    }
+
+
+class LessonRuns(AnalysisNodes):
+    """The v2 run: planner, then one lesson, then one email."""
+
+    _gh: GitHubClient
+    _email: EmailGateway
+
+    async def run_lesson(self) -> bool:
+        """Execute one v2 run. Returns False if no lesson is ready."""
+        run_id = str(uuid.uuid4())
+        bind_run_context(run_id)
+        deadline = time.monotonic() + self._s.global_timeout_minutes * 60
+        llm = BudgetedLLM(self._s, self._s.lesson_token_limit, deadline)
+        try:
+            self._prepare_connections(run_id, self._lesson_config())
+            plan = await self._lesson_plan(run_id)
+            workflow = self._lesson_workflow(run_id, llm, plan, deadline)
+            left = max(deadline - time.monotonic(), 1.0)
+            progress = await workflow.run(json.dumps(plan), left)
+            return self._finish_lesson(run_id, progress, llm.usage)
+        except Exception as exc:
+            log.exception("lesson_run.failed")
+            error = f"{type(exc).__name__}: {exc}"
+            self._update_status(run_id, PipelineStatus.FAILED, error_log=error)
+            self._email.send_failure_notification(run_id, error)
+            return False
+        finally:
+            self._store.close()
+            self._memory.close()
+            clear_run_context()
+
+    def _lesson_config(self) -> dict[str, Any]:
+        return {
+            "workflow": "v2",
+            "repo_url": self._s.github_repo_url,
+            "target_branch": self._s.target_branch,
+            "model": self._s.model_name,
+            "token_limit": self._s.lesson_token_limit,
+            "started_at": datetime.now(UTC).isoformat(),
+        }
+
+    async def _lesson_plan(self, run_id: str) -> dict[str, Any]:
+        state: PipelineState = {
+            "run_id": run_id,
+            "repo_url": self._s.github_repo_url,
+            "target_branch": self._s.target_branch,
+            "prior_knowledge": None,
+            "run_plan": None,
+            "repo_analyst_data": None,
+            "content_scout_data": None,
+            "synthesis_data": None,
+            "validation_data": None,
+            "approval_status": None,
+            "publisher_data": None,
+            "post_run_analysis": None,
+            "agent_timings_ms": {},
+            "total_tokens": 0,
+            "retry_count": 0,
+            "error": None,
+            "status": PipelineStatus.PLANNING.value,
+        }
+        state = {**state, **await self._node_load_memory(state)}
+        update = await self._node_plan(state)
+        return update.get("run_plan") or {}
+
+    def _lesson_workflow(
+        self, run_id: str, llm: BudgetedLLM, plan: dict[str, Any], deadline: float
+    ) -> LessonWorkflow:
+        repo, branch = self._gh.repo, self._s.target_branch
+        curriculum = load_curriculum()
+        finder = WebSourceFinder(self._s)
+
+        async def notes_for(model: LessonLLM, placed: PlacedOrder) -> ResearchNotes:
+            return await research(model, finder, placed)
+
+        async def run_notebook(head: str, path: str) -> ExecutionReport:
+            return await wait_for_run(repo, head, path, deadline, time.monotonic, asyncio.sleep)
+
+        return LessonWorkflow(
+            llm=llm,
+            usage=lambda: llm.usage,
+            curriculum=curriculum,
+            snapshot=lambda: read_hub(repo, branch),
+            trends=lambda: find_trends(finder, plan),
+            research=notes_for,
+            review=review,
+            publisher=DraftPR(repo, branch, curriculum),
+            run_notebook=run_notebook,
+            on_step=lambda step: self._update_status(
+                run_id, _STATUS.get(step, PipelineStatus.ANALYZING), step
+            ),
+        )
+
+    def _finish_lesson(self, run_id: str, progress: LessonProgress, usage: LLMUsage) -> bool:
+        """Store the evidence, then send exactly one email."""
+        try:
+            self._store.save_lesson_run(run_id, lesson_record(progress, usage))
+        except Exception as exc:
+            log.error("lesson_run.save_failed", error=str(exc))
+            self._store.log_event(run_id, "lesson_save_failed", {"error": str(exc)})
+        if not progress.ready or progress.placed is None:
+            error = progress.error or "the lesson did not finish"
+            if progress.pr_number:
+                error += f" (draft PR #{progress.pr_number})"
+            self._update_status(run_id, PipelineStatus.FAILED, progress.step, error)
+            self._email.send_failure_notification(run_id, error)
+            return False
+        self._update_status(run_id, PipelineStatus.COMPLETED)
+        url = f"https://github.com/{self._s.github_repo_name}/pull/{progress.pr_number}"
+        tested = progress.execution.outcome.value if progress.execution else "not a notebook"
+        if not self._email.send_lesson_ready(progress.placed.order.title, url, tested):
+            self._store.log_event(run_id, "lesson_email_failed", {"pr_url": url})
+        return True

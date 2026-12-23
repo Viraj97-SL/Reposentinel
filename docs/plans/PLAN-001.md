@@ -43,18 +43,18 @@ Each is under half a day, starts with failing tests and ends with the CLAUDE.md 
 
 ### M2: complete, tested lessons
 - [x] T2.1 Hard token and time limits (NFR-1, NFR-5, AC-17, AC-18)
-- [ ] T2.2 Researcher: full text, saved notes, 3-source minimum (FR-6, AC-6)
+- [x] T2.2 Researcher: full text, saved notes, 3-source minimum (FR-6, AC-6)
 - [x] T2.3 Notebook contract check and safe cell edits (FR-7, FR-8, AC-7, AC-8)
 - [x] T2.4 Author for create and deepen (FR-7, FR-8)
-- [ ] T2.5 Reviewer, rubric and planted-error set (FR-11, AC-11)
+- [x] T2.5 Reviewer, rubric and planted-error set (FR-11, AC-11)
 - [x] T2.6 Integrator for README, PROGRESS, CHANGELOG and site menu (FR-12, AC-12)
 - [x] T2.7 Draft PR publishing in one commit (FR-13, AC-13)
 - [x] T2.8 `run-lessons.yml` for the learning repo, and the results reader (FR-9, FR-10, AC-9, AC-10)
-- [ ] T2.9 Join the steps behind the flag; storage and failure paths (FR-14, NFR-3, NFR-4, AC-14, AC-16, AC-19)
-- [ ] T2.10 Injection tests and security review (NFR-2, AC-15)
+- [x] T2.9 Join the steps behind the flag; storage and failure paths (FR-14, NFR-3, NFR-4, AC-14, AC-16, AC-19)
+- [x] T2.10 Injection tests and security review (NFR-2, AC-15)
 
 ### M3: go live
-- [ ] T3.1 Two supervised live runs; record cost and time
+- [ ] T3.1 Two supervised live runs; record cost and time. First ask the live reviewer about `docs/evals/planted_errors.jsonl`
 - [ ] T3.2 Make v2 the default; update README and threat model
 
 ## Who does what

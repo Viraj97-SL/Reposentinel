@@ -29,7 +29,7 @@ Internet to API; API and pipeline to Postgres; pipeline to Gemini; pipeline to w
 | Elevation of privilege | Dependencies | Malicious or vulnerable package | Lock file, pip-audit, Dependabot, pinned actions | Built |
 
 ## LLM-specific checklist (OWASP LLM Top 10)
-- [x] Prompt injection (direct and via retrieved content): source text is tagged as data, and code decides paths and links
+- [x] Prompt injection (direct and via retrieved content): source text is tagged as data, code decides paths and links, and `test_lesson_injection.py` assumes the model obeys the attacker
 - [x] Sensitive info disclosure / PII in prompts and logs
 - [x] Insecure output handling (model output used in SQL, shell, HTML)
 - [ ] Excessive agency (tool permissions, human approval for side effects): token to be reduced

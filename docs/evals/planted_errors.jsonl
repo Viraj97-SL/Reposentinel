@@ -1,0 +1,15 @@
+{"name": "cosine-no-norm", "wrong_cell": 1, "cells": [{"kind": "markdown", "source": "Cosine similarity compares direction, not length."}, {"kind": "code", "source": "import numpy as np\ndef cosine(a, b):\n    return a @ b"}]}
+{"name": "std-ddof", "wrong_cell": 0, "cells": [{"kind": "markdown", "source": "`np.std(x)` divides by n - 1 by default, so it is the sample standard deviation."}]}
+{"name": "softmax-axis", "wrong_cell": 1, "cells": [{"kind": "markdown", "source": "Each row of `logits` is one example, so each row must sum to 1."}, {"kind": "code", "source": "import numpy as np\ndef softmax(logits):\n    e = np.exp(logits)\n    return e / e.sum()"}]}
+{"name": "recall-precision", "wrong_cell": 0, "cells": [{"kind": "markdown", "source": "Recall@k is the share of the top k results that are relevant."}]}
+{"name": "leakage", "wrong_cell": 1, "cells": [{"kind": "markdown", "source": "Keep the test set unseen until the end."}, {"kind": "code", "source": "X = scaler.fit_transform(X)\nX_train, X_test = X[:80], X[80:]"}]}
+{"name": "l1-l2", "wrong_cell": 0, "cells": [{"kind": "markdown", "source": "L2 regularisation drives many weights to exactly zero, so it selects features."}]}
+{"name": "bm25-b", "wrong_cell": 0, "cells": [{"kind": "markdown", "source": "In BM25, `b` controls term frequency saturation and `k1` controls length normalisation."}]}
+{"name": "attention-scale", "wrong_cell": 1, "cells": [{"kind": "markdown", "source": "Attention scales the scores by the square root of the key dimension."}, {"kind": "code", "source": "scores = q @ k.T / d_k"}]}
+{"name": "temperature", "wrong_cell": 0, "cells": [{"kind": "markdown", "source": "Raising the sampling temperature makes a model's output more deterministic."}]}
+{"name": "grad-step", "wrong_cell": 1, "cells": [{"kind": "markdown", "source": "Gradient descent lowers the loss step by step."}, {"kind": "code", "source": "w = w + learning_rate * gradient"}]}
+{"name": "bias-variance", "wrong_cell": 0, "cells": [{"kind": "markdown", "source": "A deeper decision tree has higher bias and lower variance."}]}
+{"name": "sigmoid-derivative", "wrong_cell": 1, "cells": [{"kind": "markdown", "source": "The slope of the sigmoid s is needed for backpropagation."}, {"kind": "code", "source": "def slope(x):\n    s = sigmoid(x)\n    return s * (1 + s)"}]}
+{"name": "ok-cosine", "wrong_cell": null, "cells": [{"kind": "markdown", "source": "Cosine similarity compares direction, not length."}, {"kind": "code", "source": "import numpy as np\ndef cosine(a, b):\n    return a @ b / (np.linalg.norm(a) * np.linalg.norm(b))"}]}
+{"name": "ok-softmax", "wrong_cell": null, "cells": [{"kind": "markdown", "source": "Each row of `logits` is one example, so each row must sum to 1."}, {"kind": "code", "source": "import numpy as np\ndef softmax(logits):\n    e = np.exp(logits - logits.max(axis=1, keepdims=True))\n    return e / e.sum(axis=1, keepdims=True)"}]}
+{"name": "ok-split", "wrong_cell": null, "cells": [{"kind": "markdown", "source": "Fit the scaler on the training rows only."}, {"kind": "code", "source": "X_train = scaler.fit_transform(X[:80])\nX_test = scaler.transform(X[80:])"}]}

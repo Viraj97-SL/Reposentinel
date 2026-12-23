@@ -1,0 +1,281 @@
+"""Find full source text for a lesson (FR-6). Everything returned is untrusted.
+
+Tavily fetches web pages for us. The only site this module opens itself is arXiv,
+so a search result cannot point it at a private address.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+from collections.abc import Awaitable, Callable, Sequence
+from datetime import UTC, datetime
+from html.parser import HTMLParser
+from typing import Any, Literal, Protocol
+from urllib.parse import urljoin, urlsplit
+
+import httpx
+from defusedxml import ElementTree
+from pydantic import BaseModel, ValidationError
+
+from reposentinel.agents.content_scout import _is_blocked
+from reposentinel.config.settings import Settings
+from reposentinel.lessons.models import LessonStoppedError, SourceText
+from reposentinel.utils.logging import get_logger
+from reposentinel.utils.redact import redact
+from reposentinel.utils.untrusted import clean_text
+
+log = get_logger(__name__)
+
+SourceKind = Literal["docs", "paper", "article", "repository", "video"]
+Search = Callable[[str, int], Awaitable[dict[str, Any]]]
+
+MAX_SOURCE_CHARS = 20_000
+_MAX_TITLE_CHARS = 200
+_MAX_QUERY_CHARS = 300
+_MAX_KEYWORDS = 4
+_MAX_DOWNLOAD_BYTES = 5_000_000
+_MAX_REDIRECTS = 3
+_HTTP_TIMEOUT_SECONDS = 30
+# arXiv asks for at most one request every three seconds.
+_ARXIV_DELAY_SECONDS = 3.0
+_ARXIV_API = "https://export.arxiv.org/api/query"
+_ARXIV_HOSTS = {"arxiv.org", "export.arxiv.org", "www.arxiv.org"}
+_ARXIV_ID_RE = re.compile(r"arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5})")
+_ATOM = {"a": "http://www.w3.org/2005/Atom"}
+_STOPWORDS = {"and", "or", "the", "a", "an", "of", "for", "in", "to", "with", "using", "how"}
+
+# Ranking: score = weight of the kind + recency (0 to 1) - listicle penalty.
+_KIND_WEIGHT = {"docs": 3.0, "paper": 3.0, "repository": 1.5, "article": 1.0, "video": 0.5}
+_RECENCY_YEARS = 5
+_LISTICLE_RE = re.compile(r"(?i)\b(?:top|best)\s+\d+\b|^\s*\d+\s+(?:best|ways|tips|tools|things)")
+_KIND_HOSTS: tuple[tuple[SourceKind, tuple[str, ...]], ...] = (
+    ("paper", ("arxiv.org", "aclanthology.org", "openreview.net", "jmlr.org", "mlr.press")),
+    ("repository", ("github.com", "gitlab.com")),
+    ("video", ("youtube.com", "youtu.be", "vimeo.com")),
+    (
+        "docs",
+        (
+            "python.org", "scikit-learn.org", "pytorch.org", "tensorflow.org", "numpy.org",
+            "pydata.org", "scipy.org", "mlflow.org", "ai.google.dev", "readthedocs.io",
+            "huggingface.co", "langchain.com", "anthropic.com", "openai.com",
+        ),
+    ),
+)  # fmt: skip
+
+
+class SourceFinder(Protocol):
+    async def find(self, queries: Sequence[str], limit: int) -> tuple[SourceText, ...]:
+        """The best sources for *queries*, with full text where it can be had."""
+        ...
+
+
+class _Hit(BaseModel):
+    url: str
+    title: str | None = None
+    raw_content: str | None = None
+    published_date: str | None = None
+
+
+class _TextExtractor(HTMLParser):
+    """Visible text of a page, one line per block element."""
+
+    _SKIP = {"script", "style", "nav", "header", "footer", "noscript", "svg", "button"}
+    _BLOCKS = {"p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "section", "br", "pre"}
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.parts: list[str] = []
+        self._skipping: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in self._SKIP:
+            self._skipping.append(tag)
+        elif tag in self._BLOCKS:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if self._skipping and self._skipping[-1] == tag:
+            self._skipping.pop()
+
+    def handle_data(self, data: str) -> None:
+        if not self._skipping:
+            self.parts.append(data)
+
+
+def html_to_text(html: str) -> str:
+    extractor = _TextExtractor()
+    extractor.feed(html)
+    extractor.close()
+    lines = (" ".join(line.split()) for line in "".join(extractor.parts).split("\n"))
+    return "\n".join(line for line in lines if line)
+
+
+def kind_of(url: str) -> SourceKind:
+    host = (urlsplit(url).hostname or "").lower()
+    for kind, hosts in _KIND_HOSTS:
+        if any(host == h or host.endswith("." + h) for h in hosts):
+            return kind
+    return "docs" if host.startswith("docs.") else "article"
+
+
+def canonical_key(url: str) -> str:
+    """One key per page: ignores scheme, ``www.``, query, fragment and arXiv version."""
+    if paper := _ARXIV_ID_RE.search(url):
+        return f"arxiv:{paper[1]}"
+    parts = urlsplit(url)
+    return (parts.hostname or "").removeprefix("www.") + parts.path.rstrip("/")
+
+
+def score_source(source: SourceText, year: int) -> float:
+    found = re.search(r"\b(?:19|20)\d{2}\b", source.published or "")
+    age = max(0, year - int(found[0])) if found else _RECENCY_YEARS / 2
+    recency = max(0.0, 1 - age / _RECENCY_YEARS)
+    penalty = 1.0 if _LISTICLE_RE.search(source.title) else 0.0
+    return _KIND_WEIGHT[source.kind] + recency - penalty
+
+
+class WebSourceFinder:
+    """``SourceFinder`` over Tavily and arXiv. Fails only if both fail."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        search: Search | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    ) -> None:
+        self._key = settings.tavily_api_key
+        self._per_query = settings.max_results_per_source
+        self._search = search or self._tavily_search
+        self._transport = transport
+        self._sleep = sleep
+
+    async def find(self, queries: Sequence[str], limit: int) -> tuple[SourceText, ...]:
+        wanted = [q.strip()[:_MAX_QUERY_CHARS] for q in queries if q.strip()]
+        found: list[SourceText] = []
+        errors: list[str] = []
+        providers = {"tavily": self._tavily, "arxiv": self._arxiv}
+        async with httpx.AsyncClient(
+            transport=self._transport, timeout=_HTTP_TIMEOUT_SECONDS
+        ) as http:
+            answers = await asyncio.gather(
+                *(provider(http, wanted) for provider in providers.values()),
+                return_exceptions=True,
+            )
+            for name, answer in zip(providers, answers, strict=True):
+                if isinstance(answer, Exception):
+                    errors.append(f"{name}: {redact(str(answer))[:200]}")
+                    log.warning("sources.search_failed", provider=name, error=errors[-1])
+                elif isinstance(answer, BaseException):
+                    raise answer
+                else:
+                    found.extend(answer)
+            if len(errors) == len(providers):
+                raise LessonStoppedError(f"every source search failed ({'; '.join(errors)})")
+            best = _rank(found)[: max(0, limit)]
+            return tuple([await self._with_full_text(http, source) for source in best])
+
+    async def _tavily(self, http: httpx.AsyncClient, queries: list[str]) -> list[SourceText]:
+        if not self._key:
+            raise LessonStoppedError("no API key configured")
+        answers = await asyncio.gather(*(self._search(q, self._per_query) for q in queries))
+        found = []
+        for raw in (hit for answer in answers for hit in answer.get("results") or []):
+            try:
+                hit = _Hit.model_validate(raw)
+                kind = kind_of(hit.url)
+            except (ValidationError, ValueError):
+                continue
+            if hit.raw_content and hit.url.startswith(("https://", "http://")):
+                found.append(
+                    _source(hit.url, hit.title or "", hit.raw_content, hit.published_date, kind)
+                )
+        return found
+
+    async def _tavily_search(self, query: str, limit: int) -> dict[str, Any]:
+        from tavily import AsyncTavilyClient
+
+        client = AsyncTavilyClient(api_key=self._key)
+        answer: dict[str, Any] = await client.search(
+            query=query, max_results=limit, include_raw_content="markdown"
+        )
+        return answer
+
+    async def _arxiv(self, http: httpx.AsyncClient, queries: list[str]) -> list[SourceText]:
+        found: list[SourceText] = []
+        for number, query in enumerate(queries):
+            if number:
+                await self._sleep(_ARXIV_DELAY_SECONDS)
+            words = [w for w in re.findall(r"[A-Za-z0-9]+", query) if w.lower() not in _STOPWORDS]
+            if not words:
+                continue
+            terms = "+AND+".join(f"all:{word}" for word in words[:_MAX_KEYWORDS])
+            url = f"{_ARXIV_API}?search_query={terms}&max_results={self._per_query}"
+            found.extend(_papers(await _get(http, f"{url}&sortBy=relevance")))
+        return found
+
+    async def _with_full_text(self, http: httpx.AsyncClient, source: SourceText) -> SourceText:
+        """arXiv has an HTML version of most recent papers; otherwise keep what we have."""
+        paper = _ARXIV_ID_RE.search(source.url)
+        if not paper:
+            return source
+        await self._sleep(_ARXIV_DELAY_SECONDS)
+        try:
+            page = await _get(http, f"https://arxiv.org/html/{paper[1]}")
+        except (httpx.HTTPError, LessonStoppedError) as exc:
+            log.info("sources.no_full_text", url=source.url, error=str(exc)[:200])
+            return source
+        # Menus and forms come before the abstract.
+        text = html_to_text(page)
+        text = text[max(0, text.find("\nAbstract\n")) :].strip()
+        if len(text) <= len(source.text):
+            return source
+        return source.model_copy(update={"text": clean_text(text)[:MAX_SOURCE_CHARS]})
+
+
+async def _get(http: httpx.AsyncClient, url: str) -> str:
+    """Download from arXiv only, following redirects only within arXiv."""
+    for _ in range(_MAX_REDIRECTS + 1):
+        parts = urlsplit(url)
+        if parts.scheme != "https" or parts.hostname not in _ARXIV_HOSTS:
+            raise LessonStoppedError("arXiv redirected somewhere else")
+        async with http.stream("GET", url) as response:
+            if response.is_redirect:
+                url = urljoin(url, response.headers.get("location", ""))
+                continue
+            response.raise_for_status()
+            body = bytearray()
+            async for chunk in response.aiter_bytes():
+                body += chunk
+                if len(body) > _MAX_DOWNLOAD_BYTES:
+                    raise LessonStoppedError("the arXiv page is too large")
+            return body.decode("utf-8", errors="replace")
+    raise LessonStoppedError("too many arXiv redirects")
+
+
+def _papers(feed: str) -> list[SourceText]:
+    papers = []
+    for entry in ElementTree.fromstring(feed).iterfind("a:entry", _ATOM):
+        url, title, summary, published = (
+            entry.findtext(f"a:{name}", "", _ATOM)
+            for name in ("id", "title", "summary", "published")
+        )
+        if paper := _ARXIV_ID_RE.search(url):
+            address = f"https://arxiv.org/abs/{paper[1]}"
+            papers.append(_source(address, title, summary, published or None, "paper"))
+    return papers
+
+
+def _source(url: str, title: str, text: str, published: str | None, kind: SourceKind) -> SourceText:
+    title = " ".join(clean_text(title).split())[:_MAX_TITLE_CHARS]
+    text = clean_text(text).strip()[:MAX_SOURCE_CHARS]
+    return SourceText(url=url, title=title, text=text, kind=kind, published=published)
+
+
+def _rank(found: list[SourceText]) -> list[SourceText]:
+    usable = [s for s in found if s.text and not _is_blocked(s.url)]
+    # The last duplicate wins, so the longest text is kept.
+    unique = {canonical_key(s.url): s for s in sorted(usable, key=lambda s: len(s.text))}
+    year = datetime.now(UTC).year
+    return sorted(unique.values(), key=lambda s: score_source(s, year), reverse=True)

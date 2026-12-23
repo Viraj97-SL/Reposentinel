@@ -42,6 +42,7 @@ from reposentinel.lessons.notebook_edit import (
 )
 from reposentinel.lessons.packages import required_packages
 from reposentinel.utils.content_safety import extract_urls, sanitise_markdown
+from reposentinel.utils.untrusted import untrusted
 
 _OUTLINE_TOKENS = 3_000
 _ANSWER_TOKENS = 8_000
@@ -106,12 +107,6 @@ _EXERCISES = SectionPlan(
 )
 
 
-def _untrusted(label: str, text: str) -> str:
-    # The text must not be able to close its own tag.
-    safe = re.sub(r"(?i)<(/?\s*untrusted)", r"&lt;\1", text)
-    return f'<untrusted name="{label}">\n{safe}\n</untrusted>'
-
-
 def _brief(placed: PlacedOrder, notes: ResearchNotes, feedback: str) -> str:
     order = placed.order
     claims = "\n".join(f"- {c.text} [{c.source_url}] quote: {c.quote!r}" for c in notes.claims)
@@ -119,11 +114,11 @@ def _brief(placed: PlacedOrder, notes: ResearchNotes, feedback: str) -> str:
     plan = order.model_dump_json(include={"title", "objectives", "prerequisites", "rationale"})
     parts = [
         f"Lesson level: {placed.home.level.value}. Folder purpose: {placed.home.purpose}.",
-        _untrusted("work order", plan),
-        _untrusted("research notes", f"{claims}\n\nSources:\n{sources}"),
+        untrusted("work order", plan),
+        untrusted("research notes", f"{claims}\n\nSources:\n{sources}"),
     ]
     if feedback:
-        parts.append("Fix these problems:\n" + _untrusted("feedback", feedback))
+        parts.append("Fix these problems:\n" + untrusted("feedback", feedback))
     return "\n\n".join(parts)
 
 
@@ -203,9 +198,9 @@ class _Writer:
             user = "\n\n".join(
                 [
                     task,
-                    _untrusted("sections to write", wanted),
-                    _untrusted("sections already written", "\n".join(done)),
-                    _untrusted("code so far", code),
+                    untrusted("sections to write", wanted),
+                    untrusted("sections already written", "\n".join(done)),
+                    untrusted("code so far", code),
                     self.brief,
                 ]
             )
@@ -265,7 +260,7 @@ class _Writer:
             f"{task}\nAnswer with cell edits. 'index' is the number shown. Use 'replace' or "
             "'insert_after', target each index once, and never replace the badge or title cell."
         )
-        user = f"{ask}\n\n{_untrusted('current lesson', numbered)}\n\n{self.brief}"
+        user = f"{ask}\n\n{untrusted('current lesson', numbered)}\n\n{self.brief}"
         plan = await self.llm.ask(_SYSTEM, user, CellEditPlan, _ANSWER_TOKENS)
         edits = [
             e.model_copy(update={"cells": tuple(self.links.cell(c) for c in e.cells)})
@@ -279,7 +274,7 @@ class _Writer:
             f"{task}\nAnswer with section edits. 'heading' is one heading line copied exactly. "
             "A section includes its subsections. Never replace the title."
         )
-        shown = _untrusted("headings", headings) + "\n\n" + _untrusted("current page", content)
+        shown = untrusted("headings", headings) + "\n\n" + untrusted("current page", content)
         plan = await self.llm.ask(
             _SYSTEM, f"{ask}\n\n{shown}\n\n{self.brief}", SectionEditPlan, _ANSWER_TOKENS
         )
@@ -360,7 +355,7 @@ async def write_lesson(
     content = await writer.draft()
     violations = writer.violations(content)
     if violations:
-        task = "Fix only these contract violations:\n" + _untrusted(
+        task = "Fix only these contract violations:\n" + untrusted(
             "violations", _listed(violations)
         )
         content = await writer.edit(content, task)

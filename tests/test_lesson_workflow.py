@@ -150,8 +150,8 @@ class Run:
     async def _trends(self) -> str:
         return "BM25 is back"
 
-    def go(self, timeout: float = 2_700) -> LessonProgress:
-        workflow = LessonWorkflow(
+    def workflow(self) -> LessonWorkflow:
+        return LessonWorkflow(
             llm=self.llm,
             usage=lambda: LLMUsage(total_tokens=1234, cost_usd=0.5),
             curriculum=load_curriculum(),
@@ -163,7 +163,9 @@ class Run:
             run_notebook=self._notebook,
             on_step=self.steps.append,
         )
-        return asyncio.run(workflow.run("focus on search", timeout))
+
+    def go(self, timeout: float = 2_700) -> LessonProgress:
+        return asyncio.run(self.workflow().run("focus on search", timeout))
 
 
 def test_new_lesson_becomes_one_ready_pull_request():
