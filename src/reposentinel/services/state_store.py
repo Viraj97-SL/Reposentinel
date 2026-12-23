@@ -28,6 +28,7 @@ _RUN_ID_CHILD_TABLES = (
     "topic_history",
     "run_metrics",
     "run_health",
+    "lesson_runs",
 )
 
 _CONNECT_ATTEMPTS = 4
@@ -163,6 +164,22 @@ CREATE TABLE IF NOT EXISTS run_health (
     verdict      VARCHAR(20) NOT NULL,
     signals_json JSONB       DEFAULT '[]',
     recorded_at  TIMESTAMP   DEFAULT NOW()
+);
+
+-- One row per lesson attempt of the v2 workflow, stopped ones included.
+CREATE TABLE IF NOT EXISTS lesson_runs (
+    lesson_id       SERIAL      PRIMARY KEY,
+    run_id          VARCHAR(36) REFERENCES pipeline_runs(run_id) ON DELETE CASCADE,
+    status          VARCHAR(20) NOT NULL,
+    pr_number       INTEGER,
+    work_order_json JSONB,
+    sources_json    JSONB       DEFAULT '[]',
+    review_json     JSONB,
+    execution_json  JSONB,
+    total_tokens    INTEGER     DEFAULT 0,
+    cost_usd        DOUBLE PRECISION DEFAULT 0,
+    error           TEXT,
+    created_at      TIMESTAMP   DEFAULT NOW()
 );
 """
 
@@ -361,6 +378,37 @@ class StateStore:
             )
             row = cur.fetchone()
         return row["output_json"] if row else None
+
+    # ------------------------------------------------------------------
+    # Lessons (v2 workflow)
+    # ------------------------------------------------------------------
+
+    def save_lesson_run(self, run_id: str, record: dict[str, Any]) -> None:
+        """Store one lesson attempt. *record* uses the column names without ``_json``."""
+
+        def encoded(key: str) -> str | None:
+            value = record.get(key)
+            return None if value is None else json.dumps(redact_value(value), default=str)
+
+        with self._cursor_tx() as cur:
+            cur.execute(
+                """INSERT INTO lesson_runs
+                       (run_id, status, pr_number, work_order_json, sources_json, review_json,
+                        execution_json, total_tokens, cost_usd, error)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                (
+                    run_id,
+                    record["status"],
+                    record.get("pr_number"),
+                    encoded("work_order"),
+                    encoded("sources"),
+                    encoded("review"),
+                    encoded("execution"),
+                    record.get("total_tokens", 0),
+                    record.get("cost_usd", 0.0),
+                    redact(record["error"]) if record.get("error") else None,
+                ),
+            )
 
     # ------------------------------------------------------------------
     # Approval tokens

@@ -1,0 +1,270 @@
+"""One lesson from idea to pull request (SPEC-001). Merging stays with a person.
+
+propose > check for duplicates > research > write > review > update index files >
+draft PR > run the notebook > ready PR. Any step may raise ``LessonStoppedError``;
+the reason is recorded and nothing falls back silently (NFR-3).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Protocol, TypeVar
+
+from reposentinel.curriculum.architect import propose
+from reposentinel.curriculum.coverage import redirect_if_covered
+from reposentinel.curriculum.models import (
+    Curriculum,
+    LessonFormat,
+    Operation,
+    PlacedOrder,
+    PlacementError,
+)
+from reposentinel.curriculum.repo_map import build_repo_map, render_repo_map
+from reposentinel.lessons.author import write_lesson
+from reposentinel.lessons.draft_pr import BRANCH_PREFIX, build_body
+from reposentinel.lessons.hub import HubSnapshot
+from reposentinel.lessons.integrator import integrate
+from reposentinel.lessons.llm import LessonLLM
+from reposentinel.lessons.models import (
+    ExecutionReport,
+    LessonDraft,
+    LessonStoppedError,
+    ResearchNotes,
+    ReviewReport,
+    RunOutcome,
+)
+from reposentinel.schemas.core import LLMUsage
+from reposentinel.utils.content_safety import slugify
+from reposentinel.utils.logging import get_logger
+
+log = get_logger(__name__)
+
+T = TypeVar("T")
+
+MAX_REPAIRS = 2
+MAX_REVISIONS = 1
+REPO_MAP_CHARS = 60_000
+_RUNNABLE = {RunOutcome.PASSED, RunOutcome.NOT_FULLY_TESTED}
+
+Research = Callable[[LessonLLM, PlacedOrder], Awaitable[ResearchNotes]]
+Review = Callable[
+    [LessonLLM, PlacedOrder, LessonDraft, ResearchNotes, str | None], Awaitable[ReviewReport]
+]
+RunNotebook = Callable[[str, str], Awaitable[ExecutionReport]]
+
+
+class Publisher(Protocol):
+    """The parts of ``DraftPR`` that the workflow uses. None of them can merge."""
+
+    def open_paths(self) -> frozenset[str]: ...
+
+    def publish(
+        self, files: dict[str, str], base_sha: str, title: str, body: str, branch: str
+    ) -> int: ...
+
+    def amend(self, pr_number: int, files: dict[str, str], expected_head: str) -> str: ...
+
+    def head_sha(self, pr_number: int) -> str: ...
+
+    def mark_ready(self, pr_number: int, body: str | None = None) -> None: ...
+
+    def mark_failed(self, pr_number: int, reason: str) -> None: ...
+
+
+@dataclass
+class LessonProgress:
+    """What has happened so far, kept so that a stopped run is still explained."""
+
+    step: str = "starting"
+    placed: PlacedOrder | None = None
+    notes: ResearchNotes | None = None
+    draft: LessonDraft | None = None
+    review: ReviewReport | None = None
+    execution: ExecutionReport | None = None
+    pr_number: int | None = None
+    ready: bool = False
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class LessonWorkflow:
+    llm: LessonLLM
+    usage: Callable[[], LLMUsage]
+    curriculum: Curriculum
+    snapshot: Callable[[], HubSnapshot]
+    trends: Callable[[], Awaitable[str]]
+    research: Research
+    review: Review
+    publisher: Publisher
+    run_notebook: RunNotebook
+    on_step: Callable[[str], None] = field(default=lambda step: None)
+
+    async def run(self, focus: str, timeout: float) -> LessonProgress:
+        """Make one lesson. Never raises for a stopped lesson: read ``error``."""
+        progress = LessonProgress()
+        try:
+            await asyncio.wait_for(self._steps(progress, focus), timeout)
+        except TimeoutError:
+            progress.error = f"the run reached its time limit while {progress.step}"
+        except (LessonStoppedError, PlacementError) as exc:
+            progress.error = f"{progress.step}: {exc}"
+        except Exception as exc:
+            log.exception("lesson.unexpected_error", step=progress.step)
+            progress.error = f"{progress.step}: {type(exc).__name__}: {exc}"
+        if progress.error:
+            log.error("lesson.stopped", step=progress.step, error=progress.error)
+            self._flag_pr(progress)
+        return progress
+
+    def _flag_pr(self, progress: LessonProgress) -> None:
+        if progress.pr_number is None or progress.error is None:
+            return
+        progress.ready = False
+        try:
+            self.publisher.mark_failed(progress.pr_number, progress.error)
+        except LessonStoppedError as exc:
+            progress.error += f"; the PR could not be marked as failed: {exc}"
+
+    def _enter(self, progress: LessonProgress, step: str) -> None:
+        progress.step = step
+        log.info("lesson.step", step=step)
+        self.on_step(step)
+
+    async def _steps(self, progress: LessonProgress, focus: str) -> None:
+        self._enter(progress, "reading the repository")
+        hub = await asyncio.to_thread(self.snapshot)
+        placed = await self._choose(progress, hub, focus)
+        original = None
+        if placed.order.operation is Operation.DEEPEN:
+            original = hub.files.get(placed.path)
+            if original is None:
+                raise LessonStoppedError(f"{placed.path} could not be read")
+
+        self._enter(progress, "researching")
+        notes = progress.notes = await self.research(self.llm, placed)
+        self._enter(progress, "writing")
+        progress.draft = await write_lesson(self.llm, placed, notes, original)
+        await self._review(progress, placed, notes, original, MAX_REVISIONS)
+
+        self._enter(progress, "opening the pull request")
+        # Not in a thread: a timeout there could leave a PR that the run never recorded.
+        number = progress.pr_number = self.publisher.publish(
+            self._files(placed, _need(progress.draft), hub),
+            hub.sha,
+            _pr_title(placed),
+            self._body(progress),
+            _branch(placed),
+        )
+        if placed.format is LessonFormat.NOTEBOOK:
+            await self._run_and_repair(progress, placed, notes, original, hub, number)
+        self._enter(progress, "asking for review")
+        await asyncio.to_thread(self.publisher.mark_ready, number, self._body(progress))
+        progress.ready = True
+
+    async def _choose(self, progress: LessonProgress, hub: HubSnapshot, focus: str) -> PlacedOrder:
+        self._enter(progress, "choosing a lesson")
+        repo_map = build_repo_map(hub.files, hub.sha, self.curriculum)
+        open_paths = await asyncio.to_thread(self.publisher.open_paths)
+        text = render_repo_map(repo_map, REPO_MAP_CHARS)
+        trends = await self.trends()
+        orders = await propose(
+            self.llm, text, repo_map, self.curriculum, focus, trends, 1, open_paths
+        )
+        progress.placed = orders[0]
+        progress.placed = await redirect_if_covered(
+            self.llm, orders[0], repo_map, self.curriculum, open_paths
+        )
+        return progress.placed
+
+    async def _review(
+        self,
+        progress: LessonProgress,
+        placed: PlacedOrder,
+        notes: ResearchNotes,
+        original: str | None,
+        revisions: int,
+    ) -> None:
+        """Review the current draft, letting the author revise it *revisions* times."""
+        while True:
+            self._enter(progress, "reviewing")
+            draft = _need(progress.draft)
+            report = progress.review = await self.review(self.llm, placed, draft, notes, original)
+            if report.passed:
+                return
+            if revisions == 0:
+                raise LessonStoppedError(f"the reviewer rejected the lesson: {_issues(report)}")
+            revisions -= 1
+            self._enter(progress, "revising")
+            progress.draft = await write_lesson(
+                self.llm, placed, notes, draft.content, _issues(report)
+            )
+
+    async def _run_and_repair(
+        self,
+        progress: LessonProgress,
+        placed: PlacedOrder,
+        notes: ResearchNotes,
+        original: str | None,
+        hub: HubSnapshot,
+        number: int,
+    ) -> None:
+        head = await asyncio.to_thread(self.publisher.head_sha, number)
+        for repairs in range(MAX_REPAIRS + 1):
+            self._enter(progress, "running the notebook")
+            report = progress.execution = await self.run_notebook(head, placed.path)
+            if report.outcome in _RUNNABLE:
+                return
+            repairable = report.outcome is RunOutcome.FAILED and report.failed_cell is not None
+            if not repairable or repairs == MAX_REPAIRS:
+                raise LessonStoppedError(f"the notebook {report.outcome.value}: {report.error}")
+            self._enter(progress, "repairing")
+            feedback = f"Cell {report.failed_cell} failed when run: {report.error}"
+            draft = _need(progress.draft)
+            progress.draft = await write_lesson(self.llm, placed, notes, draft.content, feedback)
+            # A repair changes reviewed text, so it is reviewed again, with no revision.
+            await self._review(progress, placed, notes, original, 0)
+            files = self._files(placed, progress.draft, hub)
+            head = await asyncio.to_thread(self.publisher.amend, number, files, head)
+
+    def _files(self, placed: PlacedOrder, draft: LessonDraft, hub: HubSnapshot) -> dict[str, str]:
+        return {**integrate(placed, draft, hub.texts()), placed.path: draft.content}
+
+    def _body(self, progress: LessonProgress) -> str:
+        draft = _need(progress.draft)
+        return build_body(
+            _need(progress.placed),
+            _need(progress.notes),
+            _need(progress.review),
+            progress.execution,
+            self.usage(),
+            draft.untested_notes,
+        )
+
+
+def _need(value: T | None) -> T:
+    if value is None:
+        raise LessonStoppedError("a step ran before the one it depends on")
+    return value
+
+
+def _issues(report: ReviewReport) -> str:
+    scores = (
+        f"accuracy {report.accuracy}, depth {report.depth}, "
+        f"teaching {report.teaching}, grounding {report.grounding}"
+    )
+    problems = [f"[{i.severity}] {i.location}: {i.problem} Fix: {i.fix}" for i in report.issues]
+    return "\n".join([scores, *problems])
+
+
+def _pr_title(placed: PlacedOrder) -> str:
+    verb = "add" if placed.order.operation is Operation.CREATE else "deepen"
+    return f"lesson: {verb} {placed.order.title}"
+
+
+def _branch(placed: PlacedOrder) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", slugify(placed.order.title).lower())[:50].strip("-")
+    return f"{BRANCH_PREFIX}{slug or 'lesson'}-{uuid.uuid4().hex[:8]}"

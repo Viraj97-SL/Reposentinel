@@ -172,6 +172,23 @@ class EmailGateway:
         except Exception as exc:
             log.error("email_gateway.failure_notify_failed", error=str(exc))
 
+    def send_lesson_ready(self, title: str, pr_url: str, tested: str) -> bool:
+        """Say that a lesson PR is ready. False if the email could not be sent."""
+        body = (
+            "<h3>A new lesson is ready for your review</h3>"
+            f"<p><strong>{escape(redact(title))}</strong></p>"
+            f"<p>Notebook run: {escape(tested)}</p>"
+            f'<p><a href="{escape(pr_url, quote=True)}">Open the pull request</a></p>'
+            "<p>Merging it is the approval. Nothing is merged for you.</p>"
+        )
+        subject = " ".join(f"[RepoSentinel] Lesson ready: {title}".split())[:150]
+        try:
+            self._send_html(subject, body)
+        except Exception as exc:
+            log.error("email_gateway.lesson_notify_failed", error=str(exc))
+            return False
+        return True
+
     def send_warning(self, title: str, lines: list[str]) -> None:
         """Advance notice of something that will break a future run."""
         items = "".join(f"<li>{escape(redact(line))}</li>" for line in lines)

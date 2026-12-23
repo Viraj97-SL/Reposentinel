@@ -16,7 +16,7 @@ from github.GitCommit import GitCommit
 from github.PullRequest import PullRequest
 from github.Repository import Repository
 
-from reposentinel.curriculum.models import Curriculum, PlacedOrder
+from reposentinel.curriculum.models import Curriculum, LessonFormat, PlacedOrder
 from reposentinel.curriculum.placement import is_approved_path
 from reposentinel.lessons.models import (
     ExecutionReport,
@@ -224,7 +224,7 @@ def build_body(
         _why(placed),
         _sources(notes),
         _scores(review),
-        _run_result(report, untested_notes),
+        _run_result(report, untested_notes, placed.format),
         f"## Cost\n\n{usage.total_tokens:,} tokens, about ${usage.cost_usd:.2f}",
         "Opened by RepoSentinel. A person reviews and merges; nothing merges by itself.",
     )
@@ -265,9 +265,13 @@ def _scores(review: ReviewReport) -> str:
     return "\n".join([*lines, *([""] if issues else []), *issues])
 
 
-def _run_result(report: ExecutionReport | None, untested_notes: Sequence[str]) -> str:
+def _run_result(
+    report: ExecutionReport | None, untested_notes: Sequence[str], lesson_format: LessonFormat
+) -> str:
     lines = ["## Run result", ""]
-    if report is None:
+    if lesson_format is LessonFormat.MARKDOWN:
+        lines.append("This lesson is a Markdown page, so there is no notebook to run.")
+    elif report is None:
         lines.append("pending: the notebook has not finished running.")
     else:
         lines.append(f"**{report.outcome.value}**")
