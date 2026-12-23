@@ -75,7 +75,7 @@ Causes in the code:
 - AC-17 (NFR-5): Given a run reaches its token limit, When the next model call is due, Then the call is not made and the run stops cleanly.
 - AC-18 (NFR-1): Given a run reaches 45 minutes, When a step is still going, Then the run stops, is recorded as FAILED and is emailed.
 - AC-19 (NFR-4): Given a finished run, When its record is read, Then work order, sources, review scores, run result and cost are all present.
-- AC-20 (FR-11): Given a lesson that misses an objective or claims what its code does not do, When reviewed, Then it is rejected, whatever its scores.
+- AC-20 (FR-11): Given a lesson that misses an objective or claims what its code does not do, or an exercise whose solution lacks a name it asks for, When reviewed, Then it is rejected, whatever its scores.
 - AC-21 (FR-11): Given a lesson that compares approaches, When no assert in its code checks the result, Then it is rejected. The notebook run then fails if the claim is false.
 
 ## 7. Non-functional requirements

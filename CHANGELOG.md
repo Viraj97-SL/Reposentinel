@@ -15,9 +15,11 @@ Format: Keep a Changelog. Versioning: SemVer.
 ### Changed
 - CI now also checks formatting, strict typing and leaked secrets.
 - `orchestrator.py` split into smaller modules, with no behaviour change.
+- The lesson reviewer checks what a lesson promises against its code, and rejects a comparison that no assert proves or an exercise that its solution does not answer.
 - Default model is `gemini-3.8-flash`; `gemini-2.5-pro` was retired.
 - Monitoring endpoints need `API_AUTH_TOKEN`.
 ### Fixed
+- A lesson waiting in an open pull request is not written a second time.
 - Truncated or failed model output can no longer overwrite existing files.
 - QA checks that could not run no longer count as passed.
 ### Security
