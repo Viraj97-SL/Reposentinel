@@ -14,11 +14,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import httpx
+from pydantic import AliasChoices, BaseModel, Field
 
 from reposentinel.config.settings import Settings
 from reposentinel.schemas.core import PipelineStatus
 from reposentinel.services.email_gateway import EmailGateway
-from reposentinel.services.github_client import GitHubClient
+from reposentinel.services.github_client import connect
 from reposentinel.services.llm_factory import build_chat_llm
 from reposentinel.services.preflight import github_token_warning
 from reposentinel.services.state_store import StateStore
@@ -27,6 +28,8 @@ from reposentinel.utils.redact import redact
 
 log = get_logger(__name__)
 
+# Marks these rows in pipeline_runs, so they are not taken for lesson runs.
+KEY_CHECK_WORKFLOW = "key-check"
 _RETRY_DELAYS_SECONDS = (5, 20)
 _TIMEOUT_SECONDS = 20
 _MAX_ERROR_CHARS = 300
@@ -79,7 +82,13 @@ def _attempt(
 
 
 def _github(settings: Settings) -> str | None:
-    return github_token_warning(GitHubClient(settings.github_pat, settings.github_repo_url))
+    client = connect(settings)
+    if missing := client.missing_permissions():
+        raise RuntimeError(f"the sign-in works but lacks: {', '.join(missing)}")
+    reachable = client.reachable_repos()
+    if reachable is not None and reachable > 1:
+        return f"The GitHub App can reach {reachable} repositories. Limit it to the learning repo."
+    return github_token_warning(client)
 
 
 def _model(settings: Settings) -> str | None:
@@ -88,10 +97,33 @@ def _model(settings: Settings) -> str | None:
 
 
 def _tavily(settings: Settings) -> str | None:
-    if settings.tavily_api_key:
-        headers = {"Authorization": f"Bearer {settings.tavily_api_key}"}
-        httpx.get(_TAVILY_USAGE_URL, headers=headers, timeout=_TIMEOUT_SECONDS).raise_for_status()
+    if not settings.tavily_api_key:
+        return None
+    headers = {"Authorization": f"Bearer {settings.tavily_api_key}"}
+    response = httpx.get(_TAVILY_USAGE_URL, headers=headers, timeout=_TIMEOUT_SECONDS)
+    usage = _TavilyUsage.model_validate(response.raise_for_status().json())
+    if usage.key.is_spent or usage.account.is_spent:
+        raise RuntimeError("the key works but its credits are used up")
     return None
+
+
+class _Allowance(BaseModel):
+    """Used and allowed credits. A missing limit means there is none."""
+
+    used: float = Field(0, validation_alias=AliasChoices("usage", "plan_usage"))
+    limit: float | None = Field(None, validation_alias=AliasChoices("limit", "plan_limit"))
+    extra_used: float = Field(0, validation_alias="paygo_usage")
+    extra_limit: float | None = Field(None, validation_alias="paygo_limit")
+
+    @property
+    def is_spent(self) -> bool:
+        left = (self.extra_limit or 0) - self.extra_used
+        return self.limit is not None and self.used >= self.limit and left <= 0
+
+
+class _TavilyUsage(BaseModel):
+    key: _Allowance
+    account: _Allowance
 
 
 def _youtube(settings: Settings) -> str | None:
@@ -136,7 +168,7 @@ def _store(store: StateStore, failed: list[str], warnings: list[str]) -> bool:
     run_id = str(uuid.uuid4())
     try:
         store.connect()
-        store.create_run(run_id, config_snapshot={"workflow": "key-check"})
+        store.create_run(run_id, config_snapshot={"workflow": KEY_CHECK_WORKFLOW})
         store.log_event(run_id, "key_check", {"failed": failed, "warnings": warnings})
         status = PipelineStatus.FAILED if failed else PipelineStatus.COMPLETED
         store.update_run_status(run_id, status, "key check", "; ".join(failed) or None)

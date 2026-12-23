@@ -5,19 +5,43 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from github import Auth, Github, GithubException, UnknownObjectException
+from github import Auth, Github, GithubException, GithubIntegration, UnknownObjectException
 from github.Repository import Repository
 
+from reposentinel.config.settings import Settings
 from reposentinel.utils.logging import get_logger
 
 log = get_logger(__name__)
 
 
+_NO_SUCH_COMMIT = "0123456789" * 4
+_UNPROCESSABLE = 422
+# Nothing else is asked for, even if the App was given more.
+_APP_PERMISSIONS = {
+    "contents": "write",
+    "pull_requests": "write",
+    "actions": "read",
+    "metadata": "read",
+}
+
+
+def connect(settings: Settings) -> GitHubClient:
+    """Sign in as the GitHub App if it is set up, otherwise with the personal token."""
+    app = None
+    if settings.uses_github_app:
+        # Some dashboards store line breaks as the two characters "\\n".
+        key = settings.github_app_private_key.replace("\\n", "\n")
+        app = Auth.AppAuth(settings.github_app_id, key)
+    return GitHubClient(settings.github_pat, settings.github_repo_url, app)
+
+
 class GitHubClient:
     """Thin, retry-aware wrapper around PyGithub for repo operations."""
 
-    def __init__(self, token: str, repo_url: str) -> None:
-        self._g = Github(auth=Auth.Token(token), per_page=100, timeout=30)
+    def __init__(self, token: str, repo_url: str, app: Auth.AppAuth | None = None) -> None:
+        self._token = token
+        self._app = app
+        self._client: Github | None = None
         parts = repo_url.rstrip("/").removesuffix(".git").split("/")
         self._repo_name = f"{parts[-2]}/{parts[-1]}"
         self._repo: Repository | None = None
@@ -25,9 +49,58 @@ class GitHubClient:
     @property
     def repo(self) -> Repository:
         if self._repo is None:
-            self._repo = self._g.get_repo(self._repo_name)
-            log.info("github.repo_loaded", repo=self._repo_name)
+            self._repo = self._github().get_repo(self._repo_name)
+            log.info("github.repo_loaded", repo=self._repo_name, app=self._app is not None)
         return self._repo
+
+    def _github(self) -> Github:
+        if self._client is None:
+            self._client = Github(auth=self._auth(), per_page=100, timeout=30)
+        return self._client
+
+    def _auth(self) -> Auth.Auth:
+        """An App token lasts an hour, and PyGithub renews it when needed."""
+        if self._app is None:
+            return Auth.Token(self._token)
+        owner, name = self._repo_name.split("/")
+        installation = GithubIntegration(auth=self._app).get_repo_installation(owner, name)
+        return Auth.AppInstallationAuth(self._app, installation.id, _APP_PERMISSIONS)
+
+    def reachable_repos(self) -> int | None:
+        """How many repositories the App can reach, or None for a personal token."""
+        if self._app is None:
+            return None
+        _, data = self.repo.requester.requestJsonAndCheck("GET", "/installation/repositories")
+        return int(data["total_count"])
+
+    def missing_permissions(self) -> list[str]:
+        """What publishing needs and this sign-in lacks, found without creating anything.
+
+        Any token can read a public repository, so reading proves little. These requests
+        name things that do not exist: 422 means GitHub would have allowed a real one.
+        """
+        probes = {
+            "Contents (write)": (
+                f"{self.repo.url}/git/refs",
+                {"ref": "refs/heads/reposentinel/permission-check", "sha": _NO_SUCH_COMMIT},
+            ),
+            "Pull requests (write)": (
+                f"{self.repo.url}/pulls",
+                {
+                    "title": "permission check",
+                    "head": "reposentinel/no-such-branch",
+                    "base": self.repo.default_branch,
+                },
+            ),
+        }
+        missing = []
+        for name, (url, body) in probes.items():
+            status, _, _ = self.repo.requester.requestJson("POST", url, input=body)
+            if status in (401, 403, 404):
+                missing.append(name)
+            elif status != _UNPROCESSABLE:
+                raise RuntimeError(f"unexpected answer {status} while checking {name}")
+        return missing
 
     def token_expiry(self) -> datetime | None:
         """When the PAT expires, or None if GitHub did not say (no expiry set)."""
@@ -142,7 +215,7 @@ class GitHubClient:
     def search_repositories(self, query: str, max_results: int = 5) -> list[dict[str, Any]]:
         """Search public GitHub repositories matching *query*."""
         try:
-            results = self._g.search_repositories(query=query, sort="stars", order="desc")
+            results = self._github().search_repositories(query=query, sort="stars", order="desc")
             items = []
             # `results[:max_results]` looked equivalent but isn't: PaginatedList
             # slicing fetches pages lazily and indexes into them internally, and

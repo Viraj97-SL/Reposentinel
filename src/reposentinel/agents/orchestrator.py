@@ -34,7 +34,7 @@ from reposentinel.config.settings import get_settings
 from reposentinel.schemas.core import PipelineStatus
 from reposentinel.schemas.pipeline_state import PipelineState
 from reposentinel.services.email_gateway import EmailGateway
-from reposentinel.services.github_client import GitHubClient
+from reposentinel.services.github_client import connect
 from reposentinel.services.key_check import run_key_check
 from reposentinel.services.memory_store import MemoryStore
 from reposentinel.services.ml_scorer import MLScorer
@@ -77,7 +77,7 @@ class Orchestrator(PipelineGraph, PublishResume, LessonRuns):
             )
         self._store = StateStore(self._s.database_url)
         self._memory = MemoryStore(self._s.database_url)
-        self._gh = GitHubClient(self._s.github_pat, self._s.github_repo_url)
+        self._gh = connect(self._s)
         check_github_auth(self._gh)
         self._email = EmailGateway(self._s, self._store)
         self._ml_scorer = MLScorer(self._store)

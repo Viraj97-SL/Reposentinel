@@ -10,12 +10,12 @@ Three separate changes, each its own pull request, in order of value.
 
 ## Tasks
 - [x] T1 Midweek key check (FR-1, FR-2, NFR-1, NFR-2): `services/key_check.py`, `RUN_MODE`, then the Railway schedule
-- [ ] T2 GitHub App sign-in with the personal token as fallback (FR-3): `services/github_client.py`, `settings`, `preflight`
+- [x] T2 GitHub App sign-in with the personal token as fallback (FR-3): `services/github_client.py`, `settings`, `preflight`
 - [ ] T3 Continue a lesson after a failure (FR-4): saved progress in Postgres, kept 90 days
 
 ## Data and API changes
 - `RUN_MODE`: `auto` (default: checks on Wednesday, a full run on other days), `run` or `check`.
-- T2: `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`, `GITHUB_APP_PRIVATE_KEY`.
+- T2: `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`. The installation ID in the spec is looked up instead, so there is one less value to copy.
 - T3: one new table. Nothing existing changes.
 
 ## Risks
