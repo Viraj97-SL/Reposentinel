@@ -16,7 +16,7 @@ from reposentinel.lessons.notebook_edit import build_notebook
 from reposentinel.lessons.resume import CONTINUE_WITHIN, SavedLesson
 from reposentinel.schemas.core import LLMUsage
 from tests.test_lesson_run import runs
-from tests.test_lesson_workflow import BAD, FAIL, NEW, PASS, RAG, Run, order
+from tests.test_lesson_workflow import BAD, FAIL, GOOD, NEW, PASS, RAG, Run, order
 
 
 def failed_at_publishing(
@@ -161,7 +161,21 @@ def test_an_outage_while_revising_keeps_the_work() -> None:
     result = first.go()
     assert result.step == "revising" and not result.is_rejected
     saved = first.saves[-1]
-    assert saved is not None and saved.draft is not None and saved.review is None
+    assert saved is not None and saved.draft is not None and saved.review == BAD
+
+
+def test_a_rejected_draft_is_revised_and_not_simply_reviewed_again() -> None:
+    """FR-11: live run 7 passed the draft that run 6 had rejected, by asking once more."""
+    first = Run(reviews=(BAD,))
+    first.llm.answers[CellEditPlan] = []
+    first.go()
+    saved = first.saves[-1]
+    assert saved is not None and saved.review == BAD
+    run = second_run(SavedLesson.model_validate_json(saved.model_dump_json()))
+    run.reviews = [GOOD]
+    assert run.go().ready and run.reviews == []
+    assert "wrong idf" in run.llm.prompts[0]
+    assert saved.draft is not None and run.compared[0][0] != saved.draft.content
 
 
 def test_an_outage_before_continuing_keeps_the_saved_lesson() -> None:

@@ -136,7 +136,7 @@ class LessonWorkflow:
                 original_hash=progress.original_hash,
                 notes=progress.notes,
                 draft=progress.draft,
-                review=progress.review if progress.review and progress.review.passed else None,
+                review=progress.review,
                 runs=progress.runs + 1,
                 usage=self.usage() + progress.earlier,
                 fixes=progress.fixes,
@@ -207,7 +207,7 @@ class LessonWorkflow:
             self._enter(progress, "writing")
             progress.draft = await write_lesson(self.llm, placed, notes, original)
             self._save(progress)
-        if progress.review is None:
+        if progress.review is None or not progress.review.passed:
             await self._review(progress, placed, notes, original, MAX_REVISIONS)
             self._save(progress)
 
@@ -265,12 +265,17 @@ class LessonWorkflow:
         *reviewed* is a version that already passed: only what changed since is new.
         """
         rescans = revisions
+        # An earlier run may have stopped before it could revise what was rejected.
+        rejected = progress.review if progress.review and not progress.review.passed else None
         while True:
             self._enter(progress, "reviewing")
             draft = _need(progress.draft)
             problem = self._outdated_left(progress, draft, original)
             if problem is None:
-                report = await self.review(self.llm, placed, draft, notes, reviewed or original)
+                report = rejected or await self.review(
+                    self.llm, placed, draft, notes, reviewed or original
+                )
+                rejected = None
                 progress.review = report
                 if report.passed:
                     return
@@ -285,6 +290,7 @@ class LessonWorkflow:
                 raise LessonStoppedError(problem)
             self._enter(progress, "revising")
             progress.draft = await write_lesson(self.llm, placed, notes, draft.content, problem)
+            progress.review = None
 
     def _outdated_left(
         self, progress: LessonProgress, draft: LessonDraft, original: str | None

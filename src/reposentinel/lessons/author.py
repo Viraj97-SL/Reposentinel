@@ -268,7 +268,8 @@ class _Writer:
         )
         ask = (
             f"{task}\nAnswer with cell edits. 'index' is the number shown. Use 'replace' or "
-            "'insert_after', target each index once, and never replace the badge or title cell."
+            "'insert_after', target each index once, and never replace the badge cell. To correct "
+            "the overview, replace its cell and keep the '# ' title line exactly as it is."
         )
         user = f"{ask}\n\n{untrusted('current lesson', numbered)}\n\n{self.brief}"
         plan = await self.llm.ask(_SYSTEM, user, CellEditPlan, _ANSWER_TOKENS)

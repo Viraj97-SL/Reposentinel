@@ -28,7 +28,7 @@ class SavedLesson(Frozen):
     original_hash: str | None = None
     notes: ResearchNotes | None = None
     draft: LessonDraft | None = None
-    # Only a review that passed is saved.
+    # One that failed is kept too: the next run revises the draft, and does not just ask again.
     review: ReviewReport | None = None
     runs: int = 1
     usage: LLMUsage = LLMUsage()

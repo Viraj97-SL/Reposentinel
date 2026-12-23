@@ -250,8 +250,18 @@ def _check_cell_targets(cells: Sequence[dict[str, Any]], edits: Sequence[CellEdi
         if edit.index in seen:
             raise LessonStoppedError(f"cell {edit.index} is targeted more than once")
         if edit.action == "replace" and edit.index in protected:
-            raise LessonStoppedError(f"cell {edit.index} holds the badge or title")
+            _check_title_kept(cells[edit.index], edit)
         seen.add(edit.index)
+
+
+def _check_title_kept(old: dict[str, Any], edit: CellEdit) -> None:
+    """The text under the title may be corrected. The badge and the title stay."""
+    lines = "".join(old["source"]).split("\n")
+    title = next((lines[index].strip() for index, level in _headings(lines) if level == 1), None)
+    new = edit.cells[0]
+    is_kept = new.kind == "markdown" and new.source.lstrip().split("\n")[0].strip() == title
+    if title is None or not is_kept or _BADGE_MARK in "".join(lines):
+        raise LessonStoppedError(f"cell {edit.index} holds the badge or title")
 
 
 def _new_ids(cells: Sequence[dict[str, Any]]) -> Any:
