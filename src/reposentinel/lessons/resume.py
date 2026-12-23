@@ -1,0 +1,47 @@
+"""Finished steps of a lesson, so that a later run can continue it (SPEC-002, FR-4)."""
+
+from __future__ import annotations
+
+import hashlib
+
+from reposentinel.curriculum.models import Curriculum, Frozen, PlacedOrder, PlacementError
+from reposentinel.curriculum.placement import place
+from reposentinel.curriculum.repo_map import build_repo_map
+from reposentinel.lessons.hub import HubSnapshot
+from reposentinel.lessons.models import LessonDraft, ResearchNotes, ReviewReport
+from reposentinel.schemas.core import LLMUsage
+
+# The first run and one more: a lesson that fails twice needs a new idea.
+MAX_RUNS = 2
+
+
+class SavedLesson(Frozen):
+    placed: PlacedOrder
+    # The lesson being deepened, as it was. The draft contains a copy of it.
+    original_hash: str | None = None
+    notes: ResearchNotes | None = None
+    draft: LessonDraft | None = None
+    # Only a review that passed is saved.
+    review: ReviewReport | None = None
+    runs: int = 1
+    usage: LLMUsage = LLMUsage()
+
+
+def content_hash(text: str | None) -> str | None:
+    return None if text is None else hashlib.sha256(text.encode()).hexdigest()
+
+
+def reason_not_to_continue(
+    saved: SavedLesson, hub: HubSnapshot, curriculum: Curriculum, open_paths: frozenset[str]
+) -> str | None:
+    """Why *saved* no longer fits the repository, or None if it still does."""
+    if saved.original_hash != content_hash(hub.files.get(saved.placed.path)):
+        return "the lesson's file changed since"
+    try:
+        repo_map = build_repo_map(hub.files, hub.sha, curriculum)
+        now = place(saved.placed.order, repo_map, curriculum, open_paths)
+    except PlacementError as exc:
+        return str(exc)
+    if now.path != saved.placed.path:
+        return f"it would now belong at {now.path}"
+    return None

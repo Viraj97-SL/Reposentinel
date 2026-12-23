@@ -55,3 +55,20 @@ def test_lesson_record_is_complete_and_goes_with_its_run(store: StateStore) -> N
     assert ready["review_json"] and ready["execution_json"] and ready["cost_usd"] == 0.5
     assert stopped["error"] == "no sources" and stopped["work_order_json"] is None
     assert left["n"] == 0
+
+
+def test_saved_steps_are_replaced_and_used_once(store: StateStore) -> None:
+    """SPEC-002 AC-5."""
+    store.take_lesson_progress(15)
+    old, new = str(uuid.uuid4()), str(uuid.uuid4())
+    for run_id in (old, new):
+        store.create_run(run_id, {"workflow": "v2"})
+        store.save_lesson_progress(run_id, '{"step": 1}')
+    store.save_lesson_progress(new, '{"step": 2}')
+    assert store.take_lesson_progress(15) == {"step": 2}
+    assert store.take_lesson_progress(15) is None
+    store.save_lesson_progress(new, '{"step": 3}')
+    assert store.take_lesson_progress(0) is None
+    store.save_lesson_progress(new, '{"step": 4}')
+    store.save_lesson_progress(new, None)
+    assert store.take_lesson_progress(15) is None

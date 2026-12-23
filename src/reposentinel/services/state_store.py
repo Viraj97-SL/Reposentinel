@@ -29,6 +29,7 @@ _RUN_ID_CHILD_TABLES = (
     "run_metrics",
     "run_health",
     "lesson_runs",
+    "lesson_progress",
 )
 
 _CONNECT_ATTEMPTS = 4
@@ -189,6 +190,13 @@ CREATE TABLE IF NOT EXISTS lesson_runs (
     cost_usd        DOUBLE PRECISION DEFAULT 0,
     error           TEXT,
     created_at      TIMESTAMP   DEFAULT NOW()
+);
+
+-- Finished steps of a lesson that has no pull request yet. Goes with its run.
+CREATE TABLE IF NOT EXISTS lesson_progress (
+    run_id     VARCHAR(36) PRIMARY KEY REFERENCES pipeline_runs(run_id) ON DELETE CASCADE,
+    saved_json JSONB       NOT NULL,
+    updated_at TIMESTAMP   DEFAULT NOW()
 );
 """
 
@@ -418,6 +426,32 @@ class StateStore:
                     redact(record["error"]) if record.get("error") else None,
                 ),
             )
+
+    def save_lesson_progress(self, run_id: str, saved_json: str | None) -> None:
+        """Replace the saved steps of this run, or remove them when *saved_json* is None."""
+        with self._cursor_tx() as cur:
+            if saved_json is None:
+                cur.execute("DELETE FROM lesson_progress WHERE run_id = %s", (run_id,))
+                return
+            cur.execute(
+                """INSERT INTO lesson_progress (run_id, saved_json) VALUES (%s, %s)
+                   ON CONFLICT (run_id) DO UPDATE
+                   SET saved_json = EXCLUDED.saved_json, updated_at = NOW()""",
+                (run_id, saved_json),
+            )
+
+    def take_lesson_progress(self, max_age_days: int) -> dict[str, Any] | None:
+        """The newest saved lesson. All saved lessons are removed, so none is used twice."""
+        with self._cursor_tx() as cur:
+            cur.execute(
+                """DELETE FROM lesson_progress
+                   RETURNING saved_json, updated_at,
+                             updated_at > NOW() - make_interval(days => %s) AS is_recent""",
+                (max_age_days,),
+            )
+            rows = [row for row in cur.fetchall() if row["is_recent"]]
+        newest = max(rows, key=lambda row: row["updated_at"], default=None)
+        return dict(newest["saved_json"]) if newest else None
 
     # ------------------------------------------------------------------
     # Approval tokens

@@ -25,6 +25,7 @@ from reposentinel.lessons.models import (
     RunOutcome,
 )
 from reposentinel.lessons.notebook_edit import build_notebook, read_cells
+from reposentinel.lessons.resume import SavedLesson
 from reposentinel.lessons.workflow import LessonProgress, LessonWorkflow
 from reposentinel.schemas.core import LLMUsage
 from tests.test_integrator import hub
@@ -136,6 +137,8 @@ class Run:
         self.heads: list[str] = []
         self.steps: list[str] = []
         self.research = research or self._research
+        self.saves: list[SavedLesson | None] = []
+        self.saved: SavedLesson | None = None
         self.files: dict[str, str | None] = {**hub(), RAG: old_notebook(), "x.png": None}
 
     async def _research(self, llm, placed):
@@ -163,6 +166,8 @@ class Run:
             publisher=self.publisher,
             run_notebook=self._notebook,
             on_step=self.steps.append,
+            save=self.saves.append,
+            saved=self.saved,
         )
 
     def go(self, timeout: float = 2_700) -> LessonProgress:
