@@ -10,6 +10,7 @@ from typing import Any
 import psycopg2
 import psycopg2.extras
 
+from reposentinel.services.state_store import connect_with_retry
 from reposentinel.utils.logging import get_logger
 
 log = get_logger(__name__)
@@ -31,7 +32,7 @@ class MemoryStore:
     # ------------------------------------------------------------------
 
     def connect(self) -> None:
-        self._conn = psycopg2.connect(self._url)
+        self._conn = connect_with_retry(self._url)
         self._conn.autocommit = False
 
     def initialise_schema(self) -> None:
@@ -216,6 +217,10 @@ class MemoryStore:
                     human_approved,
                 ),
             )
+
+    def mark_human_approved(self, run_id: str) -> None:
+        with self._cursor_tx() as cur:
+            cur.execute("UPDATE run_metrics SET human_approved=TRUE WHERE run_id=%s", (run_id,))
 
     def get_historical_quality(self, limit: int = 20) -> list[dict[str, Any]]:
         sql = """

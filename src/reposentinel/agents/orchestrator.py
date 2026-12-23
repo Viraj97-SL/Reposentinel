@@ -11,13 +11,14 @@ Entry point: ``python -m reposentinel.agents.orchestrator``
 from __future__ import annotations
 
 import asyncio
+import sys
 import traceback
 import uuid
 from datetime import datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 from langgraph.graph import END, StateGraph
-from typing_extensions import TypedDict
 
 from reposentinel.agents.content_scout import ContentScoutAgent
 from reposentinel.agents.memory_update import MemoryUpdateAgent
@@ -33,12 +34,20 @@ from reposentinel.schemas.core import (
     ApprovalStatus,
     PipelineStatus,
 )
+from reposentinel.schemas.pipeline_state import PipelineState
 from reposentinel.services.email_gateway import EmailGateway
 from reposentinel.services.github_client import GitHubClient
 from reposentinel.services.memory_store import MemoryStore
 from reposentinel.services.ml_scorer import MLScorer
-from reposentinel.services.preflight import check_github_auth, validate_settings
+from reposentinel.services.preflight import (
+    check_github_auth,
+    check_llm,
+    github_token_warning,
+    validate_settings,
+)
+from reposentinel.services.run_health import RunVerdict
 from reposentinel.services.run_health import evaluate as evaluate_run_health
+from reposentinel.services.startup_report import report_startup_failure
 from reposentinel.services.state_store import StateStore
 from reposentinel.utils.logging import (
     bind_run_context,
@@ -46,35 +55,10 @@ from reposentinel.utils.logging import (
     configure_logging,
     get_logger,
 )
+from reposentinel.utils.markdown_guard import rendered_urls
+from reposentinel.utils.redact import register_secrets
 
 log = get_logger(__name__)
-
-
-# ---------------------------------------------------------------------------
-# LangGraph pipeline state
-# ---------------------------------------------------------------------------
-
-class PipelineState(TypedDict):
-    run_id: str
-    repo_url: str
-    target_branch: str
-    # Per-agent outputs (all Optional until the agent runs)
-    prior_knowledge: dict[str, Any] | None
-    run_plan: dict[str, Any] | None            # PlannerAgent
-    repo_analyst_data: dict[str, Any] | None
-    content_scout_data: dict[str, Any] | None
-    synthesis_data: dict[str, Any] | None
-    validation_data: dict[str, Any] | None
-    approval_status: str | None
-    publisher_data: dict[str, Any] | None
-    post_run_analysis: dict[str, Any] | None   # PostRunAnalystAgent
-    # Accumulated metrics
-    agent_timings_ms: dict[str, int]
-    total_tokens: int
-    # Control
-    retry_count: int
-    error: str | None
-    status: str
 
 
 # ---------------------------------------------------------------------------
@@ -130,17 +114,22 @@ class Orchestrator:
         workflow.add_node("synthesize", self._node_synthesize)
         workflow.add_node("validate", self._node_validate)
         workflow.add_node("await_approval", self._node_await_approval)
-        workflow.add_node("publish", self._node_publish)
-        workflow.add_node("update_memory", self._node_update_memory)
         workflow.add_node("post_run_analyst", self._node_post_run_analyst)
         workflow.add_node("handle_failure", self._node_handle_failure)
 
         workflow.set_entry_point("load_memory")
         workflow.add_edge("load_memory", "plan")
         workflow.add_edge("plan", "analyze_repo")
-        workflow.add_edge("analyze_repo", "scout_content")
-        workflow.add_edge("scout_content", "synthesize")
-        workflow.add_edge("synthesize", "validate")
+        # Stop at the node that failed. Carrying on with empty data is what
+        # turned a dead API key into "QA validation failed, score 0.0".
+        for node, next_node in (
+            ("analyze_repo", "scout_content"),
+            ("scout_content", "synthesize"),
+            ("synthesize", "validate"),
+        ):
+            workflow.add_conditional_edges(
+                node, self._route_on_error, {"continue": next_node, "fail": "handle_failure"}
+            )
 
         workflow.add_conditional_edges(
             "validate",
@@ -152,10 +141,9 @@ class Orchestrator:
             },
         )
 
+        # Publishing resumes in the API process: see publish_approved_run.
         workflow.add_edge("await_approval", END)
 
-        workflow.add_edge("publish", "update_memory")
-        workflow.add_edge("update_memory", "post_run_analyst")
         workflow.add_edge("post_run_analyst", END)
         workflow.add_edge("handle_failure", "post_run_analyst")
 
@@ -282,6 +270,10 @@ class Orchestrator:
         try:
             output = await self._synthesis.execute(ctx)
             self._save_output(state["run_id"], output, ctx.payload)
+            if not output.data.get("generated_files"):
+                found = len((state.get("content_scout_data") or {}).get("discovered_content", []))
+                gaps = len(analyst_data.get("gap_analysis", []))
+                raise RuntimeError(f"No content generated ({gaps} gaps, {found} resources found)")
             elapsed = int((asyncio.get_event_loop().time() - t0) * 1000)
             return {
                 "synthesis_data": output.data,
@@ -353,12 +345,21 @@ class Orchestrator:
         summary = {
             "change_count": len(vdata.get("generated_files", {})),
             "highlights": [e.get("summary", "") for e in change_manifest[:3]],
+            "files": sorted(vdata.get("generated_files", {})),
+            "linked_sites": self._linked_sites(vdata.get("generated_files", {})),
+            "skipped": (state.get("synthesis_data") or {}).get("skipped_files", []),
             "total_tokens": state.get("total_tokens", 0),
         }
         self._update_status(state["run_id"], PipelineStatus.AWAITING_APPROVAL, "email_gateway")
         self._email.send_approval_email(state["run_id"], summary, quality_score)
         log.info("pipeline.awaiting_human_approval", run_id=state["run_id"], ttl_hours=self._s.approval_ttl_hours)
         return {"approval_status": ApprovalStatus.PENDING.value}
+
+    @staticmethod
+    def _linked_sites(files: dict[str, str]) -> list[str]:
+        """External hosts the proposal links to, so an odd one stands out."""
+        urls = {url for content in files.values() for url in rendered_urls(content)}
+        return sorted({urlsplit(url).netloc or url for url in urls})
 
     async def _node_publish(self, state: PipelineState) -> dict:
         vdata = state.get("validation_data") or {}
@@ -384,39 +385,13 @@ class Orchestrator:
         except Exception as exc:
             return self._error_state(state, exc)
 
-    async def _node_update_memory(self, state: PipelineState) -> dict:
-        if not self._s.memory_enabled:
-            return {}
-        vdata = state.get("validation_data") or {}
-        scout_data = state.get("content_scout_data") or {}
-        analyst_data = state.get("repo_analyst_data") or {}
-        payload = {
-            "validation_data": vdata,
-            "publisher_data": state.get("publisher_data") or {},
-            "content_scout_data": scout_data,
-            "improvement_plan": analyst_data.get("improvement_plan", []),
-            "agent_timings_ms": state.get("agent_timings_ms", {}),
-            "total_tokens": state.get("total_tokens", 0),
-            "human_approved": True,
-        }
-        ctx = self._make_context(state, payload=payload)
-        try:
-            output = await self._memory_update.execute(ctx)
-            log.info(
-                "orchestrator.memory_updated",
-                run_id=state["run_id"],
-                topics=len(output.data.get("topics_written", [])),
-            )
-        except Exception as exc:
-            log.warning("orchestrator.memory_update_failed", error=str(exc))
-        return {}
-
     async def _node_post_run_analyst(self, state: PipelineState) -> dict:
         # Health is independent of memory_enabled -- it's a diagnostic
         # record of this run, not a cross-run learning signal, and must be
         # recorded even when memory is off.
         health = self._record_run_health(state)
-        if not health.is_healthy:
+        # FAILED runs were already emailed by handle_failure.
+        if health.verdict == RunVerdict.DEGRADED:
             self._email.send_degraded_notification(state["run_id"], health)
 
         if not self._s.memory_enabled:
@@ -445,6 +420,13 @@ class Orchestrator:
         except Exception as exc:
             log.warning("orchestrator.post_run_analyst_failed", error=str(exc))
             return {}
+        finally:
+            # POST_ANALYZING is a phase, not an outcome. Left as the last write
+            # it hid whether a run had succeeded, and retention (which only
+            # deletes finished runs) never matched these rows.
+            outcome = state.get("status")
+            if outcome in (PipelineStatus.COMPLETED.value, PipelineStatus.FAILED.value):
+                self._update_status(state["run_id"], PipelineStatus(outcome))
 
     def _record_run_health(self, state: PipelineState):
         """Evaluate and persist this run's health verdict. Best-effort: a
@@ -489,11 +471,15 @@ class Orchestrator:
         log.error("pipeline.failed", run_id=state["run_id"], error=error)
         self._update_status(state["run_id"], PipelineStatus.FAILED, error_log=error)
         self._email.send_failure_notification(state["run_id"], error)
-        return {"status": PipelineStatus.FAILED.value}
+        return {"status": PipelineStatus.FAILED.value, "error": error}
 
     # ------------------------------------------------------------------
     # Routing
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _route_on_error(state: PipelineState) -> str:
+        return "fail" if state.get("error") else "continue"
 
     def _route_after_validation(self, state: PipelineState) -> str:
         if state.get("error"):
@@ -632,8 +618,23 @@ class Orchestrator:
     # Public entry points
     # ------------------------------------------------------------------
 
+    def _mark_approved(self, run_id: str) -> None:
+        if not self._s.memory_enabled:
+            return
+        try:
+            self._memory.mark_human_approved(run_id)
+        except Exception as exc:
+            log.warning("orchestrator.mark_approved_failed", error=str(exc))
+
+    def send_startup_warnings(self) -> None:
+        """Email problems that do not stop this run but will stop a later one."""
+        warning = github_token_warning(self._gh)
+        if warning:
+            log.warning("preflight.github_token_expiring", detail=warning)
+            self._email.send_warning("GitHub token expires soon", [warning])
+
     async def publish_approved_run(self, run_id: str) -> None:
-        """Resume an approved run: publish + update_memory + post_run_analyst."""
+        """Resume an approved run: publish, then post_run_analyst."""
         bind_run_context(run_id)
         try:
             self._prepare_connections()
@@ -647,6 +648,10 @@ class Orchestrator:
             analyst_data = self._store.get_agent_output(run_id, "repo_analyst") or {}
             scout_data = self._store.get_agent_output(run_id, "content_scout") or {}
             planner_data = self._store.get_agent_output(run_id, "planner") or {}
+            # The stored QA output has no change_manifest (see _node_validate);
+            # without it the PR's change table and the run metrics were empty.
+            synthesis_data = self._store.get_agent_output(run_id, "synthesis_engine") or {}
+            vdata = {**vdata, "change_manifest": synthesis_data.get("change_manifest", [])}
 
             state: PipelineState = {
                 "run_id": run_id,
@@ -656,7 +661,7 @@ class Orchestrator:
                 "run_plan": planner_data,
                 "repo_analyst_data": analyst_data,
                 "content_scout_data": scout_data,
-                "synthesis_data": None,
+                "synthesis_data": synthesis_data,
                 "validation_data": vdata,
                 "approval_status": ApprovalStatus.APPROVED.value,
                 "publisher_data": None,
@@ -672,11 +677,14 @@ class Orchestrator:
             result = await self._node_publish(state)
             if result.get("error"):
                 log.error("orchestrator.publish_failed_on_resume", run_id=run_id, error=result["error"])
-                state = {**state, **result}
+                state = {**state, **result}  # type: ignore[typeddict-item]
+                state = {**state, **await self._node_handle_failure(state)}  # type: ignore[typeddict-item]
                 await self._node_post_run_analyst(state)
             else:
                 state = {**state, **result}
-                await self._node_update_memory(state)
+                # Learnings were stored before the approval email; writing them
+                # again here would count every topic and source twice.
+                self._mark_approved(run_id)
                 await self._node_post_run_analyst(state)
                 log.info(
                     "orchestrator.publish_resumed_ok",
@@ -688,8 +696,8 @@ class Orchestrator:
             self._memory.close()
             clear_run_context()
 
-    async def run(self) -> None:
-        """Execute one full pipeline run."""
+    async def run(self) -> bool:
+        """Execute one full pipeline run. Returns False if it failed."""
         run_id = str(uuid.uuid4())
         bind_run_context(run_id)
 
@@ -727,21 +735,24 @@ class Orchestrator:
 
             log.info("pipeline.started", run_id=run_id, repo=self._s.github_repo_url)
 
-            await asyncio.wait_for(
+            final_state = await asyncio.wait_for(
                 self._app.ainvoke(initial_state),
                 timeout=self._s.global_timeout_minutes * 60,
             )
+            return final_state.get("status") != PipelineStatus.FAILED.value
 
         except TimeoutError:
             log.error("pipeline.timeout", run_id=run_id)
             self._update_status(run_id, PipelineStatus.FAILED, error_log="Global timeout exceeded")
             self._email.send_failure_notification(run_id, "Pipeline timed out")
+            return False
         except Exception as exc:
             tb = traceback.format_exc()
             log.error("pipeline.unhandled_error", run_id=run_id, error=str(exc), traceback=tb)
             self._update_status(run_id, PipelineStatus.FAILED, error_log=str(exc))
             self._store.log_event(run_id, "unhandled_error", {"error": str(exc), "traceback": tb})
             self._email.send_failure_notification(run_id, str(exc))
+            return False
         finally:
             self._store.close()
             self._memory.close()
@@ -752,7 +763,20 @@ class Orchestrator:
 # CLI entry point
 # ---------------------------------------------------------------------------
 
-if __name__ == "__main__":
+def main() -> int:
+    """Run once; the exit code tells the scheduler whether it worked."""
     configure_logging()
-    orchestrator = Orchestrator()
-    asyncio.run(orchestrator.run())
+    settings = get_settings()
+    register_secrets(settings.secret_values())
+    try:
+        orchestrator = Orchestrator()
+        check_llm(settings)
+    except Exception as exc:
+        report_startup_failure(settings, str(exc))
+        return 1
+    orchestrator.send_startup_warnings()
+    return 0 if asyncio.run(orchestrator.run()) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

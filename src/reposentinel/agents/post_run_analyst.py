@@ -14,6 +14,7 @@ from reposentinel.config.settings import Settings
 from reposentinel.schemas.core import AgentContext, AgentOutput, AgentStatus, LLMUsage
 from reposentinel.services.llm_factory import build_chat_llm, extract_usage
 from reposentinel.services.memory_store import MemoryStore
+from reposentinel.utils.llm_output import parse_json_object, response_text
 from reposentinel.utils.logging import get_logger
 
 log = get_logger(__name__)
@@ -97,7 +98,7 @@ class PostRunAnalystAgent(BaseAgent):
                 [SystemMessage(content=_SYSTEM), HumanMessage(content=prompt)]
             )
             usage = extract_usage(response, self._s.model_name)
-            analysis = self._parse_analysis(response.content.strip(), vdata, total_tokens, error)
+            analysis = self._parse_analysis(response_text(response), vdata, total_tokens, error)
         except Exception as exc:
             log.warning("post_run_analyst.llm_failed_using_default", error=str(exc))
             analysis = self._default_analysis(vdata, total_tokens, error)
@@ -159,7 +160,7 @@ class PostRunAnalystAgent(BaseAgent):
         error: str | None,
     ) -> dict[str, Any]:
         try:
-            data = json.loads(raw)
+            data = parse_json_object(raw)
             ps = data.setdefault("performance_summary", {})
             ps.setdefault("quality_score", vdata.get("quality_score", 0.0))
             ps.setdefault("total_tokens", total_tokens)
@@ -167,7 +168,7 @@ class PostRunAnalystAgent(BaseAgent):
             data.setdefault("recommendations", [])
             data.setdefault("anomalies", [])
             return data
-        except (json.JSONDecodeError, KeyError) as exc:
+        except ValueError as exc:
             log.warning("post_run_analyst.analysis_parse_failed", error=str(exc), raw_head=raw[:300])
             self._last_parse_failed = True
             return self._default_analysis(vdata, total_tokens, error)
@@ -194,4 +195,4 @@ class PostRunAnalystAgent(BaseAgent):
         }
 
     def _build_llm(self):
-        return build_chat_llm(self._s)
+        return build_chat_llm(self._s, json_mode=True)

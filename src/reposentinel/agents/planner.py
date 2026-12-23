@@ -15,6 +15,7 @@ from reposentinel.config.settings import Settings
 from reposentinel.schemas.core import AgentContext, AgentOutput, AgentStatus, LLMUsage
 from reposentinel.services.llm_factory import build_chat_llm, extract_usage
 from reposentinel.services.memory_store import MemoryStore
+from reposentinel.utils.llm_output import parse_json_object, response_text
 from reposentinel.utils.logging import get_logger
 
 log = get_logger(__name__)
@@ -98,7 +99,7 @@ class PlannerAgent(BaseAgent):
                 [SystemMessage(content=_SYSTEM), HumanMessage(content=prompt)]
             )
             usage = extract_usage(response, self._s.model_name)
-            raw = response.content.strip()
+            raw = response_text(response)
             plan = self._parse_plan(raw, skip_topics)
         except Exception as exc:
             log.warning("planner.llm_failed_using_default", error=str(exc))
@@ -162,11 +163,11 @@ class PlannerAgent(BaseAgent):
 
     def _parse_plan(self, raw: str, skip_topics: list[str]) -> dict[str, Any]:
         try:
-            data = json.loads(raw)
+            data = {**self._default_plan(skip_topics), **parse_json_object(raw)}
             if "skip_topics" not in data or not data["skip_topics"]:
                 data["skip_topics"] = skip_topics
             return data
-        except (json.JSONDecodeError, KeyError) as exc:
+        except ValueError as exc:
             # Previously silent: no log line, no counter, just a canned
             # default with nothing telling anyone the LLM's response didn't
             # parse. repo_analyst's equivalent path always logged; this one
@@ -185,4 +186,4 @@ class PlannerAgent(BaseAgent):
         }
 
     def _build_llm(self):
-        return build_chat_llm(self._s)
+        return build_chat_llm(self._s, json_mode=True)

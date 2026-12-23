@@ -1,8 +1,4 @@
-"""Unit tests for the FastAPI monitoring/approval surface — previously had
-zero dedicated test coverage despite being the only way to inspect run data
-(/runs, /metrics, /knowledge) and the entry point for the approval webhook
-that actually triggers publishing.
-"""
+"""Tests for the approval webhook and the authenticated monitoring API."""
 
 from __future__ import annotations
 
@@ -20,186 +16,194 @@ from fastapi.testclient import TestClient  # noqa: E402
 from reposentinel import api as api_module  # noqa: E402
 from reposentinel.schemas.core import ApprovalStatus  # noqa: E402
 
-
-@pytest.fixture()
-def mock_store(monkeypatch):
-    store = MagicMock()
-    monkeypatch.setattr(api_module, "store", store)
-    return store
+AUTH = {"Authorization": "Bearer test-token"}
+PROTECTED = ["/runs", "/runs/run-1", "/runs/run-1/health", "/metrics", "/knowledge"]
 
 
 @pytest.fixture()
-def mock_memory(monkeypatch):
-    memory = MagicMock()
-    monkeypatch.setattr(api_module, "memory", memory)
-    return memory
+def store():
+    return MagicMock()
 
 
 @pytest.fixture()
-def client(monkeypatch):
-    # _run_publish constructs a real Orchestrator and calls asyncio.run() —
-    # never let the approval webhook actually do that in a test.
-    monkeypatch.setattr(api_module, "_run_publish", MagicMock())
-    return TestClient(api_module.app)
+def memory():
+    return MagicMock()
 
 
-class TestApproveEndpoint:
-    def test_invalid_action_returns_400(self, client, mock_store):
-        resp = client.get("/approve", params={"token": "abc", "action": "maybe"})
-        assert resp.status_code == 400
+@pytest.fixture()
+def publish(monkeypatch):
+    mock = MagicMock()
+    monkeypatch.setattr(api_module, "_run_publish", mock)
+    return mock
 
-    def test_unknown_token_returns_404(self, client, mock_store):
-        mock_store.get_run_id_from_token.return_value = None
-        resp = client.get("/approve", params={"token": "abc", "action": "approve"})
-        assert resp.status_code == 404
 
-    def test_expired_token_returns_404(self, client, mock_store):
-        mock_store.get_run_id_from_token.return_value = "run-1"
-        mock_store.update_approval_token.return_value = False
-        resp = client.get("/approve", params={"token": "abc", "action": "approve"})
-        assert resp.status_code == 404
+@pytest.fixture()
+def client(monkeypatch, settings, store, memory, publish):
+    settings.api_auth_token = "test-token"
+    monkeypatch.setattr(api_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(api_module, "rate_limiter", api_module.RateLimiter(1000, 60))
+    monkeypatch.setitem(api_module.app.dependency_overrides, api_module.get_store, lambda: store)
+    monkeypatch.setitem(api_module.app.dependency_overrides, api_module.get_memory, lambda: memory)
+    return TestClient(api_module.app, raise_server_exceptions=False)
 
-    def test_approve_updates_token_and_schedules_publish(self, client, mock_store):
-        mock_store.get_run_id_from_token.return_value = "run-1"
-        mock_store.update_approval_token.return_value = True
+
+class TestApproval:
+    def test_get_only_shows_confirmation(self, client, store, publish):
+        """Mail scanners GET every link: a GET must never decide anything."""
+        store.is_token_pending.return_value = True
         resp = client.get("/approve", params={"token": "abc", "action": "approve"})
         assert resp.status_code == 200
-        assert "Successfully Approved" in resp.text
-        mock_store.update_approval_token.assert_called_once()
-        assert mock_store.update_approval_token.call_args[0][1] == ApprovalStatus.APPROVED
+        assert 'method="post"' in resp.text
+        store.consume_approval_token.assert_not_called()
+        publish.assert_not_called()
 
-    def test_reject_does_not_schedule_publish(self, client, mock_store):
-        mock_store.get_run_id_from_token.return_value = "run-1"
-        mock_store.update_approval_token.return_value = True
-        resp = client.get("/approve", params={"token": "abc", "action": "reject"})
+    def test_get_escapes_token(self, client, store):
+        store.is_token_pending.return_value = True
+        resp = client.get("/approve", params={"token": '"><script>x</script>', "action": "approve"})
+        assert "<script>" not in resp.text
+
+    def test_get_dead_link_returns_404(self, client, store):
+        store.is_token_pending.return_value = False
+        assert client.get("/approve", params={"token": "a", "action": "approve"}).status_code == 404
+
+    @pytest.mark.parametrize("method", ["get", "post"])
+    def test_invalid_action_returns_400(self, client, method):
+        kwargs = {"params" if method == "get" else "data": {"token": "a", "action": "maybe"}}
+        assert getattr(client, method)("/approve", **kwargs).status_code == 400
+
+    def test_post_approve_publishes(self, client, store, publish):
+        store.consume_approval_token.return_value = "run-1"
+        resp = client.post("/approve", data={"token": "abc", "action": "approve"})
         assert resp.status_code == 200
+        assert store.consume_approval_token.call_args[0][:2] == ("abc", ApprovalStatus.APPROVED)
+        publish.assert_called_once_with("run-1")
+
+    def test_post_reject_does_not_publish(self, client, store, publish):
+        store.consume_approval_token.return_value = "run-1"
+        resp = client.post("/approve", data={"token": "abc", "action": "reject"})
         assert "Successfully Rejected" in resp.text
-        assert mock_store.update_approval_token.call_args[0][1] == ApprovalStatus.REJECTED
+        assert store.consume_approval_token.call_args[0][1] is ApprovalStatus.REJECTED
+        publish.assert_not_called()
 
-    def test_unexpected_error_returns_500(self, client, mock_store):
-        mock_store.get_run_id_from_token.side_effect = RuntimeError("db down")
-        resp = client.get("/approve", params={"token": "abc", "action": "approve"})
-        assert resp.status_code == 500
+    def test_post_refused_token_returns_404(self, client, store, publish):
+        store.consume_approval_token.return_value = None
+        assert client.post("/approve", data={"token": "a", "action": "approve"}).status_code == 404
+        publish.assert_not_called()
 
-
-class TestHealthEndpoint:
-    def test_health_ok_with_runs(self, client, mock_store):
-        mock_store.list_recent_runs.return_value = [{"status": "COMPLETED"}]
-        resp = client.get("/health")
-        assert resp.status_code == 200
-        assert resp.json() == {"status": "ok", "last_run_status": "COMPLETED"}
-        mock_store.close.assert_called_once()
-
-    def test_health_reports_no_runs(self, client, mock_store):
-        mock_store.list_recent_runs.return_value = []
-        resp = client.get("/health")
-        assert resp.json()["last_run_status"] == "no_runs"
-
-    def test_health_db_unreachable_returns_503(self, client, mock_store):
-        mock_store.connect.side_effect = RuntimeError("connection refused")
-        resp = client.get("/health")
-        assert resp.status_code == 503
-        # close() must still run even though connect() failed before it.
-        mock_store.close.assert_called_once()
+    def test_post_oversized_body_returns_413(self, client):
+        assert client.post("/approve", data={"token": "a" * 5000, "action": "approve"}).status_code == 413
 
 
-class TestMetricsEndpoint:
-    def test_metrics_returns_historical_quality(self, client, mock_memory):
-        mock_memory.get_historical_quality.return_value = [{"run_id": "run-1", "quality_score": 90.0}]
-        resp = client.get("/metrics")
-        assert resp.status_code == 200
-        assert resp.json() == [{"run_id": "run-1", "quality_score": 90.0}]
-        mock_memory.close.assert_called_once()
+class TestSecurity:
+    @pytest.mark.parametrize("path", PROTECTED)
+    def test_requires_token(self, client, path):
+        assert client.get(path).status_code == 401
+        assert client.get(path, headers={"Authorization": "Bearer wrong"}).status_code == 401
 
-    def test_metrics_respects_limit_param(self, client, mock_memory):
-        mock_memory.get_historical_quality.return_value = []
-        client.get("/metrics", params={"limit": 5})
-        mock_memory.get_historical_quality.assert_called_once_with(limit=5)
+    @pytest.mark.parametrize("path", PROTECTED)
+    def test_fails_closed_when_unconfigured(self, client, settings, path):
+        settings.api_auth_token = ""
+        assert client.get(path, headers=AUTH).status_code == 503
 
-    def test_metrics_error_returns_500(self, client, mock_memory):
-        mock_memory.get_historical_quality.side_effect = RuntimeError("boom")
-        resp = client.get("/metrics")
-        assert resp.status_code == 500
+    @pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
+    def test_schema_not_published(self, client, path):
+        assert client.get(path).status_code == 404
 
+    def test_errors_do_not_leak_internals(self, client, store):
+        store.list_recent_runs.side_effect = RuntimeError("host=postgres.internal password=x")
+        for path in ("/runs", "/health"):
+            resp = client.get(path, headers=AUTH)
+            assert resp.status_code in (500, 503)
+            assert "postgres.internal" not in resp.text
 
-class TestRunsEndpoint:
-    def test_list_runs_paginated_shape(self, client, mock_store):
-        mock_store.list_recent_runs.return_value = [{"run_id": "run-1", "status": "COMPLETED"}]
-        mock_store.get_verdicts_for_runs.return_value = {}
-        resp = client.get("/runs", params={"limit": 10, "offset": 0})
-        assert resp.status_code == 200
-        body = resp.json()
-        assert body["limit"] == 10
-        assert body["offset"] == 0
-        assert body["runs"] == [{"run_id": "run-1", "status": "COMPLETED", "health_verdict": None}]
+    def test_security_headers_present(self, client, store):
+        store.list_recent_runs.return_value = []
+        headers = client.get("/health").headers
+        assert headers["referrer-policy"] == "no-referrer"
+        assert "default-src 'none'" in headers["content-security-policy"]
 
-    def test_list_runs_includes_health_verdict_per_row(self, client, mock_store):
-        """The batched verdict lookup, not per-row queries -- was the whole
-        point of get_verdicts_for_runs existing instead of N calls to
-        get_run_health inside the loop.
-        """
-        mock_store.list_recent_runs.return_value = [
-            {"run_id": "run-1", "status": "COMPLETED"},
-            {"run_id": "run-2", "status": "COMPLETED"},
-        ]
-        mock_store.get_verdicts_for_runs.return_value = {"run-1": "healthy", "run-2": "degraded"}
-        resp = client.get("/runs")
-        rows = resp.json()["runs"]
-        assert rows[0]["health_verdict"] == "healthy"
-        assert rows[1]["health_verdict"] == "degraded"
-        mock_store.get_verdicts_for_runs.assert_called_once_with(["run-1", "run-2"])
+    def test_rate_limit_is_per_client(self, client, store, monkeypatch):
+        store.list_recent_runs.return_value = []
+        monkeypatch.setattr(api_module, "rate_limiter", api_module.RateLimiter(2, 60))
+        codes = [client.get("/health", headers={"x-real-ip": "1.1.1.1"}).status_code for _ in range(3)]
+        assert codes == [200, 200, 429]
+        assert client.get("/health", headers={"x-real-ip": "2.2.2.2"}).status_code == 200
 
-    def test_get_run_not_found_returns_404(self, client, mock_store):
-        mock_store.get_run.return_value = None
-        resp = client.get("/runs/missing-run")
-        assert resp.status_code == 404
+    def test_rate_limit_groups_ipv6_customers_and_bad_headers(self):
+        def key(value):
+            request = MagicMock(headers={"x-real-ip": value})
+            return api_module._client_key(request)
+        assert key("2001:db8:1:2::1") == key("2001:db8:1:2:ffff::9")
+        assert key("x" * 5000) == key("garbage")
 
-    def test_get_run_includes_agent_outputs(self, client, mock_store):
-        mock_store.get_run.return_value = {"run_id": "run-1", "status": "COMPLETED"}
-        mock_store.get_agent_output.side_effect = lambda run_id, agent: (
-            {"quality_score": 90.0} if agent == "qa_validator" else None
-        )
-        resp = client.get("/runs/run-1")
-        assert resp.status_code == 200
-        body = resp.json()
-        assert body["run"]["run_id"] == "run-1"
-        assert body["agent_outputs"] == {"qa_validator": {"quality_score": 90.0}}
+    def test_rate_limit_window_resets(self):
+        limiter = api_module.RateLimiter(1, 0.0)
+        assert limiter.allow("a") and limiter.allow("a")
+
+    def test_each_request_gets_its_own_connection(self):
+        """A shared store let one request close another's connection."""
+        first, second = api_module.get_store(), api_module.get_store()
+        assert next(first) is not next(second)
+        first.close()
+        second.close()
 
 
-class TestRunHealthEndpoint:
-    def test_returns_health_record(self, client, mock_store):
-        mock_store.get_run_health.return_value = {
-            "run_id": "run-1", "verdict": "degraded",
-            "signals_json": [{"name": "source_zero_results", "detail": "youtube"}],
-        }
-        resp = client.get("/runs/run-1/health")
-        assert resp.status_code == 200
-        body = resp.json()
-        assert body["verdict"] == "degraded"
-        assert body["signals_json"][0]["name"] == "source_zero_results"
+class TestMonitoring:
+    def test_health_with_runs(self, client, store):
+        store.list_recent_runs.return_value = [{"status": "COMPLETED"}]
+        assert client.get("/health").json() == {"status": "ok", "last_run_status": "COMPLETED"}
 
-    def test_missing_health_record_returns_404(self, client, mock_store):
-        mock_store.get_run_health.return_value = None
-        resp = client.get("/runs/no-such-run/health")
-        assert resp.status_code == 404
+    def test_health_no_runs(self, client, store):
+        store.list_recent_runs.return_value = []
+        assert client.get("/health").json()["last_run_status"] == "no_runs"
 
-    def test_error_returns_500(self, client, mock_store):
-        mock_store.get_run_health.side_effect = RuntimeError("db down")
-        resp = client.get("/runs/run-1/health")
-        assert resp.status_code == 500
+    def test_metrics(self, client, memory):
+        memory.get_historical_quality.return_value = [{"run_id": "r", "quality_score": 90.0}]
+        resp = client.get("/metrics", params={"limit": 5}, headers=AUTH)
+        assert resp.json() == [{"run_id": "r", "quality_score": 90.0}]
+        memory.get_historical_quality.assert_called_once_with(limit=5)
 
+    def test_limit_is_bounded(self, client):
+        assert client.get("/runs", params={"limit": 10_000}, headers=AUTH).status_code == 422
 
-class TestKnowledgeEndpoint:
-    def test_knowledge_returns_topics_and_source_quality(self, client, mock_memory):
-        mock_memory.get_all_knowledge.return_value = [{"topic": "Deep Learning", "best_quality_score": 90.0}]
-        mock_memory.get_source_quality.return_value = {"tavily": 0.8}
-        resp = client.get("/knowledge")
-        assert resp.status_code == 200
-        body = resp.json()
+    def test_runs_honour_offset_and_include_verdicts(self, client, store):
+        store.list_recent_runs.return_value = [{"run_id": "run-1"}, {"run_id": "run-2"}]
+        store.get_verdicts_for_runs.return_value = {"run-1": "healthy"}
+        body = client.get("/runs", params={"limit": 2, "offset": 4}, headers=AUTH).json()
+        store.list_recent_runs.assert_called_once_with(limit=2, offset=4)
+        assert [r["health_verdict"] for r in body["runs"]] == ["healthy", None]
+
+    def test_run_detail(self, client, store):
+        store.get_run.return_value = {"run_id": "run-1"}
+        store.get_agent_output.side_effect = lambda _r, a: {"q": 1} if a == "qa_validator" else None
+        body = client.get("/runs/run-1", headers=AUTH).json()
+        assert body == {"run": {"run_id": "run-1"}, "agent_outputs": {"qa_validator": {"q": 1}}}
+
+    def test_missing_run_and_health_return_404(self, client, store):
+        store.get_run.return_value = None
+        store.get_run_health.return_value = None
+        assert client.get("/runs/x", headers=AUTH).status_code == 404
+        assert client.get("/runs/x/health", headers=AUTH).status_code == 404
+
+    def test_run_health(self, client, store):
+        store.get_run_health.return_value = {"run_id": "r", "verdict": "degraded"}
+        assert client.get("/runs/r/health", headers=AUTH).json()["verdict"] == "degraded"
+
+    def test_knowledge(self, client, memory):
+        memory.get_all_knowledge.return_value = [{"topic": "DL"}]
+        memory.get_source_quality.return_value = {"tavily": 0.8}
+        body = client.get("/knowledge", headers=AUTH).json()
         assert body["total_topics"] == 1
         assert body["source_quality"] == {"tavily": 0.8}
 
-    def test_knowledge_error_returns_500(self, client, mock_memory):
-        mock_memory.get_all_knowledge.side_effect = RuntimeError("boom")
-        resp = client.get("/knowledge")
-        assert resp.status_code == 500
+
+def test_failed_publish_after_approval_is_reported(monkeypatch, settings):
+    monkeypatch.setattr(api_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(
+        "reposentinel.agents.orchestrator.Orchestrator", MagicMock(side_effect=RuntimeError("dead PAT"))
+    )
+    report = MagicMock()
+    monkeypatch.setattr(api_module, "report_publish_failure", report)
+    api_module._run_publish("run-1")
+    assert report.call_args[0][1] == "run-1"  # the approved run, not a new one
+    assert "dead PAT" in report.call_args[0][2]

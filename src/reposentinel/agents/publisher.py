@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from datetime import datetime
 
@@ -16,9 +17,16 @@ from reposentinel.schemas.core import (
     PublisherOutput,
 )
 from reposentinel.services.github_client import GitHubClient
+from reposentinel.utils.content_safety import is_safe_target_path
 from reposentinel.utils.logging import get_logger
 
 log = get_logger(__name__)
+
+
+def _cell(value: str) -> str:
+    """Generated text in a table cell: no markup, no links, no @mentions."""
+    text = re.sub(r"[\[\]<>`|\s]+", " ", str(value)).strip()
+    return text.replace("@", "@\u200b").replace("://", ":\u200b//")
 
 
 class PublisherAgent(BaseAgent):
@@ -50,6 +58,12 @@ class PublisherAgent(BaseAgent):
         change_manifest: list[dict] = context.payload.get("change_manifest", [])
         quality_score: float = context.payload.get("quality_score", 0.0)
 
+        # Last line of defence before the write token is used.
+        unsafe = [path for path in generated_files if not is_safe_target_path(path)]
+        if unsafe:
+            raise ValueError(f"Refusing to publish unsafe path(s): {unsafe}")
+        actions = {e.get("path"): e.get("action", "update") for e in change_manifest}
+
         date_str = datetime.utcnow().strftime("%Y%m%d")
         branch_name = f"reposentinel/update-{date_str}-{context.run_id[:8]}"
 
@@ -59,7 +73,8 @@ class PublisherAgent(BaseAgent):
         # 2. Commit each file
         last_sha = None
         for file_path, content in generated_files.items():
-            commit_msg = f"RepoSentinel: {'update' if '.' in file_path else 'add'} {file_path}"
+            verb = "add" if actions.get(file_path) == "create" else "update"
+            commit_msg = f"RepoSentinel: {verb} {file_path}"
             last_sha = self._gh.create_or_update_file(
                 path=file_path,
                 content=content,
@@ -116,7 +131,7 @@ class PublisherAgent(BaseAgent):
         date_str: str,
     ) -> str:
         changes_table = "\n".join(
-            f"| `{e.get('path', '')}` | {e.get('action', '')} | {e.get('summary', '')} |"
+            f"| `{_cell(e.get('path', ''))}` | {_cell(e.get('action', ''))} | {_cell(e.get('summary', ''))} |"
             for e in change_manifest
         )
 
@@ -134,7 +149,7 @@ class PublisherAgent(BaseAgent):
 
 ### Process
 
-This PR was generated autonomously by [RepoSentinel](https://github.com/yourusername/reposentinel):
+This PR was generated autonomously by [RepoSentinel](https://github.com/Viraj97-SL/Reposentinel):
 
 1. 🔍 **Repo Analyst** identified gaps against the taxonomy
 2. 🌐 **Content Scout** discovered resources (Tavily, arXiv, YouTube, GitHub)

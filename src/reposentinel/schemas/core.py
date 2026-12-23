@@ -152,8 +152,15 @@ class ImprovementAction(BaseModel):
     action: str  # add_topic | update_content | add_project
     target_path: str
     topic: str
+    subtopic: str | None = None
     priority: Priority
     estimated_effort: str  # low | medium | high
+
+    @property
+    def focus(self) -> str:
+        """What the file is actually about: "Data Engineering: dbt", not just
+        "Data Engineering" -- which is what dbt.md used to be filled with."""
+        return f"{self.topic}: {self.subtopic}" if self.subtopic else self.topic
 
 
 class FreshnessEntry(BaseModel):
@@ -220,6 +227,8 @@ class SynthesisEngineOutput(BaseModel):
     generated_files: dict[str, str]  # file_path -> content
     change_manifest: list[ChangeManifestEntry]
     citations: list[Citation]
+    llm_parse_failures: int = 0
+    skipped_files: list[str] = Field(default_factory=list)  # "path: reason"
 
 
 # ---------------------------------------------------------------------------
@@ -232,6 +241,7 @@ class ValidationCheck(BaseModel):
     severity: str  # info | warning | error
     details: str = ""
     auto_fixed: bool = False
+    skipped: bool = False  # could not be evaluated; excluded from the score
 
 
 class FileValidationResult(BaseModel):
@@ -246,6 +256,7 @@ class QAValidatorOutput(BaseModel):
     auto_fixes_applied: list[str]
     decision: QADecision
     generated_files: dict[str, str]  # may include auto-fixed content
+    llm_parse_failures: int = 0
 
 
 # ---------------------------------------------------------------------------

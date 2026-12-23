@@ -1,5 +1,5 @@
 # Stage 1: Build dependencies
-FROM python:3.11-slim as builder
+FROM python:3.11-slim AS builder
 
 ENV POETRY_NO_INTERACTION=1 \
     POETRY_VIRTUALENVS_IN_PROJECT=1 \
@@ -7,25 +7,28 @@ ENV POETRY_NO_INTERACTION=1 \
     POETRY_CACHE_DIR=/tmp/poetry_cache
 
 WORKDIR /app
-RUN pip install poetry>=1.8.0
+RUN pip install --no-cache-dir "poetry==2.3.2"
 
 COPY pyproject.toml poetry.lock ./
 RUN poetry install --without dev --no-root && rm -rf $POETRY_CACHE_DIR
 
 # Stage 2: Runtime
-FROM python:3.11-slim as runtime
+FROM python:3.11-slim AS runtime
 
 ENV VIRTUAL_ENV=/app/.venv \
     PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app/src
 
 WORKDIR /app
 
-# Copy virtual env from builder
-COPY --from=builder ${VIRTUAL_ENV} ${VIRTUAL_ENV}
+# Unprivileged user; application files stay root-owned and read-only to it.
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app
 
-# Copy application code
+COPY --from=builder ${VIRTUAL_ENV} ${VIRTUAL_ENV}
 COPY src/ ./src/
+
+USER app
 
 CMD ["python", "-m", "reposentinel.agents.orchestrator"]

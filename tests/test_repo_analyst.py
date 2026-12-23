@@ -7,8 +7,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from reposentinel.agents.repo_analyst import RepoAnalystAgent
-from reposentinel.schemas.core import AgentContext, AgentStatus, Priority
+from reposentinel.agents.repo_analyst import GapAnalysisError, RepoAnalystAgent
+from reposentinel.schemas.core import AgentContext, AgentStatus, ContentItem, GapItem, Priority
 
 
 @pytest.fixture()
@@ -123,56 +123,57 @@ class TestRepoAnalystAgent:
         assert gaps[0].priority == Priority.P2
 
     @pytest.mark.asyncio
-    async def test_identify_gaps_binds_json_mode_via_generation_config(self, agent, mock_llm):
-        """Regression test for the silently-ignored-bind-kwargs bug.
-
-        langchain-google-genai only honors `response_mime_type` /
-        `max_output_tokens` overrides passed at call time when they're
-        nested inside a `generation_config` dict — top-level `.bind(...)`
-        kwargs for those two params are not read by `_prepare_params`
-        (`max_output_tokens` in particular was silently dropped, capping
-        gap-analysis output at the default 4096 tokens and truncating the
-        JSON mid-object). If this ever regresses back to top-level kwargs,
-        gap analysis quietly loses its raised token budget again.
-        """
-        mock_llm.ainvoke.return_value = MagicMock(content="[]")
-        from reposentinel.schemas.core import ContentItem
-        inventory = [ContentItem(path="README.md", file_type="markdown", topics=[])]
-
-        await agent._identify_gaps(inventory)
-
-        mock_llm.bind.assert_called_once_with(
-            generation_config={
-                "response_mime_type": "application/json",
-                "max_output_tokens": 8192,
-            }
-        )
+    async def test_identify_gaps_llm_error_is_raised_not_swallowed(self, agent, mock_llm):
+        """2026-10-25 / 11-01: a dead API key became "0 gaps" and surfaced
+        much later as a meaningless QA failure."""
+        mock_llm.ainvoke.side_effect = Exception("API key not valid")
+        with pytest.raises(GapAnalysisError, match="API key not valid"):
+            await agent._identify_gaps([])
 
     @pytest.mark.asyncio
-    async def test_identify_gaps_handles_llm_error(self, agent, mock_llm):
-        mock_llm.ainvoke.side_effect = Exception("API error")
-        from reposentinel.schemas.core import ContentItem
-        inventory = [ContentItem(path="README.md", file_type="markdown", topics=[])]
-        gaps = await agent._identify_gaps(inventory)
-        assert gaps == []
+    async def test_identify_gaps_retries_truncated_response(self, agent, mock_llm):
+        """2026-08-30 / 09-06: output cut off at the token limit."""
+        good = '[{"topic": "RL", "priority": "P2", "reason": "r", "suggested_actions": []}]'
+        mock_llm.ainvoke.side_effect = [
+            MagicMock(content='[{"topic": "R', response_metadata={"finish_reason": "MAX_TOKENS"}),
+            MagicMock(content=good, response_metadata={"finish_reason": "STOP"}),
+        ]
+        gaps = await agent._identify_gaps([])
+        assert [g.topic for g in gaps] == ["RL"]
+        assert agent._last_parse_failed is True  # still reported to run health
 
     @pytest.mark.asyncio
-    async def test_identify_gaps_llm_error_sets_last_parse_failed_flag(self, agent, mock_llm):
-        mock_llm.ainvoke.side_effect = Exception("API error")
-        from reposentinel.schemas.core import ContentItem
-        inventory = [ContentItem(path="README.md", file_type="markdown", topics=[])]
-        assert agent._last_parse_failed is False
-        await agent._identify_gaps(inventory)
-        assert agent._last_parse_failed is True
-
-    @pytest.mark.asyncio
-    async def test_identify_gaps_bad_json_sets_last_parse_failed_flag(self, agent, mock_llm):
+    async def test_identify_gaps_gives_up_after_two_bad_responses(self, agent, mock_llm):
         mock_llm.ainvoke.return_value = MagicMock(content="not a json array at all")
-        from reposentinel.schemas.core import ContentItem
-        inventory = [ContentItem(path="README.md", file_type="markdown", topics=[])]
-        assert agent._last_parse_failed is False
-        await agent._identify_gaps(inventory)
-        assert agent._last_parse_failed is True
+        with pytest.raises(GapAnalysisError, match="not a JSON array"):
+            await agent._identify_gaps([])
+        assert mock_llm.ainvoke.await_count == 2
+
+    @pytest.mark.asyncio
+    async def test_identify_gaps_tolerates_one_bad_field(self, agent, mock_llm):
+        mock_llm.ainvoke.return_value = MagicMock(
+            content='[{"topic": "A", "priority": "urgent"}, {"topic": "B", "priority": "p1"}]'
+        )
+        gaps = await agent._identify_gaps([])
+        assert [g.priority for g in gaps] == [Priority.P2, Priority.P1]
+
+    def test_plan_has_one_action_per_file(self, agent):
+        gap = GapItem(topic="RL", priority=Priority.P1, reason="r", suggested_actions=["add", "update", "project"])
+        assert len(agent._generate_improvement_plan([gap], inventory=[])) == 1
+
+    def test_plan_uses_clean_paths_but_keeps_legacy_files(self, agent):
+        gap = GapItem(topic="NLP", subtopic="RAG (Retrieval-Augmented Generation)", priority=Priority.P1, reason="r")
+        other = ContentItem(path="docs/nlp/README.md", file_type="markdown")
+        legacy = ContentItem(path="docs/nlp/rag_(retrieval-augmented_generation).md", file_type="markdown")
+        fresh = agent._generate_improvement_plan([gap], [other])
+        kept = agent._generate_improvement_plan([gap], [other, legacy])
+        assert fresh[0].target_path == "docs/nlp/rag_retrieval_augmented_generation.md"
+        assert kept[0].target_path == legacy.path
+
+    def test_plan_cannot_escape_the_docs_tree(self, agent):
+        gap = GapItem(topic="../../.github/workflows", subtopic="../x.yml", priority=Priority.P0, reason="r")
+        path = agent._generate_improvement_plan([gap], [])[0].target_path
+        assert path.startswith("docs/") and ".." not in path and ".github" not in path
 
     # ------------------------------------------------------------------
     # _generate_improvement_plan
@@ -220,9 +221,3 @@ class TestRepoAnalystAgent:
         assert output.total_tokens == 700
         assert output.prompt_tokens == 500
         assert output.completion_tokens == 200
-
-    @pytest.mark.asyncio
-    async def test_execute_surfaces_gap_parse_failure_count(self, agent, base_context, mock_llm):
-        mock_llm.ainvoke.return_value = MagicMock(content="not valid json")
-        output = await agent.execute(base_context)
-        assert output.data["llm_parse_failures"] == 1

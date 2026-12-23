@@ -96,7 +96,7 @@ def mock_github_client():
 def mock_state_store():
     store = MagicMock()
     store.get_approval_status.return_value = ApprovalStatus.APPROVED
-    store.update_approval_token.return_value = True
+    store.consume_approval_token.return_value = "test-run-001"
     store.get_agent_output.return_value = None
     return store
 

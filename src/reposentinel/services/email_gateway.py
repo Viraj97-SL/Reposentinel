@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import secrets
 import smtplib
+import ssl
 from datetime import datetime, timedelta
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from html import escape
 from typing import Any
 
 from reposentinel.config.settings import Settings
@@ -16,6 +17,7 @@ from reposentinel.schemas.core import ApprovalStatus
 from reposentinel.services.run_health import RunHealth
 from reposentinel.services.state_store import StateStore
 from reposentinel.utils.logging import get_logger
+from reposentinel.utils.redact import redact
 
 log = get_logger(__name__)
 
@@ -31,9 +33,8 @@ class EmailGateway:
     # Token helpers
     # ------------------------------------------------------------------
 
-    def _generate_token(self, run_id: str) -> str:
-        raw = f"{run_id}-{secrets.token_hex(32)}"
-        return hashlib.sha256(raw.encode()).hexdigest()
+    def _generate_token(self) -> str:
+        return secrets.token_hex(32)
 
     # ------------------------------------------------------------------
     # Email composition
@@ -50,16 +51,16 @@ class EmailGateway:
         change_count = summary.get("change_count", 0)
         date_str = datetime.utcnow().strftime("%Y-%m-%d")
         highlights_html = "".join(
-            f"<li>{h}</li>" for h in summary.get("highlights", ["No highlights available."])
+            f"<li>{escape(str(h))}</li>" for h in summary.get("highlights", ["No highlights available."])
         )
 
-        # In a real deployment these URLs point to a webhook endpoint on Railway.
-        # For local / MailHog testing they are informational token strings.
-        # In a real deployment these URLs point to a webhook endpoint on Railway.
-        # For local / MailHog testing they are informational token strings.
-        api_domain = "https://generous-motivation-production.up.railway.app"
+        files_html = "".join(f"<li><code>{escape(p)}</code></li>" for p in summary.get("files", []))
+        sites = ", ".join(escape(s) for s in summary.get("linked_sites", [])) or "none"
+        skipped = "".join(f"<li>{escape(redact(s))}</li>" for s in summary.get("skipped", []))
+        skipped_html = f"<h3>&#9888; Files skipped</h3><ul>{skipped}</ul>" if skipped else ""
 
-        # USE THE EXACT VARIABLE NAMES FROM THE FUNCTION ARGUMENTS
+        # The links open a confirmation page; only its button records a decision.
+        api_domain = self._s.api_base_url.rstrip("/")
         approve_url = f"{api_domain}/approve?token={approve_token}&action=approve"
         reject_url = f"{api_domain}/approve?token={reject_token}&action=reject"
 
@@ -73,6 +74,10 @@ class EmailGateway:
         <hr/>
         <h3>Top Highlights</h3>
         <ul>{highlights_html}</ul>
+        <h3>Files</h3>
+        <ul>{files_html}</ul>
+        <p><strong>External sites linked:</strong> {sites}</p>
+        {skipped_html}
         <hr/>
         <h3>Validation Summary</h3>
         <p>Composite quality score: <strong>{quality_score:.1f}</strong> / 100
@@ -95,6 +100,7 @@ class EmailGateway:
           </a>
         </p>
         <p style="color:#888;font-size:12px">
+          Approving opens a pull request; review its diff before merging.
           Auto-rejects in {self._s.approval_ttl_hours}h if no response.
           Powered by RepoSentinel.
         </p>
@@ -117,14 +123,12 @@ class EmailGateway:
         Returns ``(approve_token, reject_token)`` — both are already persisted
         in the state store before this method returns.
         """
-        approve_token = self._generate_token(run_id + "-approve")
-        reject_token = self._generate_token(run_id + "-reject")
+        approve_token = self._generate_token()
+        reject_token = self._generate_token()
         expires_at = datetime.utcnow() + timedelta(hours=self._s.approval_ttl_hours)
 
-        # Persist both tokens (we only track one approval slot per run but store
-        # the reject token so we can look it up on the rejection webhook).
-        self._store.store_approval_token(run_id, approve_token, expires_at)
-        self._store.store_approval_token(run_id, reject_token, expires_at)
+        self._store.store_approval_token(run_id, approve_token, expires_at, ApprovalStatus.APPROVED)
+        self._store.store_approval_token(run_id, reject_token, expires_at, ApprovalStatus.REJECTED)
 
         change_count = summary.get("change_count", 0)
         date_str = datetime.utcnow().strftime("%Y-%m-%d")
@@ -132,45 +136,50 @@ class EmailGateway:
             f"[RepoSentinel] Weekly Update Proposal — {date_str} — {change_count} changes"
         )
 
-        msg = MIMEMultipart("alternative")
-        msg["Subject"] = subject
-        msg["From"] = self._s.smtp_user or "reposentinel@localhost"
-        msg["To"] = self._s.recipient_email
-
         html_body = self._build_html_body(
             run_id, summary, approve_token, reject_token, quality_score
         )
-        msg.attach(MIMEText(html_body, "html"))
-
         try:
-            with smtplib.SMTP(self._s.smtp_host, self._s.smtp_port, timeout=15) as server:
-                if self._s.smtp_user:
-                    server.starttls()
-                    server.login(self._s.smtp_user, self._s.smtp_password)
-                server.send_message(msg)
-            log.info("email_gateway.sent", recipient=self._s.recipient_email, run_id=run_id)
+            self._send_html(subject, html_body)
+            log.info("email_gateway.sent", run_id=run_id)
         except Exception as exc:
             log.error("email_gateway.send_failed", error=str(exc))
             raise
 
         return approve_token, reject_token
 
-    def send_failure_notification(self, run_id: str, error: str) -> None:
-        """Notify the repo owner that a pipeline run has failed."""
+    def _send_html(self, subject: str, html_body: str) -> None:
         msg = MIMEMultipart("alternative")
-        msg["Subject"] = f"[RepoSentinel] ⚠️ Pipeline FAILED — run {run_id[:12]}"
+        msg["Subject"] = subject
         msg["From"] = self._s.smtp_user or "reposentinel@localhost"
         msg["To"] = self._s.recipient_email
-        body = f"<h3>RepoSentinel pipeline run failed</h3><p><strong>Run ID:</strong> {run_id}</p><pre>{error}</pre>"
-        msg.attach(MIMEText(body, "html"))
+        msg.attach(MIMEText(html_body, "html"))
+        with smtplib.SMTP(self._s.smtp_host, self._s.smtp_port, timeout=15) as server:
+            if self._s.smtp_user:
+                # Verify the server certificate: a bare starttls() accepts any.
+                server.starttls(context=ssl.create_default_context())
+                server.login(self._s.smtp_user, self._s.smtp_password)
+            server.send_message(msg)
+
+    def send_failure_notification(self, run_id: str, error: str) -> None:
+        """Notify the repo owner that a pipeline run has failed."""
+        body = (
+            "<h3>RepoSentinel pipeline run failed</h3>"
+            f"<p><strong>Run ID:</strong> {escape(run_id)}</p>"
+            f"<pre>{escape(redact(error))}</pre>"
+        )
         try:
-            with smtplib.SMTP(self._s.smtp_host, self._s.smtp_port, timeout=15) as server:
-                if self._s.smtp_user:
-                    server.starttls()
-                    server.login(self._s.smtp_user, self._s.smtp_password)
-                server.send_message(msg)
+            self._send_html(f"[RepoSentinel] ⚠️ Pipeline FAILED — run {run_id[:12]}", body)
         except Exception as exc:
             log.error("email_gateway.failure_notify_failed", error=str(exc))
+
+    def send_warning(self, title: str, lines: list[str]) -> None:
+        """Advance notice of something that will break a future run."""
+        items = "".join(f"<li>{escape(redact(line))}</li>" for line in lines)
+        try:
+            self._send_html(f"[RepoSentinel] ⚠️ {title}", f"<h3>{escape(title)}</h3><ul>{items}</ul>")
+        except Exception as exc:
+            log.error("email_gateway.warning_notify_failed", error=str(exc))
 
     def send_degraded_notification(self, run_id: str, health: RunHealth) -> None:
         """Notify the repo owner that a run finished DEGRADED -- i.e. it
@@ -179,27 +188,19 @@ class EmailGateway:
         never sent for the months a source silently returned zero results
         or an LLM response silently fell back to a default every run.
         """
-        msg = MIMEMultipart("alternative")
-        msg["Subject"] = f"[RepoSentinel] ⚠️ Run DEGRADED — run {run_id[:12]}"
-        msg["From"] = self._s.smtp_user or "reposentinel@localhost"
-        msg["To"] = self._s.recipient_email
         signal_rows = "".join(
-            f"<li><strong>{s.name}</strong>: {s.detail}</li>" for s in health.signals
+            f"<li><strong>{escape(s.name)}</strong>: {escape(redact(s.detail))}</li>"
+            for s in health.signals
         )
         body = (
             "<h3>RepoSentinel run finished, but degraded</h3>"
-            f"<p><strong>Run ID:</strong> {run_id}</p>"
+            f"<p><strong>Run ID:</strong> {escape(run_id)}</p>"
             "<p>This run completed without an error or QA failure, but one or more "
             "signals below indicate it under-performed silently:</p>"
             f"<ul>{signal_rows}</ul>"
         )
-        msg.attach(MIMEText(body, "html"))
         try:
-            with smtplib.SMTP(self._s.smtp_host, self._s.smtp_port, timeout=15) as server:
-                if self._s.smtp_user:
-                    server.starttls()
-                    server.login(self._s.smtp_user, self._s.smtp_password)
-                server.send_message(msg)
+            self._send_html(f"[RepoSentinel] ⚠️ Run DEGRADED — run {run_id[:12]}", body)
         except Exception as exc:
             log.error("email_gateway.degraded_notify_failed", error=str(exc))
 
@@ -252,13 +253,12 @@ class EmailGateway:
         Returns True if the token was valid and updated.
         """
         target_status = ApprovalStatus.APPROVED if approved else ApprovalStatus.REJECTED
-        ok = self._store.update_approval_token(token, target_status, feedback)
+        ok = self._store.consume_approval_token(token, target_status, feedback) is not None
         if ok:
             log.info(
                 "email_gateway.token_processed",
-                token=token[:8] + "…",
                 action="approved" if approved else "rejected",
             )
         else:
-            log.warning("email_gateway.invalid_token", token=token[:8] + "…")
+            log.warning("email_gateway.invalid_token")
         return ok
