@@ -120,7 +120,9 @@ def build_chat_llm(
         json_mode: ask Gemini for ``application/json`` output. Ignored for
             OpenAI, whose JSON mode cannot return a top-level array.
     """
-    resolved_tokens = max_output_tokens if max_output_tokens is not None else settings.max_tokens_per_call
+    resolved_tokens = (
+        max_output_tokens if max_output_tokens is not None else settings.max_tokens_per_call
+    )
     resolved_temp = temperature if temperature is not None else settings.temperature
 
     if settings.provider == "gemini":

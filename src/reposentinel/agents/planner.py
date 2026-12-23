@@ -178,7 +178,9 @@ class PlannerAgent(BaseAgent):
 
     def _default_plan(self, skip_topics: list[str]) -> dict[str, Any]:
         return {
-            "strategies": [{"type": "balanced", "description": "Cover new topics and refresh stale ones."}],
+            "strategies": [
+                {"type": "balanced", "description": "Cover new topics and refresh stale ones."}
+            ],
             "focus_areas": [],
             "skip_topics": skip_topics,
             "source_weights": {"tavily": 0.4, "arxiv": 0.3, "youtube": 0.15, "github": 0.15},

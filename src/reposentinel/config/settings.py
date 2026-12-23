@@ -66,8 +66,13 @@ class Settings(BaseSettings):
     def secret_values(self) -> list[str]:
         """Every configured credential, for exact-match log redaction."""
         return [
-            self.github_pat, self.tavily_api_key, self.youtube_api_key, self.smtp_password,
-            self.gemini_api_key, self.openai_api_key, self.api_auth_token,
+            self.github_pat,
+            self.tavily_api_key,
+            self.youtube_api_key,
+            self.smtp_password,
+            self.gemini_api_key,
+            self.openai_api_key,
+            self.api_auth_token,
         ]
 
     @property

@@ -34,6 +34,7 @@ def mock_conn():
 def store(mock_conn):
     with patch("psycopg2.connect", return_value=mock_conn):
         from reposentinel.services.state_store import StateStore
+
         s = StateStore("postgresql://fake/test")
         s.connect()
         return s

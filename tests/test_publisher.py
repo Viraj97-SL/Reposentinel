@@ -40,6 +40,7 @@ class TestPublisherAgent:
 
     def test_get_schema(self, agent):
         from reposentinel.schemas.core import PublisherOutput
+
         assert agent.get_schema() is PublisherOutput
 
     @pytest.mark.asyncio
@@ -91,14 +92,21 @@ class TestPublisherAgent:
 
     def test_pr_body_change_table(self, agent):
         manifest = [
-            {"path": "docs/ml/README.md", "action": "create", "summary": "Added ML section", "rationale": "Gap"}
+            {
+                "path": "docs/ml/README.md",
+                "action": "create",
+                "summary": "Added ML section",
+                "rationale": "Gap",
+            }
         ]
         body = agent._build_pr_body("run-001", manifest, 90.0, "20260301")
         assert "docs/ml/README.md" in body
         assert "create" in body
 
     @pytest.mark.asyncio
-    async def test_branch_name_includes_run_id_prefix(self, agent, context_for_publish, mock_github_client):
+    async def test_branch_name_includes_run_id_prefix(
+        self, agent, context_for_publish, mock_github_client
+    ):
         await agent.execute(context_for_publish)
         call_args = mock_github_client.create_branch.call_args[0]
         branch_name = call_args[0]

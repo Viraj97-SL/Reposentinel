@@ -168,7 +168,9 @@ class QAValidatorAgent(BaseAgent):
             )
 
         quality_score = self._compute_quality_score(file_results)
-        decision = QADecision.PASS if quality_score >= self._s.quality_threshold else QADecision.FAIL
+        decision = (
+            QADecision.PASS if quality_score >= self._s.quality_threshold else QADecision.FAIL
+        )
 
         elapsed_ms = int((time.monotonic() - t0) * 1000)
         log.info(
@@ -203,9 +205,7 @@ class QAValidatorAgent(BaseAgent):
     # Individual checks
     # ------------------------------------------------------------------
 
-    def _check_formatting(
-        self, content: str, file_path: str
-    ) -> tuple[str, list[str]]:
+    def _check_formatting(self, content: str, file_path: str) -> tuple[str, list[str]]:
         """Apply basic Markdown formatting fixes. Returns (fixed_content, fixes_applied)."""
         fixes: list[str] = []
         fixed = content
@@ -295,9 +295,7 @@ class QAValidatorAgent(BaseAgent):
                 return False, str(exc)
         return True, f"OK ({len(python_blocks)} block(s) checked)"
 
-    def _check_duplication(
-        self, new_content: str, existing: dict | None
-    ) -> tuple[bool, str]:
+    def _check_duplication(self, new_content: str, existing: dict | None) -> tuple[bool, str]:
         """Simple n-gram overlap check against the existing file."""
         if not existing:
             return True, "New file — no existing content to compare"
@@ -329,7 +327,8 @@ class QAValidatorAgent(BaseAgent):
             return True, "No specific improvement actions for this file"
 
         topics = ", ".join(
-            ": ".join(filter(None, (p.get("topic", ""), p.get("subtopic")))) for p in relevant_actions
+            ": ".join(filter(None, (p.get("topic", ""), p.get("subtopic"))))
+            for p in relevant_actions
         )
         system = SystemMessage(
             content=(
@@ -341,8 +340,7 @@ class QAValidatorAgent(BaseAgent):
         )
         human = HumanMessage(
             content=(
-                f"Required topics: {topics}\n\n"
-                f"Content:\n{content[:_COMPLETENESS_PREVIEW_CHARS]}"
+                f"Required topics: {topics}\n\nContent:\n{content[:_COMPLETENESS_PREVIEW_CHARS]}"
             )
         )
         try:

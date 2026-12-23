@@ -85,9 +85,7 @@ class PublisherAgent(BaseAgent):
 
         # 3. Open Pull Request
         pr_title = f"[RepoSentinel] Weekly content update — {date_str}"
-        pr_body = self._build_pr_body(
-            context.run_id, change_manifest, quality_score, date_str
-        )
+        pr_body = self._build_pr_body(context.run_id, change_manifest, quality_score, date_str)
         pr_url = self._gh.create_pull_request(
             title=pr_title,
             body=pr_body,

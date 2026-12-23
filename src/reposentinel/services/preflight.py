@@ -29,7 +29,13 @@ log = get_logger(__name__)
 
 TOKEN_EXPIRY_WARNING_DAYS = 14
 _LLM_AUTH_STATUSES = {400, 401, 403, 404}
-_LLM_AUTH_MARKERS = ("api key not valid", "api_key_invalid", "permission_denied", "unauthenticated", "not_found")
+_LLM_AUTH_MARKERS = (
+    "api key not valid",
+    "api_key_invalid",
+    "permission_denied",
+    "unauthenticated",
+    "not_found",
+)
 
 _PLACEHOLDER_REPO_URL = "https://github.com/yourusername/your-learning-repo"
 _PLACEHOLDER_RECIPIENT = "admin@example.com"
@@ -75,7 +81,9 @@ def validate_settings(settings: Settings) -> PreflightReport:
     if not settings.tavily_api_key:
         warnings.append("tavily_api_key is empty — Tavily search disabled this run")
     if settings.recipient_email == _PLACEHOLDER_RECIPIENT:
-        warnings.append("recipient_email is still the placeholder default — approval emails will not reach anyone")
+        warnings.append(
+            "recipient_email is still the placeholder default — approval emails will not reach anyone"
+        )
 
     report = PreflightReport(critical_errors=errors, warnings=warnings)
 

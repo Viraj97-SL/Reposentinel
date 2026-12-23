@@ -87,7 +87,9 @@ class TestPlannerAgent:
 
     def test_parse_plan_invalid_json_falls_back_to_default(self, agent):
         plan = agent._parse_plan("not json at all", skip_topics=["X"])
-        assert plan["strategies"] == [{"type": "balanced", "description": "Cover new topics and refresh stale ones."}]
+        assert plan["strategies"] == [
+            {"type": "balanced", "description": "Cover new topics and refresh stale ones."}
+        ]
         assert plan["skip_topics"] == ["X"]
 
     def test_parse_plan_failure_sets_last_parse_failed_flag(self, agent):
@@ -105,7 +107,9 @@ class TestPlannerAgent:
         assert output.data["llm_parse_failures"] == 1
 
     @pytest.mark.asyncio
-    async def test_execute_reports_zero_parse_failures_on_success(self, agent, base_context, mock_llm):
+    async def test_execute_reports_zero_parse_failures_on_success(
+        self, agent, base_context, mock_llm
+    ):
         mock_llm.ainvoke.return_value = MagicMock(
             content='{"strategies": [], "focus_areas": [], "skip_topics": [], "source_weights": {}, "rationale": "r"}'
         )
@@ -128,7 +132,9 @@ class TestPlannerAgent:
         assert output.data["focus_areas"] == ["NLP"]
 
     @pytest.mark.asyncio
-    async def test_execute_falls_back_to_default_plan_on_llm_error(self, agent, base_context, mock_llm):
+    async def test_execute_falls_back_to_default_plan_on_llm_error(
+        self, agent, base_context, mock_llm
+    ):
         mock_llm.ainvoke.side_effect = Exception("API down")
         output = await agent.execute(base_context)
         assert output.status == AgentStatus.SUCCESS

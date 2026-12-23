@@ -28,6 +28,7 @@ def mock_conn():
 def store(mock_conn):
     with patch("psycopg2.connect", return_value=mock_conn):
         from reposentinel.services.memory_store import MemoryStore
+
         s = MemoryStore("postgresql://fake/test")
         s.connect()
         return s
@@ -47,7 +48,9 @@ class TestCursorTxRollback:
         cursor = mock_conn.cursor.return_value
         cursor.execute.side_effect = psycopg2.errors.ForeignKeyViolation("boom")
         with pytest.raises(psycopg2.errors.ForeignKeyViolation):
-            store.record_topic_history("run-1", "Deep Learning", "docs/dl/README.md", "create", 90.0)
+            store.record_topic_history(
+                "run-1", "Deep Learning", "docs/dl/README.md", "create", 90.0
+            )
         mock_conn.rollback.assert_called_once()
 
 
@@ -126,6 +129,7 @@ class TestClassifyTopicPriority:
 
     def test_fresh_and_strong_is_skip(self, store):
         from datetime import datetime
+
         known = {
             "last_covered_at": datetime.now(UTC).isoformat(),
             "best_quality_score": 95.0,
@@ -134,6 +138,7 @@ class TestClassifyTopicPriority:
 
     def test_weak_quality_is_refresh(self, store):
         from datetime import datetime
+
         known = {
             "last_covered_at": datetime.now(UTC).isoformat(),
             "best_quality_score": 50.0,

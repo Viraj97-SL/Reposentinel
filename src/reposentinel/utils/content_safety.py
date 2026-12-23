@@ -36,7 +36,9 @@ _HTML_BLOCK_RE = re.compile(
 _HTML_TAG_RE = re.compile(r"</?[a-zA-Z][a-zA-Z0-9-]*(?:\s[^<>]*)?/?>")
 _CODE_RE = re.compile(r"((?<![\\`])```[\s\S]*?```|(?<![\\`])`[^`\n]+`)")
 # Zero-width / bidi control characters used to hide text from human reviewers.
-_INVISIBLE_RE = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\U000e0000-\U000e007f]")
+_INVISIBLE_RE = re.compile(
+    "[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\U000e0000-\U000e007f]"
+)
 
 _SEGMENT_RE = re.compile(r"[^a-z0-9]+")
 _MAX_PATH_LENGTH = 200

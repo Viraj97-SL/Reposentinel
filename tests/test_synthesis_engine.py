@@ -39,6 +39,7 @@ class TestSynthesisEngineAgent:
 
     def test_get_schema(self, agent):
         from reposentinel.schemas.core import SynthesisEngineOutput
+
         assert agent.get_schema() is SynthesisEngineOutput
 
     @pytest.mark.asyncio
@@ -131,8 +132,12 @@ class TestSynthesisEngineAgent:
     async def test_citations_contain_all_sources(self, agent, mock_llm):
         mock_llm.ainvoke.return_value = MagicMock(content="# Topic\n\nContent.")
         items = [
-            DiscoveredItem(title="A", url="https://a.com", source="tavily", gap_topic="DL", summary="s"),
-            DiscoveredItem(title="B", url="https://b.com", source="arxiv", gap_topic="DL", summary="s"),
+            DiscoveredItem(
+                title="A", url="https://a.com", source="tavily", gap_topic="DL", summary="s"
+            ),
+            DiscoveredItem(
+                title="B", url="https://b.com", source="arxiv", gap_topic="DL", summary="s"
+            ),
         ]
         _, citations = await agent._synthesize_section("DL", items, "create")
         urls = [c.url for c in citations]
@@ -144,12 +149,18 @@ class TestSynthesisEngineAgent:
         """When existing_content is provided, the update system prompt is used."""
         mock_llm.ainvoke.return_value = MagicMock(content="# Updated\n\nMerged content.")
         items = [
-            DiscoveredItem(title="New Resource", url="https://new.com", source="tavily",
-                           gap_topic="DL", summary="New summary.")
+            DiscoveredItem(
+                title="New Resource",
+                url="https://new.com",
+                source="tavily",
+                gap_topic="DL",
+                summary="New summary.",
+            )
         ]
         existing = "# Deep Learning\n\nOld content.\n"
-        content, citations = await agent._synthesize_section("Deep Learning", items, "update",
-                                                              existing_content=existing)
+        content, citations = await agent._synthesize_section(
+            "Deep Learning", items, "update", existing_content=existing
+        )
         assert mock_llm.ainvoke.called
         call_args = mock_llm.ainvoke.call_args[0][0]
         human_msg = call_args[1].content
@@ -157,7 +168,9 @@ class TestSynthesisEngineAgent:
         assert len(citations) == 1
 
     @pytest.mark.asyncio
-    async def test_execute_reads_existing_file_for_update(self, agent, mock_llm, mock_github_client):
+    async def test_execute_reads_existing_file_for_update(
+        self, agent, mock_llm, mock_github_client
+    ):
         """execute() fetches existing file content for files already in the inventory."""
         mock_llm.ainvoke.return_value = MagicMock(content="# Updated\n\nMerged.\n")
         existing_path = "docs/deep_learning/README.md"
@@ -169,15 +182,31 @@ class TestSynthesisEngineAgent:
             target_branch="main",
             payload={
                 "improvement_plan": [
-                    {"action": "update", "target_path": existing_path,
-                     "topic": "Deep Learning", "priority": "P1", "estimated_effort": "medium"},
+                    {
+                        "action": "update",
+                        "target_path": existing_path,
+                        "topic": "Deep Learning",
+                        "priority": "P1",
+                        "estimated_effort": "medium",
+                    },
                 ],
                 "discovered_content": [
-                    {"title": "Guide", "url": "https://example.com/dl", "source": "tavily",
-                     "summary": "A guide.", "relevance_score": 0.9, "gap_topic": "Deep Learning"},
+                    {
+                        "title": "Guide",
+                        "url": "https://example.com/dl",
+                        "source": "tavily",
+                        "summary": "A guide.",
+                        "relevance_score": 0.9,
+                        "gap_topic": "Deep Learning",
+                    },
                 ],
                 "content_inventory": [
-                    {"path": existing_path, "file_type": "markdown", "word_count": 50, "topics": ["Deep Learning"]},
+                    {
+                        "path": existing_path,
+                        "file_type": "markdown",
+                        "word_count": 50,
+                        "topics": ["Deep Learning"],
+                    },
                 ],
             },
         )

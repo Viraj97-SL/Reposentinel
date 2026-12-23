@@ -52,17 +52,30 @@ class TestPostRunAnalystAgent:
         assert analysis["anomalies"] == ["boom"]
 
     def test_default_analysis_outcome_success_above_threshold(self, agent, settings):
-        analysis = agent._default_analysis({"quality_score": settings.quality_threshold + 5}, 1000, None)
+        analysis = agent._default_analysis(
+            {"quality_score": settings.quality_threshold + 5}, 1000, None
+        )
         assert analysis["performance_summary"]["outcome"] == "success"
 
     def test_default_analysis_outcome_partial_below_threshold(self, agent, settings):
-        analysis = agent._default_analysis({"quality_score": settings.quality_threshold - 5}, 1000, None)
+        analysis = agent._default_analysis(
+            {"quality_score": settings.quality_threshold - 5}, 1000, None
+        )
         assert analysis["performance_summary"]["outcome"] == "partial"
 
     def test_default_analysis_efficiency_rating_scales_with_tokens(self, agent):
-        assert agent._default_analysis({}, 10_000, None)["performance_summary"]["efficiency_rating"] == "high"
-        assert agent._default_analysis({}, 75_000, None)["performance_summary"]["efficiency_rating"] == "medium"
-        assert agent._default_analysis({}, 150_000, None)["performance_summary"]["efficiency_rating"] == "low"
+        assert (
+            agent._default_analysis({}, 10_000, None)["performance_summary"]["efficiency_rating"]
+            == "high"
+        )
+        assert (
+            agent._default_analysis({}, 75_000, None)["performance_summary"]["efficiency_rating"]
+            == "medium"
+        )
+        assert (
+            agent._default_analysis({}, 150_000, None)["performance_summary"]["efficiency_rating"]
+            == "low"
+        )
 
     # ------------------------------------------------------------------
     # _parse_analysis

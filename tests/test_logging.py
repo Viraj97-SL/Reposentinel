@@ -28,7 +28,7 @@ class TestConfigureLoggingSuppressesHttpxUrlLeak:
     def test_httpx_request_line_is_not_emitted_at_info(self, capsys):
         configure_logging(level="INFO")
         logging.getLogger("httpx").info(
-            "HTTP Request: GET https://www.googleapis.com/youtube/v3/search?key=SECRET_KEY \"HTTP/1.1 403 Forbidden\""
+            'HTTP Request: GET https://www.googleapis.com/youtube/v3/search?key=SECRET_KEY "HTTP/1.1 403 Forbidden"'
         )
         captured = capsys.readouterr()
         assert "SECRET_KEY" not in captured.out

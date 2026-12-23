@@ -65,7 +65,9 @@ class TestEvaluate:
         assert health.verdict == RunVerdict.DEGRADED
         names = [s.name for s in health.signals]
         assert "source_zero_results" in names
-        assert "youtube" in next(s.detail for s in health.signals if s.name == "source_zero_results")
+        assert "youtube" in next(
+            s.detail for s in health.signals if s.name == "source_zero_results"
+        )
 
     def test_multiple_zero_result_sources_each_produce_their_own_signal(self):
         state = _healthy_state()

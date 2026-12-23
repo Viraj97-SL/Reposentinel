@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 # Enumerations
 # ---------------------------------------------------------------------------
 
+
 class PipelineStatus(str, Enum):
     INITIALIZED = "INITIALIZED"
     PLANNING = "PLANNING"
@@ -55,6 +56,7 @@ class Priority(str, Enum):
 # ---------------------------------------------------------------------------
 # Core agent I/O
 # ---------------------------------------------------------------------------
+
 
 class TopicMemoryEntry(BaseModel):
     """Prior-run knowledge for a single topic."""
@@ -132,6 +134,7 @@ class AgentOutput(BaseModel):
 # Repo Analyst schemas
 # ---------------------------------------------------------------------------
 
+
 class ContentItem(BaseModel):
     path: str
     file_type: str
@@ -182,6 +185,7 @@ class RepoAnalystOutput(BaseModel):
 # Content Scout schemas
 # ---------------------------------------------------------------------------
 
+
 class DiscoveredItem(BaseModel):
     title: str
     url: str
@@ -210,6 +214,7 @@ class ContentScoutOutput(BaseModel):
 # Synthesis Engine schemas
 # ---------------------------------------------------------------------------
 
+
 class Citation(BaseModel):
     title: str
     url: str
@@ -234,6 +239,7 @@ class SynthesisEngineOutput(BaseModel):
 # ---------------------------------------------------------------------------
 # QA Validator schemas
 # ---------------------------------------------------------------------------
+
 
 class ValidationCheck(BaseModel):
     check_name: str
@@ -263,6 +269,7 @@ class QAValidatorOutput(BaseModel):
 # Publisher schemas
 # ---------------------------------------------------------------------------
 
+
 class PublisherOutput(BaseModel):
     branch_name: str
     pr_url: str
@@ -273,6 +280,7 @@ class PublisherOutput(BaseModel):
 # ---------------------------------------------------------------------------
 # Pipeline / approval schemas
 # ---------------------------------------------------------------------------
+
 
 class ApprovalToken(BaseModel):
     token_hash: str

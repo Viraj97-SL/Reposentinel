@@ -67,6 +67,7 @@ def _is_blocked(url: str) -> bool:
     """Return True if the URL's domain is in the blocklist."""
     try:
         from urllib.parse import urlparse
+
         host = urlparse(url).netloc.lower().removeprefix("www.")
         return any(host == d or host.endswith("." + d) for d in _BLOCKED_DOMAINS)
     except Exception:
@@ -94,7 +95,7 @@ class ContentScoutAgent(BaseAgent):
         self._source_slots: dict[str, int] = {}
         # Concurrency guards — GitHub Search API allows ~30 req/min authenticated;
         # arXiv and YouTube also rate-limit aggressively on bursts.
-        self._sem_github = asyncio.Semaphore(1)   # serialize; PyGithub is blocking
+        self._sem_github = asyncio.Semaphore(1)  # serialize; PyGithub is blocking
         self._sem_arxiv = asyncio.Semaphore(2)
         self._sem_youtube = asyncio.Semaphore(2)
         self._sem_tavily = asyncio.Semaphore(4)
@@ -229,7 +230,9 @@ class ContentScoutAgent(BaseAgent):
     def _keywords(item: ImprovementAction) -> str:
         """A few bare terms for keyword-only search engines."""
         words = [
-            w for w in slugify(item.subtopic or item.topic).split("_") if w not in _KEYWORD_STOPWORDS
+            w
+            for w in slugify(item.subtopic or item.topic).split("_")
+            if w not in _KEYWORD_STOPWORDS
         ]
         return " ".join(words[:_MAX_KEYWORDS])
 
@@ -287,7 +290,7 @@ class ContentScoutAgent(BaseAgent):
                     async with httpx.AsyncClient(timeout=20) as client:
                         resp = await client.get(url)
                     if resp.status_code == 429:
-                        wait = 10 * (2 ** attempt)
+                        wait = 10 * (2**attempt)
                         log.warning(
                             "content_scout.arxiv_rate_limited",
                             query=query,
@@ -318,8 +321,12 @@ class ContentScoutAgent(BaseAgent):
                                 title=(title_el.text or "").strip() if title_el is not None else "",
                                 url=(id_el.text or "").strip() if id_el is not None else "",
                                 source="arxiv",
-                                published_date=(published_el.text or "")[:10] if published_el is not None else None,
-                                summary=(summary_el.text or "")[:500].strip() if summary_el is not None else "",
+                                published_date=(published_el.text or "")[:10]
+                                if published_el is not None
+                                else None,
+                                summary=(summary_el.text or "")[:500].strip()
+                                if summary_el is not None
+                                else "",
                                 gap_topic=topic,
                             )
                         )
@@ -357,11 +364,7 @@ class ContentScoutAgent(BaseAgent):
                     resp = await client.get(url)
                 if resp.status_code == 403:
                     data = resp.json()
-                    reason = (
-                        data.get("error", {})
-                        .get("errors", [{}])[0]
-                        .get("reason", "unknown")
-                    )
+                    reason = data.get("error", {}).get("errors", [{}])[0].get("reason", "unknown")
                     self._youtube_quota_exhausted = True  # skip all remaining queries this run
                     log.warning(
                         "content_scout.youtube_quota_exhausted",

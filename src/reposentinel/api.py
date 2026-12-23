@@ -78,7 +78,11 @@ def _client_key(request: Request) -> str:
     except ValueError:
         return "unknown"
     # One IPv6 customer controls a whole /64.
-    return str(ipaddress.ip_network((address, 64), strict=False)) if address.version == 6 else str(address)
+    return (
+        str(ipaddress.ip_network((address, 64), strict=False))
+        if address.version == 6
+        else str(address)
+    )
 
 
 rate_limiter = RateLimiter(_RATE_LIMIT, _RATE_WINDOW_SECONDS)
@@ -131,6 +135,7 @@ async def _unhandled(_request: Request, exc: Exception) -> JSONResponse:
 # Dependencies
 # ---------------------------------------------------------------------------
 
+
 # One store (= one connection) per request. A module-level store shared by
 # FastAPI's worker threads let one request close another's connection
 # mid-query, which surfaced as random 500s under concurrent load.
@@ -159,7 +164,9 @@ def require_auth(
     expected = get_settings().api_auth_token
     if not expected:
         # Fail closed: forgetting to configure a token must not mean "public".
-        raise HTTPException(status_code=503, detail="Monitoring API disabled: API_AUTH_TOKEN not set")
+        raise HTTPException(
+            status_code=503, detail="Monitoring API disabled: API_AUTH_TOKEN not set"
+        )
     supplied = credentials.credentials if credentials else ""
     if not secrets.compare_digest(supplied.encode(), expected.encode()):
         raise HTTPException(
@@ -180,6 +187,7 @@ def _jsonable(row: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # Approval flow
 # ---------------------------------------------------------------------------
+
 
 def _run_publish(run_id: str) -> None:
     """Load saved validation data for *run_id* and run only the publisher step."""
@@ -259,6 +267,7 @@ def record_decision(
 # ---------------------------------------------------------------------------
 # Monitoring
 # ---------------------------------------------------------------------------
+
 
 @app.get("/health")
 def health(store: Store) -> dict[str, Any]:

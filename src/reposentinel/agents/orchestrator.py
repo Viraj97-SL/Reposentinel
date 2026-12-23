@@ -65,6 +65,7 @@ log = get_logger(__name__)
 # Orchestrator
 # ---------------------------------------------------------------------------
 
+
 class Orchestrator:
     """Builds and runs the LangGraph DAG; owns agent and service lifecycle."""
 
@@ -85,8 +86,12 @@ class Orchestrator:
 
         # Agents
         self._planner = PlannerAgent(self._s, self._memory, self._store)
-        self._repo_analyst = RepoAnalystAgent(self._gh, self._s, self._memory, state_store=self._store)
-        self._content_scout = ContentScoutAgent(self._s, self._gh, self._memory, state_store=self._store)
+        self._repo_analyst = RepoAnalystAgent(
+            self._gh, self._s, self._memory, state_store=self._store
+        )
+        self._content_scout = ContentScoutAgent(
+            self._s, self._gh, self._memory, state_store=self._store
+        )
         self._synthesis = SynthesisEngineAgent(self._s, self._gh, self._memory)
         self._qa_validator = QAValidatorAgent(self._s)
         self._publisher = PublisherAgent(self._s, self._gh)
@@ -94,8 +99,13 @@ class Orchestrator:
         self._post_run_analyst = PostRunAnalystAgent(self._s, self._memory, self._store)
 
         # Wire state_store into agents that need DB logging
-        for agent in (self._planner, self._repo_analyst, self._content_scout,
-                      self._synthesis, self._post_run_analyst):
+        for agent in (
+            self._planner,
+            self._repo_analyst,
+            self._content_scout,
+            self._synthesis,
+            self._post_run_analyst,
+        ):
             agent.set_state_store(self._store)
 
         self._app = self._build_graph()
@@ -186,7 +196,11 @@ class Orchestrator:
             output = await self._planner.execute(ctx)
             self._save_output(state["run_id"], output, ctx.payload)
             elapsed = int((asyncio.get_event_loop().time() - t0) * 1000)
-            log.info("orchestrator.plan_ready", run_id=state["run_id"], strategies=len(output.data.get("strategies", [])))
+            log.info(
+                "orchestrator.plan_ready",
+                run_id=state["run_id"],
+                strategies=len(output.data.get("strategies", [])),
+            )
             return {
                 "run_plan": output.data,
                 "status": PipelineStatus.PLANNING.value,
@@ -279,7 +293,10 @@ class Orchestrator:
                 "synthesis_data": output.data,
                 "status": PipelineStatus.SYNTHESIZING.value,
                 "retry_count": new_retry_count,
-                "agent_timings_ms": {**state.get("agent_timings_ms", {}), "synthesis_engine": elapsed},
+                "agent_timings_ms": {
+                    **state.get("agent_timings_ms", {}),
+                    "synthesis_engine": elapsed,
+                },
                 "total_tokens": state.get("total_tokens", 0) + getattr(output, "total_tokens", 0),
             }
         except Exception as exc:
@@ -352,7 +369,11 @@ class Orchestrator:
         }
         self._update_status(state["run_id"], PipelineStatus.AWAITING_APPROVAL, "email_gateway")
         self._email.send_approval_email(state["run_id"], summary, quality_score)
-        log.info("pipeline.awaiting_human_approval", run_id=state["run_id"], ttl_hours=self._s.approval_ttl_hours)
+        log.info(
+            "pipeline.awaiting_human_approval",
+            run_id=state["run_id"],
+            ttl_hours=self._s.approval_ttl_hours,
+        )
         return {"approval_status": ApprovalStatus.PENDING.value}
 
     @staticmethod
@@ -415,7 +436,10 @@ class Orchestrator:
             log.info("orchestrator.post_run_analysis_done", run_id=state["run_id"])
             return {
                 "post_run_analysis": output.data,
-                "agent_timings_ms": {**state.get("agent_timings_ms", {}), "post_run_analyst": elapsed},
+                "agent_timings_ms": {
+                    **state.get("agent_timings_ms", {}),
+                    "post_run_analyst": elapsed,
+                },
             }
         except Exception as exc:
             log.warning("orchestrator.post_run_analyst_failed", error=str(exc))
@@ -676,7 +700,9 @@ class Orchestrator:
             self._update_status(run_id, PipelineStatus.PUBLISHING)
             result = await self._node_publish(state)
             if result.get("error"):
-                log.error("orchestrator.publish_failed_on_resume", run_id=run_id, error=result["error"])
+                log.error(
+                    "orchestrator.publish_failed_on_resume", run_id=run_id, error=result["error"]
+                )
                 state = {**state, **result}  # type: ignore[typeddict-item]
                 state = {**state, **await self._node_handle_failure(state)}  # type: ignore[typeddict-item]
                 await self._node_post_run_analyst(state)
@@ -762,6 +788,7 @@ class Orchestrator:
 # ---------------------------------------------------------------------------
 # CLI entry point
 # ---------------------------------------------------------------------------
+
 
 def main() -> int:
     """Run once; the exit code tells the scheduler whether it worked."""

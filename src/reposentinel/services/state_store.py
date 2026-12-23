@@ -341,7 +341,15 @@ class StateStore:
         with self._cursor_tx() as cur:
             cur.execute(
                 sql,
-                (run_id, agent_name, input_hash, json.dumps(output), execution_time_ms, total_tokens, cost_usd),
+                (
+                    run_id,
+                    agent_name,
+                    input_hash,
+                    json.dumps(output),
+                    execution_time_ms,
+                    total_tokens,
+                    cost_usd,
+                ),
             )
 
     def get_agent_output(self, run_id: str, agent_name: str) -> dict[str, Any] | None:

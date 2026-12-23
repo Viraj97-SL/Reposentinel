@@ -18,6 +18,7 @@ from reposentinel.schemas.core import (
 # Settings fixture — always use test values, never hit real APIs
 # ---------------------------------------------------------------------------
 
+
 @pytest.fixture()
 def settings() -> Settings:
     return Settings(
@@ -46,6 +47,7 @@ def settings() -> Settings:
 # AgentContext
 # ---------------------------------------------------------------------------
 
+
 @pytest.fixture()
 def base_context(settings) -> AgentContext:
     return AgentContext(
@@ -60,13 +62,24 @@ def base_context(settings) -> AgentContext:
 # GitHub client mock
 # ---------------------------------------------------------------------------
 
+
 @pytest.fixture()
 def mock_github_client():
     client = MagicMock()
     client.get_repo_tree.return_value = [
         {"path": "README.md", "type": "blob", "size": 1200, "sha": "abc123"},
-        {"path": "docs/python_for_data_science/README.md", "type": "blob", "size": 3000, "sha": "def456"},
-        {"path": "docs/machine_learning/supervised_learning.ipynb", "type": "blob", "size": 8000, "sha": "ghi789"},
+        {
+            "path": "docs/python_for_data_science/README.md",
+            "type": "blob",
+            "size": 3000,
+            "sha": "def456",
+        },
+        {
+            "path": "docs/machine_learning/supervised_learning.ipynb",
+            "type": "blob",
+            "size": 8000,
+            "sha": "ghi789",
+        },
     ]
     client.get_latest_commit_sha.return_value = "sha123abc"
     client.get_file_content.return_value = "# Sample content\n\nSome text here."
@@ -92,6 +105,7 @@ def mock_github_client():
 # State store mock
 # ---------------------------------------------------------------------------
 
+
 @pytest.fixture()
 def mock_state_store():
     store = MagicMock()
@@ -104,6 +118,7 @@ def mock_state_store():
 # ---------------------------------------------------------------------------
 # LLM mock
 # ---------------------------------------------------------------------------
+
 
 @pytest.fixture()
 def mock_llm():
@@ -130,6 +145,7 @@ def mock_llm():
 # ---------------------------------------------------------------------------
 # Sample data fixtures
 # ---------------------------------------------------------------------------
+
 
 @pytest.fixture()
 def sample_improvement_plan() -> list[dict[str, Any]]:

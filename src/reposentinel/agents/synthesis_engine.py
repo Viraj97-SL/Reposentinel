@@ -52,8 +52,7 @@ _CREATE_SYSTEM = (
     "Include: an Overview paragraph, a curated Resources list, "
     "and a short Projects/Exercises section. "
     "Do NOT fabricate URLs. Use only the URLs provided. "
-    "Keep the tone practical and beginner-friendly."
-    + _UNTRUSTED_RULE
+    "Keep the tone practical and beginner-friendly." + _UNTRUSTED_RULE
 )
 
 _UPDATE_SYSTEM = (
@@ -64,8 +63,7 @@ _UPDATE_SYSTEM = (
     "Add new resources to the Resources list without duplicating existing entries. "
     "Keep the existing heading structure unless there is a strong reason to change it. "
     "Do NOT truncate existing content. "
-    "Output the complete updated Markdown file."
-    + _UNTRUSTED_RULE
+    "Output the complete updated Markdown file." + _UNTRUSTED_RULE
 )
 
 
@@ -146,9 +144,7 @@ class SynthesisEngineAgent(BaseAgent):
             # For updates, read the actual existing file content for in-place merging
             existing_content: str | None = None
             if action == "update" and self._gh is not None:
-                existing_content = self._gh.get_file_content(
-                    target_path, context.target_branch
-                )
+                existing_content = self._gh.get_file_content(target_path, context.target_branch)
 
             content, citations = await self._synthesize_section(
                 topic, resources, action, existing_content=existing_content
@@ -163,8 +159,7 @@ class SynthesisEngineAgent(BaseAgent):
             return target_path, content, citations, entry
 
         tasks = [
-            _synthesize_one(target_path, resources)
-            for target_path, resources in grouped.items()
+            _synthesize_one(target_path, resources) for target_path, resources in grouped.items()
         ]
         results = await asyncio.gather(*tasks, return_exceptions=True)
 
@@ -291,7 +286,10 @@ class SynthesisEngineAgent(BaseAgent):
         cleaned, removed = sanitise_markdown(content, allowed, existing)
         if removed:
             log.warning(
-                "synthesis_engine.unknown_links_removed", topic=topic, count=len(removed), urls=removed[:10]
+                "synthesis_engine.unknown_links_removed",
+                topic=topic,
+                count=len(removed),
+                urls=removed[:10],
             )
         if len(cleaned) < len(existing) * _MIN_UPDATE_RATIO:
             raise UnsafeUpdateError(

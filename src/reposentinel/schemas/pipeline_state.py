@@ -13,14 +13,14 @@ class PipelineState(TypedDict):
     target_branch: str
     # Per-agent outputs (all Optional until the agent runs)
     prior_knowledge: dict[str, Any] | None
-    run_plan: dict[str, Any] | None            # PlannerAgent
+    run_plan: dict[str, Any] | None  # PlannerAgent
     repo_analyst_data: dict[str, Any] | None
     content_scout_data: dict[str, Any] | None
     synthesis_data: dict[str, Any] | None
     validation_data: dict[str, Any] | None
     approval_status: str | None
     publisher_data: dict[str, Any] | None
-    post_run_analysis: dict[str, Any] | None   # PostRunAnalystAgent
+    post_run_analysis: dict[str, Any] | None  # PostRunAnalystAgent
     # Accumulated metrics
     agent_timings_ms: dict[str, int]
     total_tokens: int

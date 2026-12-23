@@ -141,9 +141,7 @@ class RepoAnalystAgent(BaseAgent):
     # ------------------------------------------------------------------
 
     def _build_llm(self):
-        return build_chat_llm(
-            self._s, max_output_tokens=_GAP_ANALYSIS_MAX_TOKENS, json_mode=True
-        )
+        return build_chat_llm(self._s, max_output_tokens=_GAP_ANALYSIS_MAX_TOKENS, json_mode=True)
 
     def _load_taxonomy(self) -> list[dict[str, Any]]:
         taxonomy_path = _PKG_DIR / "config" / "taxonomy.yaml"
@@ -204,16 +202,15 @@ class RepoAnalystAgent(BaseAgent):
         for topic in self._taxonomy:
             name_slug = topic["name"].lower().replace(" ", "_").replace("&", "and")
             keywords = [
-                kw for kw in name_slug.split("_")
+                kw
+                for kw in name_slug.split("_")
                 if kw not in self._TOPIC_MATCH_STOPWORDS and len(kw) >= 3
             ]
             if keywords and any(kw in lowered for kw in keywords):
                 matched.append(topic["name"])
         return matched
 
-    def _score_freshness(
-        self, inventory: list[ContentItem], branch: str
-    ) -> list[FreshnessEntry]:
+    def _score_freshness(self, inventory: list[ContentItem], branch: str) -> list[FreshnessEntry]:
         """Score a single file's freshness (1.0 = updated today, 0.0 = very old)."""
         entries: list[FreshnessEntry] = []
         for item in inventory:
@@ -269,7 +266,9 @@ class RepoAnalystAgent(BaseAgent):
                 freshness_score=round(score, 3),
             )
 
-        results = await asyncio.gather(*[_score_one(item) for item in inventory], return_exceptions=True)
+        results = await asyncio.gather(
+            *[_score_one(item) for item in inventory], return_exceptions=True
+        )
         entries: list[FreshnessEntry] = []
         for item, result in zip(inventory, results):
             if isinstance(result, Exception):
@@ -365,7 +364,9 @@ class RepoAnalystAgent(BaseAgent):
             subtopic=str(raw["subtopic"]) if raw.get("subtopic") else None,
             priority=Priority(priority) if priority in Priority.__members__ else Priority.P2,
             reason=str(raw.get("reason", "")),
-            suggested_actions=[str(a) for a in actions] if isinstance(actions, list) else [str(actions)],
+            suggested_actions=[str(a) for a in actions]
+            if isinstance(actions, list)
+            else [str(actions)],
         )
 
     @staticmethod
@@ -400,6 +401,7 @@ class RepoAnalystAgent(BaseAgent):
     @staticmethod
     def _strip_trailing_commas(text: str) -> str:
         import re
+
         return re.sub(r",\s*([}\]])", r"\1", text)
 
     @staticmethod
