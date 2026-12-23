@@ -3,6 +3,9 @@ Format: Keep a Changelog. Versioning: SemVer.
 
 ## [Unreleased]
 ### Added
+- New lesson workflow, off by default (`WORKFLOW_VERSION=v2`): it picks a lesson from a map of the curriculum, writes a full notebook, runs it on GitHub without secrets and opens one draft PR.
+- Duplicate checks: a topic that a lesson already covers becomes an edit of that lesson.
+- `lesson_runs` table with the work order, sources, scores, run result and cost of each lesson.
 - Spec-driven project kit: CLAUDE.md, slash commands, spec, ADR, threat model, test strategy and PR templates.
 - Failure emails for startup and publishing errors, a Gemini key check, and a GitHub token expiry warning.
 ### Changed

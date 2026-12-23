@@ -12,20 +12,23 @@ Internet to API; API and pipeline to Postgres; pipeline to Gemini; pipeline to w
 |---|---|---|---|---|
 | Spoofing | Approval API | Leaked or guessed approval link | Hashed, single-use, action-bound tokens; POST decides | Built |
 | Spoofing | Monitoring API | Anonymous reads of run data | Bearer token, denied by default | Built |
-| Tampering | Author | A web page tells the model to add links or change paths | Source links only; path rules in code | Built for Markdown; notebooks planned |
-| Tampering | GitHub token | Bot edits a workflow | No Workflows permission; hidden paths blocked | Path rule built; token to be created |
+| Tampering | Author | A web page tells the model to add links or change paths | Source links only, in text and code; path rules in code | Built |
+| Tampering | GitHub token | Bot edits a workflow | No Workflows permission; one strict path rule for placing and publishing | Path rule built; token to be created |
 | Repudiation | Publishing | Unclear who approved | Merge recorded by GitHub; run events stored | Planned |
 | Information disclosure | Logs, email, errors | Secret appears in an error | Redaction; generic API errors | Built |
-| Information disclosure | Notebook runner | Generated code reads secrets | Runs in Actions with no secrets and a read-only token | Planned |
+| Information disclosure | Notebook runner | Generated code reads secrets | Runs in Actions with no secrets and a read-only token | Built |
+| Tampering | Notebook runner | A notebook forges its own result file | Size and schema checks; must agree with the job result; a person reads the diff. A careful forgery remains possible | Built, gap accepted |
+| Tampering | Notebook runner | A pull request replaces the runner scripts | Scripts are read from the base branch | Built |
+| Information disclosure | Result download | Token sent to the storage host on redirect | The signed link is fetched without the token | Built |
 | Denial of service | API | Request flood | Rate limit and body size limit | Built |
-| Denial of service | Model budget | Runaway repair loop | Repair limits; hard token limit | Planned |
+| Denial of service | Model budget | Runaway repair loop | At most 2 repairs and 1 revision; hard token and time limits | Built for v2 |
 | Elevation of privilege | Link checker | Link points at an internal address | Address check on every redirect. DNS rebinding remains | Built, small gap accepted |
 | Elevation of privilege | Dependencies | Malicious or vulnerable package | Lock file, pip-audit, Dependabot, pinned actions | Built |
 
 ## LLM-specific checklist (OWASP LLM Top 10)
-- [ ] Prompt injection (direct and via retrieved content): built for Markdown, notebooks planned
+- [x] Prompt injection (direct and via retrieved content): source text is tagged as data, and code decides paths and links
 - [x] Sensitive info disclosure / PII in prompts and logs
-- [ ] Insecure output handling (model output used in SQL, shell, HTML): notebook code planned
+- [x] Insecure output handling (model output used in SQL, shell, HTML)
 - [ ] Excessive agency (tool permissions, human approval for side effects): token to be reduced
-- [ ] Unbounded consumption (rate limits, token caps, cost alerts): hard limit planned
+- [x] Unbounded consumption (rate limits, token caps, cost alerts)
 - [x] Supply chain (model and package provenance)
