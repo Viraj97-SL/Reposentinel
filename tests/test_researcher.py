@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from reposentinel.lessons.models import LessonStoppedError, SourceText
-from reposentinel.lessons.researcher import ClaimList, research
+from reposentinel.lessons.researcher import ClaimList, _normalise, research
 from tests.test_lesson_author import placed
 
 FACT = "BM25 saturates term frequency so repeated words add less and less"
@@ -106,3 +106,17 @@ async def test_pages_named_by_a_rule_come_first_and_once() -> None:
     order = placed().model_copy(update={"read_first": ("https://example.com/3",)})
     result = await research(Model(*FIVE), Finder(*THREE), order)
     assert [s.url[-1] for s in result.sources] == ["3", "1", "2"]
+
+
+@pytest.mark.parametrize(
+    ("page", "quote", "is_found"),
+    [
+        ("maintained [until May 2027](https://x.org/a) only", "maintained until May 2027 only", 1),
+        (r"implement the \_get\_docs method", "implement the _get_docs method", 1),
+        ("maintained [until May 2027](https://x.org/a) only", "maintained until May 2028 only", 0),
+        ("see [the page](https://x.org/never-remove-it) first", "never remove it", 0),
+    ],
+)
+def test_quotes_are_compared_as_a_reader_sees_them(page: str, quote: str, is_found: int) -> None:
+    """AC-6: live run 8 lost real quotes to links and backslashes inside the sentence."""
+    assert (_normalise(quote) in _normalise(page)) is bool(is_found)
