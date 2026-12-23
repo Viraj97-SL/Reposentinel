@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
@@ -49,7 +50,7 @@ class MemoryStore:
         return self._conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)  # type: ignore[union-attr]
 
     @contextmanager
-    def _cursor_tx(self):
+    def _cursor_tx(self) -> Iterator[psycopg2.extensions.cursor]:
         """Yield a cursor; commit on clean exit, roll back on any exception.
 
         See StateStore._cursor_tx for why this matters: without it, a failed
@@ -59,7 +60,7 @@ class MemoryStore:
         cur = self._cursor()
         try:
             yield cur
-            self._conn.commit()
+            self._conn.commit()  # type: ignore[union-attr]  # _cursor() connected it
         except Exception:
             if self._conn and not self._conn.closed:
                 try:

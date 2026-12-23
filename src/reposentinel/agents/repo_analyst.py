@@ -9,6 +9,7 @@ from typing import Any
 
 import yaml
 from github import GithubException
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
 
@@ -94,7 +95,7 @@ class RepoAnalystAgent(BaseAgent):
         freshness = await self._score_freshness_parallel(inventory, context.target_branch)
 
         # Load cross-run memory to inform the gap analysis
-        prior_knowledge: dict = {}
+        prior_knowledge: dict[str, Any] = {}
         if self._memory and self._s.memory_enabled:
             all_topics = [t["name"] for t in self._taxonomy]
             prior_knowledge = self._memory.get_repo_knowledge(all_topics)
@@ -140,7 +141,7 @@ class RepoAnalystAgent(BaseAgent):
     # Internals
     # ------------------------------------------------------------------
 
-    def _build_llm(self):
+    def _build_llm(self) -> BaseChatModel:
         return build_chat_llm(self._s, max_output_tokens=_GAP_ANALYSIS_MAX_TOKENS, json_mode=True)
 
     def _load_taxonomy(self) -> list[dict[str, Any]]:
@@ -150,9 +151,10 @@ class RepoAnalystAgent(BaseAgent):
             return []
         with taxonomy_path.open() as fh:
             data = yaml.safe_load(fh)
-        return data.get("topics", [])
+        topics: list[dict[str, Any]] = data.get("topics", [])
+        return topics
 
-    def _build_inventory(self, tree: list[dict], branch: str) -> list[ContentItem]:
+    def _build_inventory(self, tree: list[dict[str, Any]], branch: str) -> list[ContentItem]:
         """Convert the raw repo tree into structured ContentItem records."""
         items: list[ContentItem] = []
         for node in tree:
@@ -279,7 +281,7 @@ class RepoAnalystAgent(BaseAgent):
         return entries
 
     async def _identify_gaps(
-        self, inventory: list[ContentItem], prior_knowledge: dict | None = None
+        self, inventory: list[ContentItem], prior_knowledge: dict[str, Any] | None = None
     ) -> list[GapItem]:
         """Compare existing topics against the taxonomy using the LLM."""
         covered_topics = set()
@@ -405,7 +407,7 @@ class RepoAnalystAgent(BaseAgent):
         return re.sub(r",\s*([}\]])", r"\1", text)
 
     @staticmethod
-    def _parse_json_array(raw: str) -> list | None:
+    def _parse_json_array(raw: str) -> list[Any] | None:
         """Try several strategies to extract and parse a JSON array from *raw*."""
         import json
         import re
@@ -440,11 +442,15 @@ class RepoAnalystAgent(BaseAgent):
             segment = RepoAnalystAgent._extract_outermost_array(text)
             if segment:
                 try:
-                    return json.loads(segment)
+                    parsed: list[Any] = json.loads(segment)
+                    return parsed
                 except json.JSONDecodeError:
                     # Also try with trailing commas removed
                     try:
-                        return json.loads(RepoAnalystAgent._strip_trailing_commas(segment))
+                        repaired: list[Any] = json.loads(
+                            RepoAnalystAgent._strip_trailing_commas(segment)
+                        )
+                        return repaired
                     except json.JSONDecodeError:
                         pass
 

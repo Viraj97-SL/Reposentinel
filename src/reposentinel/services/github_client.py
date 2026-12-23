@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any
 
 from github import Auth, Github, GithubException, UnknownObjectException
 from github.Repository import Repository
@@ -46,7 +47,7 @@ class GitHubClient:
     # Read operations
     # ------------------------------------------------------------------
 
-    def get_repo_tree(self, branch: str = "main") -> list[dict]:
+    def get_repo_tree(self, branch: str = "main") -> list[dict[str, Any]]:
         """Return the full repo file tree as a list of dicts."""
         try:
             tree = self.repo.get_git_tree(branch, recursive=True)
@@ -138,7 +139,7 @@ class GitHubClient:
         log.info("github.pr_created", pr=pr.number, url=pr.html_url)
         return pr.html_url
 
-    def search_repositories(self, query: str, max_results: int = 5) -> list[dict]:
+    def search_repositories(self, query: str, max_results: int = 5) -> list[dict[str, Any]]:
         """Search public GitHub repositories matching *query*."""
         try:
             results = self._g.search_repositories(query=query, sort="stars", order="desc")

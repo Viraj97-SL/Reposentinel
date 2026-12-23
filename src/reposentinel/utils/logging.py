@@ -6,6 +6,7 @@ import logging
 import sys
 
 import structlog
+from structlog.typing import EventDict, WrappedLogger
 
 from reposentinel.utils.redact import redact, redact_value
 
@@ -27,8 +28,9 @@ def _redact_handlers(logger_name: str | None = None) -> None:
             handler.setFormatter(_RedactingFormatter(handler.formatter or logging.Formatter()))
 
 
-def _redact_event(_logger, _method: str, event_dict):
-    return redact_value(dict(event_dict))
+def _redact_event(_logger: WrappedLogger, _method: str, event_dict: EventDict) -> EventDict:
+    redacted: EventDict = redact_value(dict(event_dict))
+    return redacted
 
 
 def configure_logging(level: str = "INFO") -> None:
@@ -72,12 +74,13 @@ def configure_logging(level: str = "INFO") -> None:
 
 def get_logger(name: str) -> structlog.BoundLogger:
     """Return a bound structlog logger, configuring on first call."""
-    return structlog.get_logger(name)
+    logger: structlog.BoundLogger = structlog.get_logger(name)
+    return logger
 
 
 def bind_run_context(run_id: str, agent_name: str | None = None) -> None:
     """Bind pipeline run context so every log line carries it."""
-    ctx: dict = {"run_id": run_id}
+    ctx: dict[str, str] = {"run_id": run_id}
     if agent_name:
         ctx["agent"] = agent_name
     structlog.contextvars.bind_contextvars(**ctx)

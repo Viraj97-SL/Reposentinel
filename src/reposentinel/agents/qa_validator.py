@@ -6,9 +6,11 @@ import ast
 import asyncio
 import re
 import time
+from typing import Any
 from urllib.parse import urljoin
 
 import httpx
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
 
@@ -75,8 +77,8 @@ class QAValidatorAgent(BaseAgent):
         self._llm_failures = 0
 
         generated_files: dict[str, str] = context.payload.get("generated_files", {})
-        content_inventory: list[dict] = context.payload.get("content_inventory", [])
-        improvement_plan: list[dict] = context.payload.get("improvement_plan", [])
+        content_inventory: list[dict[str, Any]] = context.payload.get("content_inventory", [])
+        improvement_plan: list[dict[str, Any]] = context.payload.get("improvement_plan", [])
 
         existing_content = {ci["path"]: ci for ci in content_inventory}
         auto_fixes: list[str] = []
@@ -295,7 +297,9 @@ class QAValidatorAgent(BaseAgent):
                 return False, str(exc)
         return True, f"OK ({len(python_blocks)} block(s) checked)"
 
-    def _check_duplication(self, new_content: str, existing: dict | None) -> tuple[bool, str]:
+    def _check_duplication(
+        self, new_content: str, existing: dict[str, Any] | None
+    ) -> tuple[bool, str]:
         """Simple n-gram overlap check against the existing file."""
         if not existing:
             return True, "New file — no existing content to compare"
@@ -315,7 +319,7 @@ class QAValidatorAgent(BaseAgent):
         self,
         file_path: str,
         content: str,
-        improvement_plan: list[dict],
+        improvement_plan: list[dict[str, Any]],
     ) -> tuple[bool | None, str]:
         """Ask the LLM whether the content covers the planned changes.
 
@@ -383,7 +387,7 @@ class QAValidatorAgent(BaseAgent):
 
         return round(sum(scores) / len(scores), 1)
 
-    def _build_llm(self):
+    def _build_llm(self) -> BaseChatModel:
         # Short answer ("reply with a single integer"); see llm_factory for why
         # the thinking headroom is not this agent's concern.
         return build_chat_llm(self._s, max_output_tokens=256, temperature=0.0)

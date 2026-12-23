@@ -6,6 +6,7 @@ import json
 import time
 from typing import Any
 
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
 
@@ -204,5 +205,5 @@ class PostRunAnalystAgent(BaseAgent):
             "anomalies": [error] if error else [],
         }
 
-    def _build_llm(self):
+    def _build_llm(self) -> BaseChatModel:
         return build_chat_llm(self._s, json_mode=True)

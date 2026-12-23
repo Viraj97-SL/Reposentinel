@@ -11,6 +11,7 @@ from typing import Any
 from urllib.parse import quote_plus
 
 import httpx
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
 
@@ -148,7 +149,7 @@ class ContentScoutAgent(BaseAgent):
         else:
             self._source_slots = {}
 
-        plan: list[dict] = context.payload.get("improvement_plan", [])
+        plan: list[dict[str, Any]] = context.payload.get("improvement_plan", [])
         top_items = [ImprovementAction(**p) for p in plan[: self._s.max_topics_per_run]]
 
         tasks = [self._search_for_item(item) for item in top_items]
@@ -248,7 +249,7 @@ class ContentScoutAgent(BaseAgent):
             return []
         async with self._sem_tavily:
             try:
-                from tavily import TavilyClient  # type: ignore
+                from tavily import TavilyClient
 
                 loop = asyncio.get_event_loop()
                 client = TavilyClient(api_key=self._s.tavily_api_key)
@@ -428,7 +429,7 @@ class ContentScoutAgent(BaseAgent):
     # ------------------------------------------------------------------
 
     def _deduplicate(self, items: list[DiscoveredItem]) -> list[DiscoveredItem]:
-        seen_urls: set = set()
+        seen_urls: set[str] = set()
         unique: list[DiscoveredItem] = []
         for item in items:
             if item.url and item.url not in seen_urls and not _is_blocked(item.url):
@@ -515,5 +516,5 @@ class ContentScoutAgent(BaseAgent):
     def _log_search(self, source: str, query: str, count: int) -> None:
         self._search_log.append({"source": source, "query": query, "results_returned": count})
 
-    def _build_llm(self):
+    def _build_llm(self) -> BaseChatModel:
         return build_chat_llm(self._s, json_mode=True)
