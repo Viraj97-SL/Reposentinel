@@ -1,0 +1,3157 @@
+{
+ "commit_sha": "128859e6da15e75c5b771bdb8f3b91376eb07855",
+ "files": [
+  ".devcontainer/devcontainer.json",
+  ".github/ISSUE_TEMPLATE/bug_report.md",
+  ".github/ISSUE_TEMPLATE/content_request.md",
+  ".github/PULL_REQUEST_TEMPLATE.md",
+  ".github/dependabot.yml",
+  ".github/mlc_config.json",
+  ".github/workflows/check-links.yml",
+  ".github/workflows/deploy-docs.yml",
+  ".gitignore",
+  ".idea/.gitignore",
+  ".idea/Git hub Learnings.iml",
+  ".idea/inspectionProfiles/Project_Default.xml",
+  ".idea/inspectionProfiles/profiles_settings.xml",
+  ".idea/modules.xml",
+  ".idea/vcs.xml",
+  ".mkdocs/mkdocs.yml",
+  "00_Overview/how_to_use.md",
+  "00_Overview/learning_roadmaps.md",
+  "00_Overview/role_comparison.md",
+  "00_Overview/salary_guide.md",
+  "01_Data_Scientist/README.md",
+  "01_Data_Scientist/advanced/01_deep_learning_intro.ipynb",
+  "01_Data_Scientist/advanced/02_nlp_fundamentals.ipynb",
+  "01_Data_Scientist/advanced/03_time_series.ipynb",
+  "01_Data_Scientist/advanced/04_ab_testing_advanced.ipynb",
+  "01_Data_Scientist/advanced/05_bayesian_statistics.ipynb",
+  "01_Data_Scientist/advanced/06_model_interpretability.ipynb",
+  "01_Data_Scientist/advanced/07_causal_inference.ipynb",
+  "01_Data_Scientist/advanced/README.md",
+  "01_Data_Scientist/beginner/01_python_exercises.ipynb",
+  "01_Data_Scientist/beginner/02_pandas_numpy.ipynb",
+  "01_Data_Scientist/beginner/03_statistics_fundamentals.ipynb",
+  "01_Data_Scientist/beginner/04_data_visualization.ipynb",
+  "01_Data_Scientist/beginner/05_eda_workflow.ipynb",
+  "01_Data_Scientist/beginner/06_sql_exercises.ipynb",
+  "01_Data_Scientist/beginner/README.md",
+  "01_Data_Scientist/intermediate/01_ml_fundamentals.ipynb",
+  "01_Data_Scientist/intermediate/02_supervised_learning.ipynb",
+  "01_Data_Scientist/intermediate/03_feature_engineering.ipynb",
+  "01_Data_Scientist/intermediate/04_model_evaluation.ipynb",
+  "01_Data_Scientist/intermediate/05_ensemble_methods.ipynb",
+  "01_Data_Scientist/intermediate/06_unsupervised_learning.ipynb",
+  "01_Data_Scientist/intermediate/07_ml_pipelines.ipynb",
+  "01_Data_Scientist/intermediate/README.md",
+  "01_Data_Scientist/projects/README.md",
+  "01_Data_Scientist/skills_checklist.md",
+  "02_ML_Engineer/README.md",
+  "02_ML_Engineer/advanced/01_distributed_training.ipynb",
+  "02_ML_Engineer/advanced/02_kubernetes_ml.ipynb",
+  "02_ML_Engineer/advanced/03_llm_finetuning.ipynb",
+  "02_ML_Engineer/advanced/04_ml_platform_architecture.ipynb",
+  "02_ML_Engineer/advanced/05_feature_store_architecture.ipynb",
+  "02_ML_Engineer/advanced/06_inference_optimization.ipynb",
+  "02_ML_Engineer/advanced/README.md",
+  "02_ML_Engineer/beginner/01_python_swe.ipynb",
+  "02_ML_Engineer/beginner/02_git_workflow.ipynb",
+  "02_ML_Engineer/beginner/03_docker_intro.ipynb",
+  "02_ML_Engineer/beginner/04_fastapi_intro.ipynb",
+  "02_ML_Engineer/beginner/05_ml_refresher.ipynb",
+  "02_ML_Engineer/beginner/06_first_ml_api.ipynb",
+  "02_ML_Engineer/beginner/README.md",
+  "02_ML_Engineer/intermediate/01_mlflow_tracking.ipynb",
+  "02_ML_Engineer/intermediate/02_dvc_pipelines.ipynb",
+  "02_ML_Engineer/intermediate/03_airflow_orchestration.ipynb",
+  "02_ML_Engineer/intermediate/04_model_serving.ipynb",
+  "02_ML_Engineer/intermediate/05_model_monitoring.ipynb",
+  "02_ML_Engineer/intermediate/06_feature_stores.ipynb",
+  "02_ML_Engineer/intermediate/07_mlops_cicd.ipynb",
+  "02_ML_Engineer/intermediate/README.md",
+  "02_ML_Engineer/projects/README.md",
+  "03_AI_Engineer/README.md",
+  "03_AI_Engineer/advanced/01_llm_finetuning_alignment.ipynb",
+  "03_AI_Engineer/advanced/02_multi_agent_systems.ipynb",
+  "03_AI_Engineer/advanced/03_safety_guardrails.ipynb",
+  "03_AI_Engineer/advanced/04_advanced_retrieval.ipynb",
+  "03_AI_Engineer/advanced/05_graphrag.ipynb",
+  "03_AI_Engineer/advanced/06_advanced_evals.ipynb",
+  "03_AI_Engineer/advanced/07_reasoning_models.ipynb",
+  "03_AI_Engineer/advanced/08_adaptive_thinking_and_effort.ipynb",
+  "03_AI_Engineer/advanced/README.md",
+  "03_AI_Engineer/beginner/01_llm_apis.ipynb",
+  "03_AI_Engineer/beginner/02_prompt_engineering.ipynb",
+  "03_AI_Engineer/beginner/03_chatbot_with_memory.ipynb",
+  "03_AI_Engineer/beginner/04_basic_rag.ipynb",
+  "03_AI_Engineer/beginner/05_deploy_ai_app.ipynb",
+  "03_AI_Engineer/beginner/README.md",
+  "03_AI_Engineer/explainability_(shap,_lime).md",
+  "03_AI_Engineer/intermediate/01_advanced_rag.ipynb",
+  "03_AI_Engineer/intermediate/02_langchain_deep_dive.ipynb",
+  "03_AI_Engineer/intermediate/03_vector_databases.ipynb",
+  "03_AI_Engineer/intermediate/04_ai_agents.ipynb",
+  "03_AI_Engineer/intermediate/05_function_calling.ipynb",
+  "03_AI_Engineer/intermediate/05_llamaindex.ipynb",
+  "03_AI_Engineer/intermediate/06_ai_evaluation.ipynb",
+  "03_AI_Engineer/intermediate/07_production_ai.ipynb",
+  "03_AI_Engineer/intermediate/README.md",
+  "03_AI_Engineer/projects/README.md",
+  "04_Foundations/mathematics/01_vectors_matrices.ipynb",
+  "04_Foundations/mathematics/02_linear_algebra_ml.ipynb",
+  "04_Foundations/mathematics/03_calculus_gradient_descent.ipynb",
+  "04_Foundations/mathematics/04_probability_basics.ipynb",
+  "04_Foundations/mathematics/05_statistics_hypothesis.ipynb",
+  "04_Foundations/mathematics/06_bayesian_thinking.ipynb",
+  "04_Foundations/mathematics/07_information_theory.ipynb",
+  "04_Foundations/mathematics/README.md",
+  "04_Foundations/mathematics/bayesian_statistics.md",
+  "04_Foundations/programming/library_upgrade_guide_2026.md",
+  "04_Foundations/programming/python_for_ds.md",
+  "04_Foundations/programming/sql_basics.md",
+  "04_Foundations/statistics/01_descriptive_statistics.ipynb",
+  "04_Foundations/statistics/02_probability_distributions.ipynb",
+  "04_Foundations/statistics/03_hypothesis_testing.ipynb",
+  "04_Foundations/statistics/04_regression_statistics.ipynb",
+  "04_Foundations/statistics/05_experimental_design.ipynb",
+  "04_Foundations/statistics/README.md",
+  "05_Hands_On_Labs/README.md",
+  "05_Hands_On_Labs/challenges/README.md",
+  "05_Hands_On_Labs/mini_projects/README.md",
+  "05_Hands_On_Labs/mini_projects/aie_01_qa_bot.md",
+  "05_Hands_On_Labs/mini_projects/aie_02_code_review.md",
+  "05_Hands_On_Labs/mini_projects/aie_03_research_agent.md",
+  "05_Hands_On_Labs/mini_projects/aie_04_cli.md",
+  "05_Hands_On_Labs/mini_projects/aie_05_comparison.md",
+  "05_Hands_On_Labs/mini_projects/ds_01_titanic.md",
+  "05_Hands_On_Labs/mini_projects/ds_02_covid_dashboard.md",
+  "05_Hands_On_Labs/mini_projects/ds_03_sentiment.md",
+  "05_Hands_On_Labs/mini_projects/ds_04_forecasting.md",
+  "05_Hands_On_Labs/mini_projects/ds_05_clustering.md",
+  "05_Hands_On_Labs/mini_projects/mle_01_model_api.md",
+  "05_Hands_On_Labs/mini_projects/mle_02_experiment_tracker.md",
+  "05_Hands_On_Labs/mini_projects/mle_03_drift_detection.md",
+  "05_Hands_On_Labs/mini_projects/mle_04_retraining.md",
+  "05_Hands_On_Labs/mini_projects/mle_05_benchmark.md",
+  "05_Hands_On_Labs/notebooks/01_pandas_fundamentals.ipynb",
+  "05_Hands_On_Labs/notebooks/02_sklearn_ml_pipeline.ipynb",
+  "05_Hands_On_Labs/notebooks/02_stats_intuition.ipynb",
+  "05_Hands_On_Labs/notebooks/03_data_visualization.ipynb",
+  "05_Hands_On_Labs/notebooks/04_hypothesis_testing_ab_testing.ipynb",
+  "05_Hands_On_Labs/notebooks/04_sql_for_analysts.ipynb",
+  "05_Hands_On_Labs/notebooks/05_llm_api_basics.ipynb",
+  "05_Hands_On_Labs/notebooks/06_rag_from_scratch.ipynb",
+  "05_Hands_On_Labs/notebooks/07_feature_engineering.ipynb",
+  "05_Hands_On_Labs/notebooks/07_model_evaluation_and_explainability.ipynb",
+  "05_Hands_On_Labs/notebooks/08_mlops_fastapi_deployment.ipynb",
+  "05_Hands_On_Labs/notebooks/09_neural_network_scratch.ipynb",
+  "05_Hands_On_Labs/notebooks/10_pytorch_intro.ipynb",
+  "05_Hands_On_Labs/notebooks/13_prompt_engineering.ipynb",
+  "05_Hands_On_Labs/notebooks/14_fine_tune_bert.ipynb",
+  "05_Hands_On_Labs/notebooks/15_llm_fine_tuning_lora.ipynb",
+  "05_Hands_On_Labs/notebooks/16_mlops_pipeline.ipynb",
+  "05_Hands_On_Labs/notebooks/17_multi_agent_system.ipynb",
+  "05_Hands_On_Labs/notebooks/19_transformer_from_scratch.ipynb",
+  "05_Hands_On_Labs/notebooks/20_llm_eval_framework.ipynb",
+  "05_Hands_On_Labs/notebooks/21_model_migration_regression_eval.ipynb",
+  "06_Interview_Prep/ai_engineer/01_llm_concepts.ipynb",
+  "06_Interview_Prep/ai_engineer/02_rag_from_scratch.ipynb",
+  "06_Interview_Prep/ai_engineer/README.md",
+  "06_Interview_Prep/data_scientist/README.md",
+  "06_Interview_Prep/ml_engineer/01_coding_challenges.ipynb",
+  "06_Interview_Prep/ml_engineer/02_ml_concepts_qa.ipynb",
+  "06_Interview_Prep/ml_engineer/README.md",
+  "07_Resources/books.md",
+  "07_Resources/communities.md",
+  "07_Resources/courses.md",
+  "07_Resources/datasets.md",
+  "07_Resources/papers.md",
+  "07_Resources/tools_and_stack.md",
+  "08_Career_Guide/networking_guide.md",
+  "08_Career_Guide/portfolio_guide.md",
+  "08_Career_Guide/resume_guide.md",
+  "09_Competitions/README.md",
+  "09_Competitions/kaggle_guide.md",
+  "09_Competitions/past_competitions.md",
+  "09_Competitions/state_of_competitions_2026.md",
+  "09_Competitions/winning_strategies.md",
+  "10_Hackathons/README.md",
+  "10_Hackathons/deep_dive_ideas/01_viral_autopsy.md",
+  "10_Hackathons/deep_dive_ideas/02_replicant.md",
+  "10_Hackathons/deep_dive_ideas/03_portfall.md",
+  "10_Hackathons/deep_dive_ideas/04_tipping_oracle.md",
+  "10_Hackathons/deep_dive_ideas/05_truthweight.md",
+  "10_Hackathons/deep_dive_ideas/06_chronolaw.md",
+  "10_Hackathons/deep_dive_ideas/07_ghostwriter_forensics.md",
+  "10_Hackathons/deep_dive_ideas/08_exodus_mapper.md",
+  "10_Hackathons/deep_dive_ideas/09_protocol_darwin.md",
+  "10_Hackathons/deep_dive_ideas/10_carbon_lie_detector.md",
+  "10_Hackathons/deep_dive_ideas/README.md",
+  "10_Hackathons/deep_dive_ideas/starter_code/01_reasoningbank_skeleton.py",
+  "10_Hackathons/deep_dive_ideas/starter_code/04_a2a_handshake.py",
+  "10_Hackathons/deep_dive_ideas/starter_code/07_colpali_index.py",
+  "10_Hackathons/deep_dive_ideas/starter_code/09_graphrag_query.py",
+  "10_Hackathons/templates/demo_script_template.md",
+  "10_Hackathons/templates/idea_template.md",
+  "10_Hackathons/templates/judging_rubric.md",
+  "10_Hackathons/theme_1_prolonged_coordination/README.md",
+  "10_Hackathons/theme_1_prolonged_coordination/ideas.md",
+  "10_Hackathons/theme_2_multi_agent_collaboration/README.md",
+  "10_Hackathons/theme_2_multi_agent_collaboration/ideas.md",
+  "10_Hackathons/theme_3_adaptive_retrieval/README.md",
+  "10_Hackathons/theme_3_adaptive_retrieval/ideas.md",
+  "11_Recent_Topics/2025_2026_trends.md",
+  "11_Recent_Topics/README.md",
+  "11_Recent_Topics/migration_guides/README.md",
+  "11_Recent_Topics/migration_guides/claude_4x_to_5x.md",
+  "11_Recent_Topics/migration_guides/gemini_to_gemini4.md",
+  "11_Recent_Topics/migration_guides/openai_gpt4o_to_gpt6.md",
+  "11_Recent_Topics/paper_digests/README.md",
+  "11_Recent_Topics/paper_digests/a2a_protocol.md",
+  "11_Recent_Topics/paper_digests/agent_memory_2026.md",
+  "11_Recent_Topics/paper_digests/benchmark_saturation_2026.md",
+  "11_Recent_Topics/paper_digests/claude_fable_5.md",
+  "11_Recent_Topics/paper_digests/colpali.md",
+  "11_Recent_Topics/paper_digests/graphrag.md",
+  "11_Recent_Topics/paper_digests/hipporag.md",
+  "11_Recent_Topics/paper_digests/magentic_one.md",
+  "11_Recent_Topics/paper_digests/mcp.md",
+  "11_Recent_Topics/paper_digests/mirix.md",
+  "11_Recent_Topics/paper_digests/nemotron_cascade.md",
+  "11_Recent_Topics/paper_digests/reasoningbank.md",
+  "11_Recent_Topics/paper_digests/sagallm.md",
+  "11_Recent_Topics/paper_digests/search_r1.md",
+  "11_Recent_Topics/paper_digests/vigil.md",
+  "11_Recent_Topics/paper_digests/zep.md",
+  "11_Recent_Topics/stack_watch.md",
+  "11_Recent_Topics/timeline_2026_h2.md",
+  "CHANGELOG.md",
+  "CONTRIBUTING.md",
+  "LICENSE",
+  "PROGRESS.md",
+  "README.md",
+  "docs/computer_vision/README.md",
+  "docs/data_engineering/data_quality_&_governance.md",
+  "docs/data_engineering/data_quality_&_observability.md",
+  "docs/data_engineering/data_quality_&_observability/README.md",
+  "docs/data_engineering/dbt.md",
+  "docs/deep_learning/feature_engineering.md",
+  "docs/deep_learning/transformers_&_attention.md",
+  "docs/deep_learning/transformers_&_attention/README.md",
+  "docs/generative_ai_and_foundation_models/README.md",
+  "docs/generative_ai_and_foundation_models/evaluation_of_generative_models.md",
+  "docs/generative_ai_and_foundation_models/evaluation_of_generative_models/README.md",
+  "docs/generative_ai_and_foundation_models/llm_&_rag_system_evaluation.md",
+  "docs/generative_ai_and_foundation_models/rag_(retrieval-augmented_generation).md",
+  "docs/mlops_and_production_ml/cloud_ml_platforms.md",
+  "docs/mlops_and_production_ml/cloud_ml_platforms/README.md",
+  "docs/mlops_and_production_ml/cloud_ml_platforms_(aws,_azure,_gcp).md",
+  "docs/mlops_and_production_ml/cloud_platforms_for_ml_(aws_sagemaker,_gcp_vertex_ai,_azure_ml).md",
+  "docs/mlops_and_production_ml/model_monitoring_&_drift_detection.md",
+  "docs/natural_language_processing/README.md",
+  "docs/natural_language_processing/rag_(retrieval-augmented_generation).md",
+  "docs/professional_skills/business_acumen_&_problem_formulation.md",
+  "docs/professional_skills/business_acumen_&_problem_formulation/README.md",
+  "docs/python_for_data_science/software_engineering_best_practices.md",
+  "docs/python_for_data_science/software_engineering_best_practices/README.md",
+  "docs/reinforcement_learning/rl_from_human_feedback_(rlhf).md",
+  "docs/reinforcement_learning/rl_from_human_feedback_(rlhf)/README.md",
+  "docs/specialised_domains/causal_inference.md",
+  "docs/specialised_domains/time_series_analysis_&_forecasting.md",
+  "docs/specialised_domains/time_series_analysis_&_forecasting/README.md",
+  "requirements.txt",
+  "scripts/add_colab_badges.py"
+ ],
+ "lessons": [
+  {
+   "path": "00_Overview/how_to_use.md",
+   "title": "How to Use This Repository",
+   "headings": [
+    "Step 1 — Figure Out Where You Are",
+    "Complete Beginner (No coding experience)",
+    "Some Coding Experience",
+    "Software Engineer Transitioning",
+    "Experienced Data Scientist",
+    "Step 2 — Choose Your Track",
+    "Step 3 — Follow the Roadmap",
+    "Step 4 — The Golden Rules",
+    "Do's",
+    "Don'ts",
+    "How to Use the Notebooks",
+    "Option A: Google Colab (Recommended for beginners — zero setup)",
+    "Option B: GitHub Codespaces (Best for consistent environment)",
+    "Option C: Local setup",
+    "Progress Tracking",
+    "Fork and Check Off",
+    "The Learning Journal (Optional but Powerful)",
+    "How This Repo Is Structured",
+    "Suggested Weekly Schedule",
+    "Part-time Learner (10-15 hrs/week)",
+    "Full-time Learner (40+ hrs/week)",
+    "Learning Tips from Practitioners",
+    "Getting Help"
+   ]
+  },
+  {
+   "path": "00_Overview/learning_roadmaps.md",
+   "title": "Learning Roadmaps",
+   "headings": [
+    "Visual step-by-step paths from beginner to job-ready",
+    "Roadmap 1: Data Scientist Path",
+    "DS Roadmap — Detailed Stage Breakdown",
+    "Roadmap 2: ML Engineer Path",
+    "MLE Roadmap — Detailed Stage Breakdown",
+    "Roadmap 3: AI Engineer Path",
+    "AIE Roadmap — Detailed Stage Breakdown",
+    "Skill Prerequisites Matrix",
+    "Legend",
+    "Cross-Track Connections",
+    "Time Investment Summary",
+    "Navigation"
+   ]
+  },
+  {
+   "path": "00_Overview/role_comparison.md",
+   "title": "Role Comparison: Data Scientist vs ML Engineer vs AI Engineer",
+   "headings": [
+    "TL;DR — The 10-Second Version",
+    "The Deep Dive",
+    "Data Scientist (DS)",
+    "ML Engineer (MLE)",
+    "AI Engineer (AIE)",
+    "Visual Comparison: Skills Overlap",
+    "Which Role Is Right for You?",
+    "Decision Framework",
+    "Career Progression",
+    "Data Scientist",
+    "ML Engineer",
+    "AI Engineer",
+    "Common Misconceptions",
+    "Hybrid Roles",
+    "Next Steps"
+   ]
+  },
+  {
+   "path": "00_Overview/salary_guide.md",
+   "title": "Salary Guide 2026–2027 — Data Scientist, ML Engineer & AI Engineer",
+   "headings": [
+    "2026 Market Data (Sourced)",
+    "United States",
+    "International (Data Scientist, median total comp, Levels.fyi, Dec 2026)",
+    "Three Things That Changed in 2026",
+    "Quick Summary Table",
+    "Detailed Breakdown by Role",
+    "Data Scientist Salaries",
+    "ML Engineer Salaries",
+    "AI Engineer Salaries",
+    "By Company Type",
+    "By Location",
+    "United States — City Multipliers (relative to national average)",
+    "International Benchmarks (Base Salary Equivalents)",
+    "Salary Boosters — What Increases Your Pay",
+    "Technical Multipliers (% increase over baseline)",
+    "Career Accelerators",
+    "How to Negotiate Salary",
+    "Research Your Market Value",
+    "Negotiation Principles",
+    "Questions to Ask During Offer",
+    "Equity 101 (For Startup Offers)",
+    "Salary Tracker Resources",
+    "The Bottom Line"
+   ]
+  },
+  {
+   "path": "01_Data_Scientist/advanced/01_deep_learning_intro.ipynb",
+   "title": "Deep Learning Introduction with PyTorch",
+   "headings": [
+    "1. PyTorch Tensors — The Building Block",
+    "2. Autograd — Automatic Differentiation",
+    "3. Neural Network with nn.Module"
+   ]
+  },
+  {
+   "path": "01_Data_Scientist/advanced/02_nlp_fundamentals.ipynb",
+   "title": "NLP Fundamentals",
+   "headings": [
+    "1. Text Preprocessing",
+    "2. Bag-of-Words vs TF-IDF",
+    "3. Sentiment Classification Pipeline",
+    "4. Word Embeddings & Sentence Transformers"
+   ]
+  },
+  {
+   "path": "01_Data_Scientist/advanced/03_time_series.ipynb",
+   "title": "Time Series Analysis & Forecasting",
+   "headings": [
+    "1. Decomposition — Trend, Seasonality, Residual",
+    "2. Stationarity & ACF/PACF",
+    "3. ARIMA Forecasting",
+    "4. Prophet — Scalable Forecasting",
+    "5. LSTM for Time Series Forecasting",
+    "6. Forecasting Best Practices"
+   ]
+  },
+  {
+   "path": "01_Data_Scientist/advanced/04_ab_testing_advanced.ipynb",
+   "title": "Advanced A/B Testing — Sequential Testing & Multi-Armed Bandits",
+   "headings": [
+    "1. The Peeking Problem — Why Classical A/B Tests Break",
+    "2. Sequential Probability Ratio Test (SPRT)",
+    "3. Bayesian A/B Testing",
+    "4. Multi-Armed Bandits",
+    "5. Sample Size Calculation & Power Analysis"
+   ]
+  },
+  {
+   "path": "01_Data_Scientist/advanced/05_bayesian_statistics.ipynb",
+   "title": "Bayesian Statistics with PyMC",
+   "headings": [
+    "1. Bayesian vs Frequentist Mindset",
+    "2. Bayesian Linear Regression (From Scratch)",
+    "3. PyMC Model Specification",
+    "4. Hierarchical Models — Partial Pooling",
+    "5. Posterior Predictive Checks"
+   ]
+  },
+  {
+   "path": "01_Data_Scientist/advanced/06_model_interpretability.ipynb",
+   "title": "Model Interpretability — LIME, SHAP & Partial Dependence",
+   "headings": [
+    "1. Feature Importance — Global Methods",
+    "2. Partial Dependence Plots (PDP)",
+    "3. LIME — Local Interpretable Model-agnostic Explanations",
+    "4. SHAP Values"
+   ]
+  },
+  {
+   "path": "01_Data_Scientist/advanced/07_causal_inference.ipynb",
+   "title": "Causal Inference — Beyond Correlation",
+   "headings": [
+    "1. Potential Outcomes Framework (Rubin Causal Model)",
+    "2. Difference-in-Differences (DiD)",
+    "3. Propensity Score Matching",
+    "4. Regression Discontinuity Design (RDD)",
+    "5. DoWhy — Causal Graphs & Structural Causal Models"
+   ]
+  },
+  {
+   "path": "01_Data_Scientist/beginner/01_python_exercises.ipynb",
+   "title": "Python Exercises for Data Scientists",
+   "headings": [
+    "1. Comprehensions",
+    "2. Generators — Memory-Efficient Iteration",
+    "3. Decorators",
+    "4. Object-Oriented Programming for Data Science",
+    "5. Functional Programming Tools",
+    "6. Context Managers",
+    "7. args, kwargs, and Argument Handling",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "01_Data_Scientist/beginner/02_pandas_numpy.ipynb",
+   "title": "Pandas & NumPy — The DS Power Duo",
+   "headings": [
+    "1. Generate a Realistic Dataset",
+    "2. loc vs iloc — Indexing Mastery",
+    "3. GroupBy — The Workhorse",
+    "4. Merging and Joining",
+    "5. Vectorization vs Loops — Performance",
+    "6. Memory Optimization",
+    "7. Method Chaining — Readable Data Pipelines"
+   ]
+  },
+  {
+   "path": "01_Data_Scientist/beginner/03_statistics_fundamentals.ipynb",
+   "title": "Statistics Fundamentals for Data Scientists",
+   "headings": [
+    "1. Descriptive Statistics",
+    "2. Anscombe's Quartet — Why Visualize?",
+    "3. Correlation",
+    "4. Outlier Detection",
+    "5. Bootstrap Confidence Intervals"
+   ]
+  },
+  {
+   "path": "01_Data_Scientist/beginner/04_data_visualization.ipynb",
+   "title": "Data Visualization",
+   "headings": [
+    "1. Chart Type Guide"
+   ]
+  },
+  {
+   "path": "01_Data_Scientist/beginner/05_eda_workflow.ipynb",
+   "title": "EDA Workflow — Systematic Exploratory Data Analysis",
+   "headings": [
+    "Stage 1: Basic Info",
+    "Stage 2 & 3: Missing Values & Duplicates",
+    "Stage 4-6: Distributions, Categories & Correlations",
+    "Stage 7-9: Outliers & Target Analysis"
+   ]
+  },
+  {
+   "path": "01_Data_Scientist/beginner/06_sql_exercises.ipynb",
+   "title": "SQL in Python — SQLite & Pandas Integration",
+   "headings": [
+    "Basic Queries",
+    "Intermediate: CTEs & Window Functions",
+    "SQL + Pandas Integration"
+   ]
+  },
+  {
+   "path": "01_Data_Scientist/intermediate/01_ml_fundamentals.ipynb",
+   "title": "ML Fundamentals — Bias, Variance & Cross-Validation",
+   "headings": [
+    "1. Bias-Variance Tradeoff — Visual Demonstration",
+    "2. Cross-Validation",
+    "3. Regularization — L1 (Lasso) vs L2 (Ridge)",
+    "4. Learning Curves — Diagnosing Model Problems"
+   ]
+  },
+  {
+   "path": "01_Data_Scientist/intermediate/02_supervised_learning.ipynb",
+   "title": "Supervised Learning Algorithms",
+   "headings": [
+    "Algorithm Comparison",
+    "Decision Boundaries (2D Visualization)",
+    "Algorithm Selection Guide"
+   ]
+  },
+  {
+   "path": "01_Data_Scientist/intermediate/03_feature_engineering.ipynb",
+   "title": "Feature Engineering",
+   "headings": [
+    "1. Categorical Encoding",
+    "2. Numerical Scaling",
+    "3. Feature Creation & Date Features",
+    "4. sklearn ColumnTransformer — Professional Pipeline"
+   ]
+  },
+  {
+   "path": "01_Data_Scientist/intermediate/04_model_evaluation.ipynb",
+   "title": "Model Evaluation — Metrics Deep Dive",
+   "headings": [
+    "1. The Accuracy Paradox",
+    "2. Confusion Matrix & Threshold Selection",
+    "3. Probability Calibration",
+    "Metric Selection Guide"
+   ]
+  },
+  {
+   "path": "01_Data_Scientist/intermediate/05_ensemble_methods.ipynb",
+   "title": "Ensemble Methods",
+   "headings": [
+    "1. Bagging — Bootstrap Aggregating",
+    "2. Boosting",
+    "3. Feature Importance",
+    "4. Stacking"
+   ]
+  },
+  {
+   "path": "01_Data_Scientist/intermediate/06_unsupervised_learning.ipynb",
+   "title": "Unsupervised Learning — Clustering & Dimensionality Reduction",
+   "headings": [
+    "1. K-Means Clustering",
+    "2. DBSCAN — Density-Based Clustering",
+    "3. Dimensionality Reduction — t-SNE & PCA"
+   ]
+  },
+  {
+   "path": "01_Data_Scientist/intermediate/07_ml_pipelines.ipynb",
+   "title": "ML Pipelines — Production-Ready Code",
+   "headings": [
+    "1. Why Pipelines Prevent Data Leakage",
+    "2. Custom Transformers",
+    "3. Full Production Pipeline",
+    "4. GridSearchCV with Pipeline"
+   ]
+  },
+  {
+   "path": "01_Data_Scientist/skills_checklist.md",
+   "title": "Data Scientist Skills Checklist",
+   "headings": [
+    "Level 1 — Beginner Foundations",
+    "Python for Data Science",
+    "Data Manipulation",
+    "SQL",
+    "Mathematics & Statistics",
+    "Data Visualization",
+    "Level 2 — Intermediate ML Skills",
+    "Machine Learning Fundamentals",
+    "Supervised Learning",
+    "Unsupervised Learning",
+    "Feature Engineering",
+    "Experiment Design & Evaluation",
+    "Level 3 — Advanced Topics",
+    "Deep Learning",
+    "Natural Language Processing",
+    "Time Series Analysis",
+    "Bayesian Methods",
+    "Model Interpretability",
+    "Causal Inference",
+    "Soft Skills & Professional Practice",
+    "Communication",
+    "Engineering Best Practices",
+    "Data Intuition",
+    "Portfolio Milestones",
+    "How to Use This Checklist"
+   ]
+  },
+  {
+   "path": "02_ML_Engineer/advanced/01_distributed_training.ipynb",
+   "title": "Distributed Training & Large-Scale ML",
+   "headings": [
+    "1. PyTorch Distributed Data Parallel (DDP) Setup",
+    "2. Mixed Precision Training with torch.amp",
+    "3. Gradient Accumulation for Large Effective Batch Sizes",
+    "4. ZeRO Optimizer — DeepSpeed Configuration",
+    "5. Profiling and Benchmarking Distributed Training",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "02_ML_Engineer/advanced/02_kubernetes_ml.ipynb",
+   "title": "Kubernetes for ML Workloads",
+   "headings": [
+    "1. ML Deployment YAML Manifest Structure",
+    "2. GPU Resource Requests and Node Affinity",
+    "3. ConfigMaps and Secrets for ML Configs",
+    "4. HorizontalPodAutoscaler for Inference Services",
+    "5. Argo Workflows for ML Pipelines",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "02_ML_Engineer/advanced/03_llm_finetuning.ipynb",
+   "title": "LLM Fine-Tuning & PEFT for ML Engineers",
+   "headings": [
+    "1. Dataset Preparation for Instruction Tuning",
+    "2. LoRA Training with PEFT + SFTTrainer",
+    "3. Training Loop and Checkpoint Management",
+    "4. Evaluating Fine-Tuned Models",
+    "5. Merging and Publishing to HuggingFace Hub",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "02_ML_Engineer/advanced/04_ml_platform_architecture.ipynb",
+   "title": "ML Platform Architecture",
+   "headings": [
+    "1. Feature Store Design Patterns",
+    "2. Model Registry with MLflow",
+    "3. ML Serving Architecture — Online vs Batch",
+    "4. A/B Testing and Traffic Splitting for Models",
+    "5. ML Monitoring — Data Drift and Model Degradation",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "02_ML_Engineer/advanced/05_feature_store_architecture.ipynb",
+   "title": "Feature Store Architecture",
+   "headings": [
+    "Feature Store Core Concepts",
+    "Entities",
+    "Feature Views",
+    "Data Sources",
+    "Materialization",
+    "Point-in-Time Joins",
+    "Offline vs Online Store — Read and Write Patterns",
+    "Offline Store",
+    "Online Store",
+    "Write Patterns",
+    "Read Patterns",
+    "Feature Serving in Production",
+    "The Serving Request Flow",
+    "Production Considerations",
+    "Best Practices and Anti-Patterns",
+    "Best Practices",
+    "Anti-Patterns to Avoid"
+   ]
+  },
+  {
+   "path": "02_ML_Engineer/advanced/06_inference_optimization.ipynb",
+   "title": "Inference Optimization",
+   "headings": [
+    "Overview",
+    "What You'll Learn",
+    "1. Profiling Baseline Latency",
+    "2. ONNX Export & Runtime",
+    "3. Quantization (INT8)",
+    "4. Dynamic Batching & Summary",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "02_ML_Engineer/beginner/01_python_swe.ipynb",
+   "title": "Python Software Engineering for ML",
+   "headings": [
+    "2. Dataclasses — Structured Configuration",
+    "3. Context Managers & Resource Management",
+    "4. Testing with pytest",
+    "5. Logging — Production-Grade"
+   ]
+  },
+  {
+   "path": "02_ML_Engineer/beginner/02_git_workflow.ipynb",
+   "title": "Git Workflow for ML Teams",
+   "headings": [
+    "1. Git Branching Strategies for ML",
+    "2. Conventional Commits for ML",
+    "3. Pre-commit Hooks",
+    "4. Git LFS for Models and Data",
+    "5. GitHub Actions for ML CI/CD"
+   ]
+  },
+  {
+   "path": "02_ML_Engineer/beginner/03_docker_intro.ipynb",
+   "title": "Docker for ML Engineers",
+   "headings": [
+    "1. Basic Dockerfile for ML Inference",
+    "2. Multi-Stage Build — Production Optimized",
+    "3. Docker Compose for ML Stack",
+    "4. GPU-Enabled Docker for Training"
+   ]
+  },
+  {
+   "path": "02_ML_Engineer/beginner/04_fastapi_intro.ipynb",
+   "title": "FastAPI for ML Serving",
+   "headings": [
+    "1. Complete ML API Application",
+    "2. Testing FastAPI Endpoints"
+   ]
+  },
+  {
+   "path": "02_ML_Engineer/beginner/05_ml_refresher.ipynb",
+   "title": "ML in Production Mindset — Sklearn Refresher",
+   "headings": [
+    "1. Production Pipeline with Schema",
+    "2. Model Serialization & Versioning",
+    "3. Schema Validation & Edge Cases",
+    "4. Performance Benchmarking"
+   ]
+  },
+  {
+   "path": "02_ML_Engineer/beginner/06_first_ml_api.ipynb",
+   "title": "First End-to-End ML API — Train → Save → Serve",
+   "headings": [
+    "2. Complete FastAPI Application",
+    "3. Dockerfile for the API"
+   ]
+  },
+  {
+   "path": "02_ML_Engineer/intermediate/01_mlflow_tracking.ipynb",
+   "title": "MLflow — Experiment Tracking & Model Registry",
+   "headings": [
+    "1. Basic Experiment Tracking",
+    "2. MLflow Autolog",
+    "3. Model Registry & Promotion Workflow"
+   ]
+  },
+  {
+   "path": "02_ML_Engineer/intermediate/02_dvc_pipelines.ipynb",
+   "title": "DVC — Data Version Control for ML",
+   "headings": [
+    "1. Tracking Data Files",
+    "2. DVC Pipeline — Reproducible ML",
+    "3. DVC + GitHub Actions CI"
+   ]
+  },
+  {
+   "path": "02_ML_Engineer/intermediate/03_airflow_orchestration.ipynb",
+   "title": "Apache Airflow — ML Pipeline Orchestration",
+   "headings": [
+    "1. Complete ML Training DAG",
+    "2. Dynamic DAGs for Parallel Model Training"
+   ]
+  },
+  {
+   "path": "02_ML_Engineer/intermediate/04_model_serving.ipynb",
+   "title": "Model Serving — BentoML & TorchServe",
+   "headings": [
+    "1. BentoML — ML Serving Framework",
+    "2. Serving Patterns & Trade-offs",
+    "3. Performance Optimization"
+   ]
+  },
+  {
+   "path": "02_ML_Engineer/intermediate/05_model_monitoring.ipynb",
+   "title": "Model Monitoring & Drift Detection",
+   "headings": [
+    "1. Why Models Degrade — The Three Types of Drift",
+    "2. Prediction Drift and Model Performance Decay",
+    "3. Statistical Process Control — CUSUM and EWMA Alerts",
+    "4. Monitoring Dashboard with Prometheus Metrics",
+    "5. Automated Retraining Trigger System",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "02_ML_Engineer/intermediate/06_feature_stores.ipynb",
+   "title": "Feature Stores with Feast",
+   "headings": [
+    "Overview",
+    "What You'll Learn",
+    "1. The Training-Serving Skew Problem",
+    "2. Feast Project Setup",
+    "3. Point-in-Time Correct Joins",
+    "4. Online Feature Serving",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "02_ML_Engineer/intermediate/07_mlops_cicd.ipynb",
+   "title": "CI/CD for ML with GitHub Actions",
+   "headings": [
+    "Overview",
+    "What You'll Learn",
+    "1. Data Validation with Pandera",
+    "2. ML Unit Tests with pytest",
+    "3. GitHub Actions Workflow for ML",
+    "4. Model Quality Gates",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "03_AI_Engineer/advanced/01_llm_finetuning_alignment.ipynb",
+   "title": "LLM Fine-Tuning & Alignment for AI Engineers",
+   "headings": [
+    "1. When to Fine-Tune vs Prompt Engineer",
+    "2. Instruction Dataset Creation — Self-Instruct with GPT-4",
+    "3. LoRA Configuration and Training Setup",
+    "4. QLoRA — 4-bit Quantization + LoRA",
+    "5. DPO — Direct Preference Optimization",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "03_AI_Engineer/advanced/02_multi_agent_systems.ipynb",
+   "title": "Multi-Agent Orchestration",
+   "headings": [
+    "1. Multi-Agent Communication Patterns",
+    "2. Supervisor-Worker Architecture",
+    "3. Debate Pattern — Agents Argue for Best Answer",
+    "4. Shared Memory and State Management",
+    "5. Multi-Agent Research System",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "03_AI_Engineer/advanced/03_safety_guardrails.ipynb",
+   "title": "AI Safety, Guardrails & Production Trust",
+   "headings": [
+    "1. Prompt Injection Detection and Defense",
+    "2. PII Detection and Redaction with Presidio",
+    "3. Output Validation with Pydantic + LLM",
+    "4. Content Moderation Pipeline",
+    "5. LLM Firewall — Input/Output Guardrail System",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "03_AI_Engineer/advanced/04_advanced_retrieval.ipynb",
+   "title": "Advanced Retrieval & GraphRAG",
+   "headings": [
+    "1. Knowledge Graph Construction from Text",
+    "2. Graph-Based Retrieval — Entity-Centric Search",
+    "3. ColBERT Late Interaction Scoring",
+    "4. Contextual Compression Retriever",
+    "5. Adaptive RAG — Route Queries to Right Strategy",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "03_AI_Engineer/advanced/05_graphrag.ipynb",
+   "title": "GraphRAG & Knowledge Graphs",
+   "headings": [
+    "Overview",
+    "What You'll Learn",
+    "1. Entity & Relation Extraction",
+    "2. Build the Knowledge Graph",
+    "3. Graph-Based Retrieval",
+    "4. Hybrid Graph + Vector RAG",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "03_AI_Engineer/advanced/06_advanced_evals.ipynb",
+   "title": "Advanced LLM Evaluation Frameworks",
+   "headings": [
+    "Overview",
+    "What You'll Learn",
+    "1. LLM-as-Judge Pattern",
+    "2. RAG-Specific Metrics",
+    "3. Regression Testing for Prompts",
+    "4. Evaluation Report Generation",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "03_AI_Engineer/advanced/07_reasoning_models.ipynb",
+   "title": "Reasoning Models: o1, o3, DeepSeek-R1, and the Future of Test-Time Compute",
+   "headings": [
+    "What Makes Reasoning Models Different?",
+    "Key Reasoning Models (2024–2025)",
+    "The Core Difference: Internal Chain of Thought",
+    "How They Are Trained",
+    "December 2026 Update: Reasoning Is Now the Default",
+    "Chain-of-Thought Prompting Strategies",
+    "Why CoT Works",
+    "Types of Chain-of-Thought Prompting",
+    "Zero-Shot CoT",
+    "Few-Shot CoT",
+    "Self-Consistency CoT",
+    "When to Use Reasoning Models vs. Standard LLMs",
+    "Use Reasoning Models When:",
+    "Use Standard LLMs When:",
+    "Decision Framework",
+    "Cost Comparison (approximate, Jan 2025)",
+    "Cost and Latency Tradeoffs: When Is Reasoning Worth It?",
+    "The Fundamental Tradeoff",
+    "When the Tradeoff is Worth It",
+    "Routing Strategy: Hybrid Architecture",
+    "Test-Time Compute Scaling",
+    "The Future of Reasoning Models and Test-Time Compute Scaling",
+    "The Big Picture",
+    "Scaling Laws for Test-Time Compute",
+    "What to Expect Next",
+    "The Compound AI System Frontier",
+    "Key Papers to Read"
+   ]
+  },
+  {
+   "path": "03_AI_Engineer/advanced/08_adaptive_thinking_and_effort.ipynb",
+   "title": "Adaptive Thinking and Effort Control",
+   "headings": [
+    "Overview",
+    "What You'll Learn",
+    "Runs offline",
+    "1. From Budgets to Effort",
+    "2. Responses Are Lists of Typed Blocks",
+    "3. `max_tokens` Now Includes Thinking",
+    "4. What Does Thinking Cost?",
+    "5. An Effort Router",
+    "6. A Real Call (optional)",
+    "The Same Idea on Other Providers",
+    "Key Takeaways",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "03_AI_Engineer/beginner/01_llm_apis.ipynb",
+   "title": "Working with LLM APIs",
+   "headings": [
+    "1. OpenAI API — Chat Completions with Proper Error Handling",
+    "2. Anthropic Claude API — Messages Format",
+    "3. Streaming Responses for Better UX",
+    "4. Token Counting and Cost Estimation",
+    "5. Async API Calls for Parallel Requests",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "03_AI_Engineer/beginner/02_prompt_engineering.ipynb",
+   "title": "Prompt Engineering Fundamentals",
+   "headings": [
+    "1. Zero-Shot vs Few-Shot Prompting",
+    "2. Chain-of-Thought Reasoning",
+    "3. Structured Output with JSON Mode",
+    "4. Role and Persona Prompting",
+    "5. Prompt Templates with Jinja2",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "03_AI_Engineer/beginner/03_chatbot_with_memory.ipynb",
+   "title": "Building a Chatbot with Memory",
+   "headings": [
+    "1. Basic Conversation Loop with History",
+    "2. Context Window Management — Truncation Strategies",
+    "3. Summary Memory — Compress Old Turns with LLM",
+    "4. Persistent Chat History with JSON Storage",
+    "5. Multi-Session Chatbot with User Isolation",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "03_AI_Engineer/beginner/04_basic_rag.ipynb",
+   "title": "Basic RAG — Chat with Your Documents",
+   "headings": [
+    "1. Loading and Preprocessing Documents",
+    "2. Text Splitting Strategies",
+    "3. Creating Embeddings",
+    "4. Vector Store with ChromaDB",
+    "5. End-to-End RAG Pipeline",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "03_AI_Engineer/beginner/05_deploy_ai_app.ipynb",
+   "title": "Deploying Your First AI App",
+   "headings": [
+    "1. FastAPI Endpoint Wrapping an LLM Call",
+    "2. Request/Response Models with Pydantic",
+    "3. Streamlit Chatbot UI",
+    "4. Environment Variable Management",
+    "5. Dockerfile for AI Applications",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "03_AI_Engineer/explainability_(shap,_lime).md",
+   "title": "explainability_(shap,_lime).md",
+   "headings": []
+  },
+  {
+   "path": "03_AI_Engineer/intermediate/01_advanced_rag.ipynb",
+   "title": "Advanced RAG Techniques",
+   "headings": [
+    "1. Hybrid Search — BM25 + Dense Retrieval",
+    "2. Cross-Encoder Reranking",
+    "3. HyDE — Hypothetical Document Embeddings",
+    "4. Parent-Child Chunking for Better Context",
+    "5. Multi-Query Retrieval and Query Expansion",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "03_AI_Engineer/intermediate/02_langchain_deep_dive.ipynb",
+   "title": "LangChain — Chains, LCEL, and Retrievers",
+   "headings": [
+    "1. LCEL Basics — The Pipe Operator and Composability",
+    "2. Custom Retriever Implementation",
+    "3. Output Parsers — Pydantic, JSON, Structured",
+    "4. Document Transformers and Post-Processing",
+    "5. Building a Complex Multi-Step Chain",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "03_AI_Engineer/intermediate/03_vector_databases.ipynb",
+   "title": "Vector Databases in Production",
+   "headings": [
+    "1. ChromaDB — Collections, Metadata, and Filtering",
+    "2. FAISS — Flat vs IVF vs HNSW Indexes",
+    "3. pgvector — SQL + Vectors in PostgreSQL",
+    "4. Metadata Filtering Strategies",
+    "5. Benchmarking Vector Database Performance",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "03_AI_Engineer/intermediate/04_ai_agents.ipynb",
+   "title": "Building AI Agents",
+   "headings": [
+    "1. ReAct Pattern — Reason + Act Loop",
+    "2. OpenAI Function Calling / Tools API",
+    "3. Agent Loop with Error Recovery",
+    "4. Parallel Tool Execution",
+    "5. Building a Multi-Step Research Agent",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "03_AI_Engineer/intermediate/05_function_calling.ipynb",
+   "title": "Function Calling & Tool Use with LLMs",
+   "headings": [
+    "Overview",
+    "What You'll Learn",
+    "1. What Is Function Calling?",
+    "2. Single Tool Call — Full Loop",
+    "3. Parallel Tool Calls & Multi-Tool Agent",
+    "4. Anthropic Tool Use API",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "03_AI_Engineer/intermediate/05_llamaindex.ipynb",
+   "title": "LlamaIndex for Complex Document QA",
+   "headings": [
+    "1. LlamaIndex Core Concepts — Nodes, Indexes, Query Engines",
+    "2. VectorStoreIndex and SimpleDirectoryReader",
+    "3. Sub-Question Query Decomposition",
+    "4. RouterQueryEngine — Route to Right Index",
+    "5. Knowledge Graph Index",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "03_AI_Engineer/intermediate/06_ai_evaluation.ipynb",
+   "title": "Evaluating AI Systems",
+   "headings": [
+    "1. RAGAS — RAG Assessment Framework",
+    "2. LLM-as-Judge Evaluation Pattern",
+    "3. Building a Custom Eval Framework",
+    "4. Regression Testing for AI Systems",
+    "5. Golden Dataset Creation and Maintenance",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "03_AI_Engineer/intermediate/07_production_ai.ipynb",
+   "title": "Production AI Systems",
+   "headings": [
+    "1. LLM Response Caching with Redis",
+    "2. Rate Limiting and Token Budget Management",
+    "3. Fallback Chains — Primary → Cheaper Model",
+    "4. Cost Monitoring and Alerting",
+    "5. Observability — Tracing with Langfuse",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "04_Foundations/mathematics/01_vectors_matrices.ipynb",
+   "title": "01 — Vectors & Matrices",
+   "headings": [
+    "1. Creating Arrays",
+    "2. Vector Operations",
+    "3. Visualizing Vectors",
+    "4. Matrix Operations",
+    "5. Broadcasting — NumPy's Superpower",
+    "6. Einstein Summation — `np.einsum`",
+    "7. Solving Linear Systems — Ax = b",
+    "8. Visualizing Matrix Transformations",
+    "9. ML Connection — Linear Regression as Matrix Ops",
+    "Summary"
+   ]
+  },
+  {
+   "path": "04_Foundations/mathematics/02_linear_algebra_ml.ipynb",
+   "title": "02 — Linear Algebra for ML: PCA, SVD & Eigendecomposition",
+   "headings": [
+    "1. Eigenvalues & Eigenvectors",
+    "2. Singular Value Decomposition (SVD)",
+    "3. PCA from Scratch",
+    "4. Matrix Rank & Null Space",
+    "5. Applications in ML"
+   ]
+  },
+  {
+   "path": "04_Foundations/mathematics/03_calculus_gradient_descent.ipynb",
+   "title": "03 — Calculus & Gradient Descent",
+   "headings": [
+    "1. Derivatives — The Rate of Change",
+    "2. Gradient — Multi-Dimensional Derivative",
+    "3. Chain Rule — Backpropagation's Foundation",
+    "4. Gradient Descent Variants",
+    "5. Learning Rate Effects",
+    "Summary"
+   ]
+  },
+  {
+   "path": "04_Foundations/mathematics/04_probability_basics.ipynb",
+   "title": "04 — Probability Fundamentals",
+   "headings": [
+    "1. Probability Axioms and Rules",
+    "2. Bayes' Theorem",
+    "3. Key Probability Distributions",
+    "4. Expectation, Variance & Covariance",
+    "5. Maximum Likelihood Estimation (MLE)",
+    "6. Law of Large Numbers Demo",
+    "Summary"
+   ]
+  },
+  {
+   "path": "04_Foundations/mathematics/05_statistics_hypothesis.ipynb",
+   "title": "05 — Statistics & Hypothesis Testing",
+   "headings": [
+    "1. Central Limit Theorem — Simulation",
+    "2. Confidence Intervals",
+    "3. Hypothesis Testing Framework",
+    "4. Type I & II Errors and Statistical Power",
+    "5. Multiple Testing Correction",
+    "Summary"
+   ]
+  },
+  {
+   "path": "04_Foundations/mathematics/06_bayesian_thinking.ipynb",
+   "title": "06 — Bayesian Thinking",
+   "headings": [
+    "1. The Bayesian Framework",
+    "2. Conjugate Priors — Closed-Form Updates",
+    "3. Metropolis-Hastings MCMC from Scratch",
+    "4. Bayesian vs Frequentist: Key Differences",
+    "Summary"
+   ]
+  },
+  {
+   "path": "04_Foundations/mathematics/07_information_theory.ipynb",
+   "title": "07 — Information Theory",
+   "headings": [
+    "1. Shannon Entropy",
+    "2. KL Divergence — Measuring Distribution Difference",
+    "3. Cross-Entropy — The Classification Loss",
+    "4. Mutual Information",
+    "Summary"
+   ]
+  },
+  {
+   "path": "04_Foundations/mathematics/bayesian_statistics.md",
+   "title": "Statistics & Mathematics",
+   "headings": []
+  },
+  {
+   "path": "04_Foundations/programming/library_upgrade_guide_2026.md",
+   "title": "Library Upgrade Guide — December 2026",
+   "headings": [
+    "Current Versions",
+    "pandas 3",
+    "NumPy 2",
+    "scikit-learn 1.10",
+    "Matplotlib and seaborn",
+    "XGBoost and LightGBM",
+    "PyTorch 2.16",
+    "Hugging Face: Transformers 5, Datasets 4, TRL",
+    "MLflow 3",
+    "FastAPI and Pydantic v2",
+    "Airflow 3",
+    "Evidently 0.7+",
+    "Polars",
+    "A Safe Upgrade Routine"
+   ]
+  },
+  {
+   "path": "04_Foundations/programming/python_for_ds.md",
+   "title": "Python for Data Science & ML",
+   "headings": [
+    "Why Python?",
+    "What Python Level Do You Need?",
+    "Part 1: Python Fundamentals",
+    "Core Types & Operators",
+    "Control Flow",
+    "Functions",
+    "Part 2: Python for Data Science",
+    "NumPy — The Foundation",
+    "pandas — Data Manipulation",
+    "Part 3: Object-Oriented Python (Critical for ML Engineers)",
+    "Part 4: Python for Production (ML Engineers)",
+    "Type Hints",
+    "Testing with pytest",
+    "Async Python (for AI Engineers building APIs)",
+    "Part 5: Essential Libraries Quick Reference",
+    "Practice Exercises",
+    "Recommended Resources"
+   ]
+  },
+  {
+   "path": "04_Foundations/programming/sql_basics.md",
+   "title": "SQL Fundamentals for Data Science",
+   "headings": [
+    "Table of Contents",
+    "1. Setup — SQLite in Python",
+    "Create Sample Tables",
+    "2. SELECT — The Foundation",
+    "3. Filtering with WHERE",
+    "4. Aggregations & GROUP BY",
+    "5. JOINs",
+    "Visual Reference (ASCII Venn Diagrams)",
+    "INNER JOIN — only matching rows",
+    "LEFT JOIN — all from left, matching from right",
+    "FULL OUTER JOIN — all rows from both sides",
+    "SELF JOIN — join a table to itself",
+    "Multi-table JOIN",
+    "6. Subqueries",
+    "Subquery in WHERE",
+    "Correlated Subquery",
+    "Subquery in FROM (derived table)",
+    "7. Common Table Expressions (CTEs)",
+    "Chaining Multiple CTEs",
+    "Recursive CTE — Org Chart / Hierarchy",
+    "8. Window Functions",
+    "Ranking Functions",
+    "LAG and LEAD — Access Adjacent Rows",
+    "Running Totals and Moving Averages",
+    "FIRST_VALUE / LAST_VALUE",
+    "9. String & Date Functions",
+    "10. Interview Challenges",
+    "🟢 Easy",
+    "🟡 Medium",
+    "🔴 Hard",
+    "Using SQL with Pandas",
+    "Quick Reference Card"
+   ]
+  },
+  {
+   "path": "04_Foundations/statistics/01_descriptive_statistics.ipynb",
+   "title": "Descriptive Statistics",
+   "headings": [
+    "1. Central Tendency — Mean, Median, Mode",
+    "2. Spread — Variance, Standard Deviation, IQR",
+    "3. Shape — Skewness and Kurtosis",
+    "4. Outlier Detection Methods",
+    "5. Correlation, Covariance, and Relationships",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "04_Foundations/statistics/02_probability_distributions.ipynb",
+   "title": "Probability Distributions",
+   "headings": [
+    "1. Discrete Distributions",
+    "2. The Normal Distribution and Its Properties",
+    "3. Central Limit Theorem — Why the Normal Distribution is Everywhere",
+    "4. Other Key Distributions in ML",
+    "5. Distribution Fitting and Model Selection",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "04_Foundations/statistics/03_hypothesis_testing.ipynb",
+   "title": "Hypothesis Testing",
+   "headings": [
+    "1. Framework — Hypotheses, p-values, Error Types",
+    "2. t-Tests — Comparing Means",
+    "3. Non-Parametric Tests — When Normality Fails",
+    "4. Statistical Power and Sample Size",
+    "5. Multiple Testing Correction",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "04_Foundations/statistics/04_regression_statistics.ipynb",
+   "title": "Regression Statistics",
+   "headings": [
+    "1. Simple Linear Regression — OLS from Scratch",
+    "2. Multiple Linear Regression — Matrix Form and Inference",
+    "3. LINE Assumptions and Residual Diagnostics",
+    "4. Logistic Regression — Binary Classification Statistics",
+    "5. Regularization — Ridge, Lasso, and the Bias-Variance Tradeoff",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "04_Foundations/statistics/05_experimental_design.ipynb",
+   "title": "Experimental Design",
+   "headings": [
+    "1. A/B Test Design — From Hypothesis to Sample Size",
+    "2. Randomization and Stratification",
+    "3. ANOVA — Comparing Multiple Groups",
+    "4. Factorial Design and Interaction Effects",
+    "5. Bayesian A/B Testing and Multi-Armed Bandits",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/mini_projects/aie_01_qa_bot.md",
+   "title": "Build a Q&A Bot with Document Upload",
+   "headings": [
+    "What You'll Build",
+    "Learning Objectives",
+    "Prerequisites",
+    "Tech Stack",
+    "Step-by-Step Guide",
+    "Step 1: Install Dependencies and Configure",
+    "Step 2: Document Ingestion and Chunking",
+    "Step 3: Build the FAISS Vector Store",
+    "Step 4: Assemble the Conversational RAG Chain",
+    "Step 5: Build the Gradio Interface",
+    "Expected Output",
+    "Stretch Goals",
+    "Share Your Work"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/mini_projects/aie_02_code_review.md",
+   "title": "Automated Code Review Agent",
+   "headings": [
+    "What You'll Build",
+    "Learning Objectives",
+    "Prerequisites",
+    "Tech Stack",
+    "Step-by-Step Guide",
+    "Step 1: GitHub API Client Setup",
+    "Step 2: Define Review Comment Schema",
+    "Step 3: Build the Code Review LangChain Tools",
+    "Step 4: Orchestrate the Agent",
+    "Step 5: Post Review Comments Back to GitHub",
+    "Expected Output",
+    "Stretch Goals",
+    "Share Your Work"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/mini_projects/aie_03_research_agent.md",
+   "title": "Autonomous Research Agent",
+   "headings": [
+    "What You'll Build",
+    "Learning Objectives",
+    "Prerequisites",
+    "Tech Stack",
+    "Step-by-Step Guide",
+    "Step 1: Configure Tools and API Clients",
+    "Step 2: Research Planner Sub-Agent",
+    "Step 3: Web Research Executor",
+    "Step 4: Section Synthesis and Report Writing",
+    "Step 5: Streamlit Research Dashboard",
+    "Expected Output",
+    "Stretch Goals",
+    "Share Your Work"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/mini_projects/aie_04_cli.md",
+   "title": "AI-Powered CLI Assistant",
+   "headings": [
+    "What You'll Build",
+    "Learning Objectives",
+    "Prerequisites",
+    "Tech Stack",
+    "Step-by-Step Guide",
+    "Step 1: Project Setup and Core Imports",
+    "Step 2: LLM Client with Streaming",
+    "Step 3: Safe Command Executor",
+    "Step 4: Click CLI Commands",
+    "Step 5: Package as an Installable Tool",
+    "Expected Output",
+    "Stretch Goals",
+    "Share Your Work"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/mini_projects/aie_05_comparison.md",
+   "title": "LLM Benchmark & Comparison Tool",
+   "headings": [
+    "What You'll Build",
+    "Learning Objectives",
+    "Prerequisites",
+    "Tech Stack",
+    "Step-by-Step Guide",
+    "Step 1: Provider-Agnostic LLM Client",
+    "Step 2: Provider Clients with Uniform Interface",
+    "Step 3: Benchmark Task Suite",
+    "Step 4: Run Benchmarks and Collect Results",
+    "Step 5: Visualize Results with Plotly",
+    "Expected Output",
+    "Stretch Goals",
+    "Share Your Work"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/mini_projects/ds_01_titanic.md",
+   "title": "Titanic Survival Analysis",
+   "headings": [
+    "What You'll Build",
+    "Learning Objectives",
+    "Prerequisites",
+    "Tech Stack",
+    "Step-by-Step Guide",
+    "Step 1: Load and Explore the Data",
+    "Step 2: Exploratory Data Analysis",
+    "Step 3: Feature Engineering and Cleaning",
+    "Step 4: Train and Compare Models",
+    "Step 5: Build Streamlit Dashboard",
+    "Expected Output",
+    "Stretch Goals",
+    "Share Your Work"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/mini_projects/ds_02_covid_dashboard.md",
+   "title": "COVID-19 Interactive Dashboard",
+   "headings": [
+    "What You'll Build",
+    "Learning Objectives",
+    "Prerequisites",
+    "Tech Stack",
+    "Step-by-Step Guide",
+    "Step 1: Fetch and Load OWID Data",
+    "Step 2: Compute Metrics",
+    "Step 3: Visualize Trends",
+    "Step 4: World Map",
+    "Step 5: Streamlit Dashboard",
+    "Expected Output",
+    "Stretch Goals",
+    "Share Your Work"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/mini_projects/ds_03_sentiment.md",
+   "title": "Text Sentiment Analyzer",
+   "headings": [
+    "What You'll Build",
+    "Learning Objectives",
+    "Prerequisites",
+    "Tech Stack",
+    "Step-by-Step Guide",
+    "Step 1: Load and Prepare Data",
+    "Step 2: TF-IDF Baseline",
+    "Step 3: Transformer Pipeline",
+    "Step 4: Compare Approaches",
+    "Step 5: Streamlit App",
+    "Expected Output",
+    "Stretch Goals",
+    "Share Your Work"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/mini_projects/ds_04_forecasting.md",
+   "title": "Sales Forecaster with Prophet",
+   "headings": [
+    "What You'll Build",
+    "Learning Objectives",
+    "Tech Stack",
+    "Step-by-Step Guide",
+    "Step 1: Load and Prepare Data",
+    "Step 2: Train Prophet Model",
+    "Step 3: Forecast and Visualize",
+    "Step 4: Cross-Validation and Evaluation",
+    "Step 5: Add Regressors and Export",
+    "Expected Output",
+    "Stretch Goals",
+    "Share Your Work"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/mini_projects/ds_05_clustering.md",
+   "title": "Customer Segmentation with K-Means",
+   "headings": [
+    "What You'll Build",
+    "Learning Objectives",
+    "Tech Stack",
+    "Step-by-Step Guide",
+    "Step 1: Generate RFM Customer Data",
+    "Step 2: Preprocessing and Elbow Method",
+    "Step 3: Fit K-Means and Assign Segments",
+    "Step 4: PCA Visualization",
+    "Step 5: Business Recommendations",
+    "Expected Output",
+    "Stretch Goals",
+    "Share Your Work"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/mini_projects/mle_01_model_api.md",
+   "title": "Model API with FastAPI + Docker",
+   "headings": [
+    "What You'll Build",
+    "Learning Objectives",
+    "Tech Stack",
+    "Step-by-Step Guide",
+    "Step 1: Train and Save the Model",
+    "Step 2: Build the FastAPI Service",
+    "Step 3: Write Tests",
+    "Step 4: Dockerfile",
+    "Step 5: Build and Run",
+    "Expected Output",
+    "Stretch Goals",
+    "Share Your Work"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/mini_projects/mle_02_experiment_tracker.md",
+   "title": "Experiment Tracker with MLflow",
+   "headings": [
+    "What You'll Build",
+    "Learning Objectives",
+    "Tech Stack",
+    "Step-by-Step Guide",
+    "Step 1: Setup MLflow",
+    "Step 2: Run Tracked Experiments",
+    "Step 3: Find and Register Best Model",
+    "Step 4: Load and Use Production Model",
+    "Step 5: MLflow UI Exploration",
+    "Expected Output",
+    "Stretch Goals",
+    "Share Your Work"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/mini_projects/mle_03_drift_detection.md",
+   "title": "Data Drift Detector with Evidently",
+   "headings": [
+    "What You'll Build",
+    "Learning Objectives",
+    "Tech Stack",
+    "Step-by-Step Guide",
+    "Step 1: Create Reference and Production Datasets",
+    "Step 2: Generate Drift Report with Evidently",
+    "Step 3: Manual Drift Tests (without Evidently)",
+    "Step 4: Alerting System",
+    "Step 5: Schedule Monitoring (Cron)",
+    "Expected Output",
+    "Stretch Goals",
+    "Share Your Work"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/mini_projects/mle_04_retraining.md",
+   "title": "Automated Model Retraining Pipeline",
+   "headings": [
+    "What You'll Build",
+    "Learning Objectives",
+    "Tech Stack",
+    "Step-by-Step Guide",
+    "Step 1: Retraining Trigger Logic",
+    "Step 2: Retraining Pipeline",
+    "Step 3: Promote or Rollback Logic",
+    "Step 4: Prefect Orchestration",
+    "Step 5: Monitoring Dashboard",
+    "Expected Output",
+    "Stretch Goals",
+    "Share Your Work"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/mini_projects/mle_05_benchmark.md",
+   "title": "ML Model Benchmarking Suite",
+   "headings": [
+    "What You'll Build",
+    "Learning Objectives",
+    "Prerequisites",
+    "Tech Stack",
+    "Step-by-Step Guide",
+    "Step 1: Dataset Loader and Benchmark Configuration",
+    "Step 2: Model Zoo and Training Pipeline",
+    "Step 3: Evaluation Engine with Cross-Validation",
+    "Step 4: MLflow Experiment Tracking",
+    "Step 5: Statistical Testing and Report Generation",
+    "Expected Output",
+    "Stretch Goals",
+    "Share Your Work"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/notebooks/01_pandas_fundamentals.ipynb",
+   "title": "Notebook 01: pandas Fundamentals",
+   "headings": [
+    "Setup",
+    "Part 1: Loading and Inspecting Data",
+    "Part 2: Selecting, Filtering, Sorting",
+    "Part 3: GroupBy Aggregations",
+    "Part 4: Handling Missing Values",
+    "Part 5: Feature Engineering",
+    "Part 6: Merging DataFrames",
+    "Summary — What You Learned",
+    "Your Challenge"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/notebooks/02_sklearn_ml_pipeline.ipynb",
+   "title": "Notebook 02: scikit-learn ML Pipeline",
+   "headings": [
+    "Part 1: Load and Prepare Data",
+    "Part 2: Why Pipelines?",
+    "Part 3: Custom Feature Engineering Transformer",
+    "Part 4: Full Pipeline with ColumnTransformer",
+    "Part 5: Cross-Validation (The Right Way)",
+    "Part 6: Model Comparison",
+    "Part 7: Save and Load the Pipeline",
+    "Summary",
+    "Challenge"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/notebooks/02_stats_intuition.ipynb",
+   "title": "Statistical Intuition: Distributions, CLT & Hypothesis Testing",
+   "headings": [
+    "Overview",
+    "What You'll Learn",
+    "1. Probability Distributions",
+    "2. The Central Limit Theorem (Visual Proof)",
+    "3. Hypothesis Testing",
+    "4. Common Statistical Mistakes",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/notebooks/03_data_visualization.ipynb",
+   "title": "Notebook 03: Data Visualization Mastery",
+   "headings": [
+    "Part 1: Chart Selection Guide",
+    "Part 2: Matplotlib Fundamentals",
+    "Part 3: Seaborn Statistical Plots",
+    "Part 4: Interactive Plotly Charts",
+    "Part 5: Publication-Quality Formatting Tips",
+    "Challenge: Build Your Own Dashboard"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/notebooks/04_hypothesis_testing_ab_testing.ipynb",
+   "title": "Notebook 04: Hypothesis Testing & A/B Testing",
+   "headings": [
+    "Part 1: The 5-Step Hypothesis Testing Framework",
+    "Part 2: Bayesian A/B Testing (Better for Business)",
+    "Part 3: Business Impact Analysis",
+    "Part 4: Common A/B Testing Mistakes",
+    "Challenge"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/notebooks/04_sql_for_analysts.ipynb",
+   "title": "SQL for Data Analysts",
+   "headings": [
+    "Overview",
+    "What You'll Learn",
+    "1. Basic Queries: SELECT, WHERE, ORDER BY",
+    "2. GROUP BY, HAVING & Aggregations",
+    "3. JOINs and Subqueries",
+    "4. Window Functions and CTEs",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/notebooks/05_llm_api_basics.ipynb",
+   "title": "Notebook 05: LLM API Basics",
+   "headings": [
+    "Part 1: Understanding Tokens",
+    "Part 2: OpenAI API — Core Patterns",
+    "Part 3: Structured JSON Output with Pydantic",
+    "Part 4: Anthropic Claude API",
+    "Part 5: Multi-Turn Conversation Manager",
+    "Summary",
+    "Challenge"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/notebooks/06_rag_from_scratch.ipynb",
+   "title": "Notebook 06: Build a RAG Pipeline from Scratch",
+   "headings": [
+    "Part 1: Documents and Chunking",
+    "Part 2: Embedding-Based Vector Store",
+    "Part 3: BM25 + Hybrid Retrieval",
+    "Part 4: Full RAG Pipeline",
+    "Part 5: Evaluation with RAGAS",
+    "Summary: RAG Components Map",
+    "Challenge"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/notebooks/07_feature_engineering.ipynb",
+   "title": "Feature Engineering for Machine Learning",
+   "headings": [
+    "Overview",
+    "What You'll Learn",
+    "1. Handling Missing Values",
+    "2. Categorical Encoding",
+    "3. Feature Creation & Date Features",
+    "4. Feature Selection & Sklearn Pipeline",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/notebooks/07_model_evaluation_and_explainability.ipynb",
+   "title": "Notebook 07: Model Evaluation & Explainability",
+   "headings": [
+    "Part 1: The Confusion Matrix — Everything Flows From This",
+    "Part 2: ROC-AUC vs PR-AUC — When to Use Which?",
+    "Part 3: Threshold Optimization for Business Objectives",
+    "Part 4: SHAP — Model Explainability",
+    "Summary: Which Metric to Use?",
+    "Challenge"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/notebooks/08_mlops_fastapi_deployment.ipynb",
+   "title": "Notebook 08: MLOps — Deploy a Model with FastAPI",
+   "headings": [
+    "Part 1: Train and Save the Model",
+    "Part 2: FastAPI Application",
+    "Summary: ML Serving Architecture",
+    "Challenge"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/notebooks/09_neural_network_scratch.ipynb",
+   "title": "Neural Networks from Scratch with NumPy",
+   "headings": [
+    "Overview",
+    "What You'll Learn",
+    "1. Forward Pass",
+    "2. Backpropagation",
+    "3. Training on Real Data",
+    "4. Comparison with sklearn MLP",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/notebooks/10_pytorch_intro.ipynb",
+   "title": "PyTorch Fundamentals: Tensors, Autograd & Training",
+   "headings": [
+    "Overview",
+    "What You'll Learn",
+    "1. Autograd: Automatic Differentiation",
+    "2. Building a Neural Network with nn.Module",
+    "3. DataLoader and Custom Dataset",
+    "4. Training Loop and Evaluation",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/notebooks/13_prompt_engineering.ipynb",
+   "title": "Prompt Engineering Techniques",
+   "headings": [
+    "Overview",
+    "What You'll Learn",
+    "1. Zero-Shot vs Few-Shot Prompting",
+    "2. Chain-of-Thought Reasoning",
+    "3. System Prompts and Role Prompting",
+    "4. Structured Output & Prompt Injection Risks",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/notebooks/14_fine_tune_bert.ipynb",
+   "title": "Fine-tuning BERT for Text Classification",
+   "headings": [
+    "Overview",
+    "What You'll Learn",
+    "1. Tokenization",
+    "2. Loading Pretrained Model with Classification Head",
+    "3. Training with Hugging Face Trainer",
+    "4. Inference and Export",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/notebooks/15_llm_fine_tuning_lora.ipynb",
+   "title": "LLM Fine-tuning with LoRA and QLoRA",
+   "headings": [
+    "Overview",
+    "What You'll Learn",
+    "1. LoRA from Scratch (Educational)",
+    "2. Instruction Dataset Preparation",
+    "3. PEFT LoRA Configuration",
+    "4. QLoRA Setup and Training",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/notebooks/16_mlops_pipeline.ipynb",
+   "title": "End-to-End MLOps Pipeline: MLflow + DVC + Retraining",
+   "headings": [
+    "Overview",
+    "What You'll Learn",
+    "1. MLflow Experiment Tracking",
+    "2. Data Drift Detection (Retraining Trigger)",
+    "3. Automated Retraining Pipeline",
+    "4. DVC Data Versioning",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/notebooks/17_multi_agent_system.ipynb",
+   "title": "Multi-Agent Systems with LangGraph",
+   "headings": [
+    "Overview",
+    "What You'll Learn",
+    "1. Shared State and Graph Definition",
+    "2. Agent Node Implementations",
+    "3. Building the LangGraph Workflow",
+    "4. Running the Workflow",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/notebooks/19_transformer_from_scratch.ipynb",
+   "title": "Build a Transformer from Scratch in PyTorch",
+   "headings": [
+    "Overview",
+    "What You'll Learn",
+    "1. Multi-Head Attention and Positional Encoding",
+    "2. Encoder and Decoder Blocks",
+    "3. Full Transformer Model",
+    "4. Training on a Toy Task",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/notebooks/20_llm_eval_framework.ipynb",
+   "title": "Building a Custom LLM Evaluation Suite",
+   "headings": [
+    "Overview",
+    "What You'll Learn",
+    "1. Automated Text Metrics (ROUGE)",
+    "2. LLM-as-Judge (G-Eval)",
+    "3. Regression Testing Across Prompt Versions",
+    "4. Evaluation Report Generation",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "05_Hands_On_Labs/notebooks/21_model_migration_regression_eval.ipynb",
+   "title": "Model Migration Regression Testing",
+   "headings": [
+    "Overview",
+    "What You'll Learn",
+    "Runs offline",
+    "1. A Golden Set of Property Checks",
+    "2. Two Models Behind One Interface",
+    "3. Run the Suite",
+    "4. Compare: Quality, Latency, Cost",
+    "5. Find the Regressions",
+    "6. A Release Gate",
+    "7. Fix the Prompt, Not the Checks",
+    "8. Plugging in Real Models",
+    "Key Takeaways",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "06_Interview_Prep/ai_engineer/01_llm_concepts.ipynb",
+   "title": "AI Engineer Interview — LLM Concepts with Code",
+   "headings": [
+    "1. Tokenization — What LLMs Actually See",
+    "2. Embeddings — Semantic Meaning as Vectors",
+    "3. Sampling Strategies — Controlling Output Quality",
+    "4. RAG Debugging Framework — Systematic Diagnosis",
+    "5. Prompt Engineering Patterns — Production-Ready Templates",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "06_Interview_Prep/ai_engineer/02_rag_from_scratch.ipynb",
+   "title": "RAG From Scratch — Live Interview Challenge",
+   "headings": [
+    "1. Document Ingestion and Chunking",
+    "2. Embedding and Vector Index",
+    "3. RAG Pipeline — Full Integration",
+    "4. RAG Evaluation — Measuring Quality Without Ground Truth",
+    "5. Advanced RAG Upgrades — What to Mention in Interviews",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "06_Interview_Prep/ml_engineer/01_coding_challenges.ipynb",
+   "title": "MLE Coding Challenges — Interactive Practice",
+   "headings": [
+    "1. Data Structures and Algorithms for ML",
+    "2. ML-Specific Implementations",
+    "3. Evaluation Metrics from Scratch",
+    "4. MLOps Implementations",
+    "5. System Design Coding: Feature Store and Pipelines",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "06_Interview_Prep/ml_engineer/02_ml_concepts_qa.ipynb",
+   "title": "ML Concepts Q&A — Interactive Deep Dives",
+   "headings": [
+    "1. Bias-Variance Tradeoff — Visualized",
+    "2. Tree-Based Models — Why They Work",
+    "3. Neural Networks — Key Concepts Under the Hood",
+    "4. Common Interview Gotchas",
+    "5. ML System Design Mini-Patterns",
+    "Exercises"
+   ]
+  },
+  {
+   "path": "07_Resources/books.md",
+   "title": "Essential Books — DS, ML, AI Engineering",
+   "headings": [
+    "Data Science Books",
+    "Machine Learning Books",
+    "Deep Learning Books",
+    "MLOps & ML Engineering Books",
+    "AI Engineering & LLM Books",
+    "NLP Books",
+    "Mathematics Books (For ML)",
+    "Computer Science Foundations",
+    "Career & Soft Skills",
+    "Reading Order Recommendations",
+    "For Complete Beginners (Start Here)",
+    "For DS Career Track",
+    "For MLE Career Track",
+    "For AI Engineer Career Track"
+   ]
+  },
+  {
+   "path": "07_Resources/communities.md",
+   "title": "Communities & Where to Learn From Others",
+   "headings": [
+    "Online Communities",
+    "Discord Servers",
+    "Reddit Communities",
+    "Forums",
+    "Slack Communities",
+    "Newsletters (Stay Current)",
+    "Weekly Emails Worth Your Inbox",
+    "Podcasts",
+    "Blogs & Publications",
+    "Company Research Blogs",
+    "Individual Expert Blogs",
+    "Conferences & Events",
+    "Top Academic Conferences",
+    "Industry Conferences",
+    "Free Virtual Events",
+    "LinkedIn Groups & People to Follow",
+    "People to Follow",
+    "Open Source Communities to Contribute To"
+   ]
+  },
+  {
+   "path": "07_Resources/courses.md",
+   "title": "Courses & Certifications Guide",
+   "headings": [
+    "Table of Contents",
+    "1. Free Learning Platforms",
+    "🆓 Kaggle Learn",
+    "🆓 fast.ai",
+    "🆓 Google Machine Learning Crash Course",
+    "🆓 Microsoft Learn",
+    "🆓 IBM Skills Network / Cognitive Class",
+    "🆓 Harvard CS50 Series",
+    "🎓 DataCamp",
+    "🎓 Coursera & edX (Audit Mode)",
+    "🆓 Codecademy",
+    "🆓 Data 365",
+    "🆓 Hugging Face Learn",
+    "🆓 MIT OpenCourseWare (OCW)",
+    "2. Paid & Affordable Courses",
+    "💰 Udemy — Best Courses (Buy on Sale: $10–$15)",
+    "💰 O'Reilly Learning Platform",
+    "💰 Brilliant.org",
+    "3. Specializations & Professional Certificates",
+    "DeepLearning.AI / Coursera (Andrew Ng)",
+    "🆓 Hugging Face NLP Course",
+    "🆓 Full Stack Deep Learning (FSDL)",
+    "🆓 Made With ML",
+    "🆓 MLOps Zoomcamp (DataTalks.Club)",
+    "🆕 New and Updated in 2026",
+    "4. Cloud Provider Certifications",
+    "🏅 AWS (Amazon Web Services)",
+    "🏅 Google Cloud Platform (GCP)",
+    "🏅 Microsoft Azure",
+    "5. NVIDIA Deep Learning Institute (DLI)",
+    "6. Data Platform Certifications",
+    "🏅 Databricks",
+    "🏅 Snowflake",
+    "🏅 dbt (data build tool)",
+    "7. Essential YouTube Channels",
+    "8. Recommended Learning Paths",
+    "Path A: Data Scientist (12–18 months)",
+    "Path B: ML Engineer (12–18 months)",
+    "Path C: AI Engineer (12–18 months)",
+    "Path D: Career Switcher — Fast Track (6 months intensive)"
+   ]
+  },
+  {
+   "path": "07_Resources/datasets.md",
+   "title": "Datasets for Practice Projects",
+   "headings": [
+    "Tabular / Structured Data",
+    "For Beginners",
+    "For Intermediate/Advanced",
+    "NLP Datasets",
+    "Computer Vision Datasets",
+    "Time Series Datasets",
+    "Recommendation System Datasets",
+    "Government & Social Datasets",
+    "Dataset Platforms",
+    "How to Load Datasets Efficiently",
+    "Dataset Best Practices"
+   ]
+  },
+  {
+   "path": "07_Resources/papers.md",
+   "title": "Essential Research Papers — Every Practitioner Should Know",
+   "headings": [
+    "The \"You Must Read These\" List",
+    "1. Attention Is All You Need (2017)",
+    "2. BERT: Pre-training of Deep Bidirectional Transformers (2018)",
+    "3. Language Models are Few-Shot Learners (GPT-3) (2020)",
+    "4. Training Language Models to Follow Instructions with Human Feedback (InstructGPT / RLHF) (2022)",
+    "5. Constitutional AI: Harmlessness from AI Feedback (2022)",
+    "6. Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks (RAG) (2020)",
+    "7. LoRA: Low-Rank Adaptation of Large Language Models (2021)",
+    "8. Scaling Laws for Neural Language Models (2020)",
+    "Deep Learning Foundations",
+    "Transformer & LLM Papers",
+    "NLP Papers",
+    "Computer Vision Papers",
+    "ML Theory & Algorithms",
+    "MLOps & Systems Papers",
+    "AI Engineering & LLM Papers (2023-2025)",
+    "2025–2026: What to Add to Your Reading List",
+    "Reasoning and RL Post-Training",
+    "Agents",
+    "Retrieval and Memory",
+    "Evaluation",
+    "Architecture and Small Models",
+    "Tabular and Time Series Foundation Models",
+    "Interpretability and Memorisation",
+    "World Models",
+    "Award Lists",
+    "How to Read Papers Effectively",
+    "The 3-Pass Method",
+    "Tools for Paper Discovery"
+   ]
+  },
+  {
+   "path": "07_Resources/tools_and_stack.md",
+   "title": "The Modern AI/ML/DS Toolbox (2025–2026)",
+   "headings": [
+    "Programming Languages",
+    "Core Python Data Science Libraries",
+    "Data Manipulation",
+    "Visualization",
+    "Machine Learning Libraries",
+    "Classical ML",
+    "Deep Learning",
+    "NLP",
+    "MLOps Tools",
+    "Experiment Tracking",
+    "Pipeline Orchestration",
+    "Model Serving",
+    "Feature Stores",
+    "Model Monitoring",
+    "AI Engineering Tools",
+    "LLM APIs",
+    "LLM Application Frameworks",
+    "Vector Databases",
+    "LLM Evaluation & Observability",
+    "Infrastructure & DevOps (for MLEs)",
+    "Cloud ML Platforms",
+    "Development Environment",
+    "Databases"
+   ]
+  },
+  {
+   "path": "08_Career_Guide/networking_guide.md",
+   "title": "Networking Guide for DS / MLE / AIE Roles",
+   "headings": [
+    "Why Networking Matters in AI/ML",
+    "Platform Strategy",
+    "GitHub — Your Most Important Professional Asset",
+    "LinkedIn — Professional Visibility",
+    "Twitter/X — The Real-Time AI Community",
+    "Building in Public Strategy",
+    "Informational Interviews",
+    "How to request:",
+    "Response rates:",
+    "Conference & Event Strategy",
+    "Online Events (Free)",
+    "Local Meetups",
+    "Job Search Strategy",
+    "Active Job Search (applying)",
+    "Passive Job Search (letting opportunities come to you)",
+    "Referral Strategy",
+    "30-Day Networking Action Plan",
+    "Communities to Join"
+   ]
+  },
+  {
+   "path": "08_Career_Guide/portfolio_guide.md",
+   "title": "Building a Portfolio That Gets You Hired",
+   "headings": [
+    "Why Portfolio Matters",
+    "The Three-Project Rule",
+    "What Makes a Project Stand Out?",
+    "Bad portfolio project:",
+    "Good portfolio project:",
+    "Great portfolio project:",
+    "Project Ideas by Role",
+    "Data Scientist",
+    "ML Engineer",
+    "AI Engineer",
+    "GitHub Profile Setup",
+    "README Profile (github.com/yourusername/yourusername)",
+    "Repository Structure Template",
+    "The Perfect Project README",
+    "Sharing Your Work",
+    "Where to Share",
+    "How to Share",
+    "Common Portfolio Mistakes",
+    "Portfolio Checklist",
+    "GitHub Profile",
+    "Per Portfolio Project"
+   ]
+  },
+  {
+   "path": "08_Career_Guide/resume_guide.md",
+   "title": "Resume Guide for DS / MLE / AIE Roles",
+   "headings": [
+    "Resume Structure (Order Matters)",
+    "The Impact Formula for Bullet Points",
+    "Bullet Point Bank by Role",
+    "Data Scientist Bullets",
+    "ML Engineer Bullets",
+    "AI Engineer Bullets",
+    "Data Science Resume Template",
+    "ML Engineer Resume Template",
+    "AI Engineer Resume Template",
+    "ATS (Applicant Tracking System) Optimization",
+    "Common Resume Mistakes",
+    "Action Verb Bank"
+   ]
+  },
+  {
+   "path": "09_Competitions/kaggle_guide.md",
+   "title": "The Definitive Kaggle Guide",
+   "headings": [
+    "From account creation to Grandmaster strategy",
+    "1. Account Setup",
+    "2. Kaggle API Setup",
+    "Installation",
+    "Authentication",
+    "Common API Commands",
+    "3. Notebook Environment Tips",
+    "Kaggle Notebooks (free, browser-based)",
+    "4. Competition Strategy by Type",
+    "4a. Tabular Competitions",
+    "4b. NLP Competitions",
+    "4c. Computer Vision Competitions",
+    "4d. Time Series Competitions",
+    "5. Medal Strategy",
+    "6. Top Tips from Kaggle Grandmasters",
+    "7. 10 Must-Know Kaggle Tricks",
+    "Trick 1: Stratified K-Fold Cross Validation",
+    "Trick 2: Adversarial Validation (Check Train/Test Similarity)",
+    "Trick 3: Target Encoding (With Leak Prevention)",
+    "Trick 4: Pseudo-Labeling",
+    "Trick 5: Test-Time Augmentation (TTA) for CV",
+    "Trick 6: Stacking (Model Ensembling)",
+    "Trick 7: Optuna for Hyperparameter Tuning",
+    "Trick 8: Feature Selection with SHAP",
+    "Trick 9: Rank-Based Ensemble",
+    "Trick 10: Stratified Group K-Fold (for grouped data)",
+    "Resources",
+    "Navigation"
+   ]
+  },
+  {
+   "path": "09_Competitions/past_competitions.md",
+   "title": "Landmark ML Competitions Worth Studying",
+   "headings": [
+    "The curriculum of competitive data science",
+    "Why Study Past Competitions?",
+    "The 20 Landmark Competitions",
+    "Tabular Data",
+    "Natural Language Processing",
+    "Computer Vision",
+    "Time Series",
+    "Recommender Systems",
+    "Reasoning and Agents (2025–2026)",
+    "Summary: What to Learn Column",
+    "How to Study a Winning Solution: A Template",
+    "Resources",
+    "Navigation"
+   ]
+  },
+  {
+   "path": "09_Competitions/state_of_competitions_2026.md",
+   "title": "State of Competitive ML — 2026",
+   "headings": [
+    "What changed this year, and how to compete in 2027",
+    "The Five Shifts",
+    "1. Coding Agents Can Win — With a Human Driving",
+    "2. ARC Prize 2026: the First Grand Prize",
+    "3. AIMO: a Prize That Ended Because It Was Met",
+    "4. Kaggle Became an Evaluation Platform Too",
+    "5. What the Winners Actually Use",
+    "6. Where to Compete Now",
+    "A 2027 Playbook",
+    "Navigation"
+   ]
+  },
+  {
+   "path": "09_Competitions/winning_strategies.md",
+   "title": "Winning Strategies for ML Competitions",
+   "headings": [
+    "The meta-guide to finishing in the top 10%",
+    "Overview",
+    "1. Feature Engineering Tricks by Data Type",
+    "1a. Tabular / Structured Data",
+    "1b. NLP / Text Data",
+    "1c. Time Series Data",
+    "1d. Image / Computer Vision Data",
+    "2. Model Selection Cheatsheet",
+    "3. Ensemble Methods with Code",
+    "3a. Simple Averaging",
+    "3b. Stacking with Out-of-Fold Predictions",
+    "3c. Blending (Simpler Alternative to Stacking)",
+    "4. Hyperparameter Tuning at Scale with Optuna",
+    "5. Common Pitfalls and Leakage Prevention",
+    "The Most Dangerous Mistakes",
+    "Detecting and Fixing Target Leakage",
+    "6. Post-Competition Analysis: How to Study Winning Solutions",
+    "Step 1: Find the Solution Write-ups",
+    "Step 2: Analyze the Solution Structure",
+    "Step 3: Reproduce Key Elements",
+    "Step 4: Track Your Learning",
+    "Resources",
+    "Navigation"
+   ]
+  },
+  {
+   "path": "10_Hackathons/deep_dive_ideas/01_viral_autopsy.md",
+   "title": "🦠 Blueprint 01: Viral Autopsy",
+   "headings": [
+    "Mutation Provenance Graph for Mis/Disinformation Spread",
+    "The One-Line Pitch",
+    "Problem Statement",
+    "Architecture",
+    "MongoDB Schema",
+    "`mutation_nodes` collection",
+    "`provenance_edges` collection",
+    "`reasoningbank` collection (persistent agent memory)",
+    "Agent Breakdown",
+    "IngestAgent",
+    "EmbedAgent",
+    "MAD-Sherlock (Multi-Agent Debate Claim Verifier)",
+    "DeepAgent (IOC Correlation)",
+    "NarrativeTransportScorer",
+    "HippoRAG PPR Traversal",
+    "Paper Anchors",
+    "MongoDB Atlas Building Blocks",
+    "AWS Integration",
+    "90-Second Demo Script",
+    "Judging Rubric Alignment",
+    "Build Order (72h Team Plan)",
+    "Stretch Goals",
+    "Navigation"
+   ]
+  },
+  {
+   "path": "10_Hackathons/deep_dive_ideas/02_replicant.md",
+   "title": "🔁 Blueprint 02: Replicant",
+   "headings": [
+    "Live arXiv Reproducibility Scoring with Cross-Knowledge-Graph Evidence",
+    "The One-Line Pitch",
+    "Problem Statement",
+    "Architecture",
+    "MongoDB Schema",
+    "`paper_corpus` collection",
+    "`evidence_nodes` collection (xKG)",
+    "Agent Breakdown",
+    "IngestAgent (Persistent, daily trigger via EventBridge)",
+    "CodeAuditAgent",
+    "DataAvailAgent",
+    "ReplicationAgent (Adaptive Retrieval)",
+    "ScorerAgent",
+    "Paper Anchors",
+    "MongoDB Atlas Building Blocks",
+    "AWS Integration",
+    "90-Second Demo Script",
+    "Build Order (48h Team Plan)",
+    "Stretch Goals",
+    "Navigation"
+   ]
+  },
+  {
+   "path": "10_Hackathons/deep_dive_ideas/03_portfall.md",
+   "title": "🚢 Blueprint 03: Portfall",
+   "headings": [
+    "Maritime Disruption Economic Cascade Model",
+    "The One-Line Pitch",
+    "Problem Statement",
+    "Architecture",
+    "MongoDB Schema",
+    "`vessel_state` (time-series collection)",
+    "`disruption_scenarios`",
+    "Agent Breakdown",
+    "VesselAgent",
+    "InsurerAgent (Prolonged Coordination)",
+    "PortAgent",
+    "TraderAgent",
+    "ConsumerAgent",
+    "CascadeAggregator",
+    "Paper Anchors",
+    "MongoDB Atlas Building Blocks",
+    "AWS Integration",
+    "90-Second Demo Script",
+    "Build Order (72h Team Plan)",
+    "Stretch Goals",
+    "Navigation"
+   ]
+  },
+  {
+   "path": "10_Hackathons/deep_dive_ideas/04_tipping_oracle.md",
+   "title": "🌡️ Blueprint 04: Tipping Oracle",
+   "headings": [
+    "Climate Tipping Point Cross-Institution Consensus",
+    "The One-Line Pitch",
+    "Problem Statement",
+    "Architecture",
+    "MongoDB Schema",
+    "`tipping_risk_register`",
+    "`institution_contributions` (RBAC — each institution sees only its own)",
+    "Agent Breakdown",
+    "Institution Agents (5 agents, one per institution)",
+    "SynthesisAgent",
+    "EVINCE Debate Module",
+    "HippoRAG PPR Cascade Analyzer",
+    "Paper Anchors",
+    "MongoDB Atlas Building Blocks",
+    "AWS Integration",
+    "90-Second Demo Script",
+    "Build Order (72h Team Plan)",
+    "Stretch Goals",
+    "Navigation"
+   ]
+  },
+  {
+   "path": "10_Hackathons/deep_dive_ideas/05_truthweight.md",
+   "title": "⚖️ Blueprint 05: TruthWeight",
+   "headings": [
+    "Real-Time Health Claim Credibility from Social Media + Peer Review",
+    "The One-Line Pitch",
+    "Problem Statement",
+    "Architecture",
+    "MongoDB Schema",
+    "`pubmed_corpus` (pre-indexed)",
+    "`claim_verdicts`",
+    "Agent Breakdown",
+    "Browser Extension + Claim Detector",
+    "Search-R1 Claim Decomposer",
+    "Retrieval Paths",
+    "Voyage rerank-2.5 with Medical Instructions",
+    "CredibilityScorer",
+    "Paper Anchors",
+    "MongoDB Atlas Building Blocks",
+    "AWS Integration",
+    "90-Second Demo Script",
+    "Build Order (48h Team Plan)",
+    "Stretch Goals",
+    "Navigation"
+   ]
+  },
+  {
+   "path": "10_Hackathons/deep_dive_ideas/06_chronolaw.md",
+   "title": "⏱️ Blueprint 06: ChronoLaw",
+   "headings": [
+    "Bi-Temporal Law-as-Living-Graph",
+    "The One-Line Pitch",
+    "Problem Statement",
+    "Architecture",
+    "MongoDB Schema: Bi-Temporal Law Nodes",
+    "Key design: two independent time axes",
+    "Agent Breakdown",
+    "IngestAgent (Persistent, nightly EventBridge trigger)",
+    "ParseAgent",
+    "Zep Temporal KG Integration",
+    "Bandit Router",
+    "SagaLLM Answer Agent",
+    "Paper Anchors",
+    "MongoDB Atlas Building Blocks",
+    "AWS Integration",
+    "90-Second Demo Script",
+    "Build Order (48h Solo or Team Plan)",
+    "Stretch Goals",
+    "Navigation"
+   ]
+  },
+  {
+   "path": "10_Hackathons/deep_dive_ideas/07_ghostwriter_forensics.md",
+   "title": "👻 Blueprint 07: Ghostwriter Forensics",
+   "headings": [
+    "Cognitive Trace Detection in AI-Written Text",
+    "The One-Line Pitch",
+    "Problem Statement",
+    "Architecture",
+    "The Cognitive Trace Signals",
+    "CognitiveDeltaScore formula",
+    "MongoDB Schema",
+    "`reference_corpus` (human writing)",
+    "`forensic_cases`",
+    "Agent Breakdown",
+    "FeatureExtractor",
+    "Adaptive Retrieval (3 paths)",
+    "ComparandaAgent",
+    "CognitiveDeltaScorer",
+    "ReasoningBank (Persistent Learning)",
+    "Paper Anchors",
+    "MongoDB Atlas Building Blocks",
+    "AWS Integration",
+    "90-Second Demo Script",
+    "Build Order (48h Solo Plan)",
+    "Stretch Goals",
+    "Navigation"
+   ]
+  },
+  {
+   "path": "10_Hackathons/deep_dive_ideas/08_exodus_mapper.md",
+   "title": "🌍 Blueprint 08: Exodus Mapper",
+   "headings": [
+    "Climate Displacement Multi-Source Adaptive Retrieval",
+    "The One-Line Pitch",
+    "Problem Statement",
+    "Architecture",
+    "MongoDB Schema",
+    "`location_risk_nodes`",
+    "`evidence_nodes` (multi-modal)",
+    "Agent Breakdown",
+    "BRIGHT-style Query Decomposer",
+    "Satellite Path (ColPali)",
+    "Report Path (Dense + BM25)",
+    "Climate Path (Structured + Vector)",
+    "OmniEmbed Cross-Modal Fusion",
+    "HippoRAG PPR Entity Linking",
+    "Paper Anchors",
+    "MongoDB Atlas Building Blocks",
+    "AWS Integration",
+    "90-Second Demo Script",
+    "Build Order (48h Team Plan)",
+    "Stretch Goals",
+    "Navigation"
+   ]
+  },
+  {
+   "path": "10_Hackathons/deep_dive_ideas/09_protocol_darwin.md",
+   "title": "🧬 Blueprint 09: Protocol Darwin",
+   "headings": [
+    "Self-Evolving Protocol Specification from Agent Failures",
+    "The One-Line Pitch",
+    "Problem Statement",
+    "Architecture",
+    "MongoDB Schema",
+    "`protocol_spec` (living document with version history)",
+    "`failure_events`",
+    "Agent Breakdown",
+    "Production Agents (3–5 agents running real tasks)",
+    "FailureAnalyzer",
+    "ProposalAgent",
+    "EVINCE Debate (Protocol Jury)",
+    "MergeAgent (SagaLLM)",
+    "Paper Anchors",
+    "MongoDB Atlas Building Blocks",
+    "AWS Integration",
+    "90-Second Demo Script",
+    "Build Order (72h Team Plan)",
+    "Stretch Goals",
+    "Navigation"
+   ]
+  },
+  {
+   "path": "10_Hackathons/deep_dive_ideas/10_carbon_lie_detector.md",
+   "title": "🌿 Blueprint 10: Carbon Lie Detector",
+   "headings": [
+    "Greenwash Score from Satellite + Supply Chain + Academic Evidence",
+    "The One-Line Pitch",
+    "Problem Statement",
+    "Architecture",
+    "MongoDB Schema",
+    "`corporate_claims`",
+    "`satellite_evidence`",
+    "Agent Breakdown",
+    "ClaimParser",
+    "Satellite Path (ColPali)",
+    "Supply Chain Path (MongoDB graphLookup)",
+    "Academic Path (HippoRAG PPR)",
+    "Offset Path (Structured Query)",
+    "GreenwashScorer",
+    "Paper Anchors",
+    "MongoDB Atlas Building Blocks",
+    "AWS Integration",
+    "90-Second Demo Script",
+    "Build Order (72h Team Plan)",
+    "Stretch Goals",
+    "Navigation"
+   ]
+  },
+  {
+   "path": "10_Hackathons/templates/demo_script_template.md",
+   "title": "🎬 90-Second Demo Script Template",
+   "headings": [
+    "Structure",
+    "The Hook (0–10s)",
+    "The Problem (10–25s)",
+    "The Live Demo (25–65s)",
+    "Move A: Crash + Restart",
+    "Move B: Live Event Stream",
+    "Move C: Learning Signal",
+    "How It Works (65–80s)",
+    "The Ask (80–90s)",
+    "Demo Environment Checklist",
+    "What NOT to Do"
+   ]
+  },
+  {
+   "path": "10_Hackathons/templates/idea_template.md",
+   "title": "💡 Hackathon Idea Template",
+   "headings": [
+    "🔬 #N — TITLE HERE",
+    "Hook",
+    "Problem Statement",
+    "Why Now (2025–2026 Context)",
+    "Academic Foundations",
+    "Concept",
+    "Architecture Diagram",
+    "MongoDB Atlas Schema",
+    "AWS Service Map",
+    "90-Second Demo Script",
+    "Judging Rubric Fit",
+    "Stretch Goals",
+    "Failure Modes & Mitigations",
+    "Estimated Cost (48h hackathon)",
+    "Reference Repos & Resources"
+   ]
+  },
+  {
+   "path": "10_Hackathons/templates/judging_rubric.md",
+   "title": "⚖️ Hackathon Judging Rubric",
+   "headings": [
+    "Standard Weights",
+    "Scoring Guide (1–5 per criterion)",
+    "Innovation / Creativity (35%)",
+    "Technical Depth (25%)",
+    "Demo Polish (25%)",
+    "Business / Social Impact (15%)",
+    "Self-Scoring Checklist",
+    "Innovation",
+    "Technical Depth",
+    "Demo Polish",
+    "Business / Social Impact",
+    "Anti-Patterns to Avoid",
+    "The Memorable Demo Principle"
+   ]
+  },
+  {
+   "path": "10_Hackathons/theme_1_prolonged_coordination/ideas.md",
+   "title": "🧠 Theme 1: All 33 Prolonged Coordination Ideas",
+   "headings": [
+    "Quick-Pick Guide",
+    "1 — ProsecuteIQ",
+    "2 — NemoRecall",
+    "3 — SiteAct",
+    "4 — QueueClear",
+    "5 — CampaignChem",
+    "6 — APT-Hunter",
+    "7 — AuditLong",
+    "8 — MarketWatch13F",
+    "9 — EvergreenIDE",
+    "10 — GrantOrbit",
+    "11 — TelescopeNight",
+    "12 — BiobankShepherd",
+    "13 — ClaimsMarathon",
+    "14 — Reef-Witness",
+    "15 — NEPA-Reviewer",
+    "16 — CrystalCampaign",
+    "17 — SubmissionShepherd",
+    "18 — WildfireWatch",
+    "19 — PreFlightOrbit",
+    "20 — CodexPapyrus",
+    "21 — HarvestChain",
+    "22 — PolicyMarathon",
+    "23 — MAUDEHunter",
+    "24 — MA-Diligence",
+    "25 — StableYear",
+    "26 — AuditAgentTax",
+    "27 — PortfolioGardener",
+    "28 — ProcessLoom",
+    "29 — PaperShepherd",
+    "30 — PenguinPipe",
+    "31 — RFISprint",
+    "32 — AdverseShield",
+    "33 — ProvAgentX"
+   ]
+  },
+  {
+   "path": "10_Hackathons/theme_2_multi_agent_collaboration/ideas.md",
+   "title": "🤝 Theme 2: All 34 Multi-Agent Collaboration Ideas",
+   "headings": [
+    "Quick-Pick Guide",
+    "34 — TumorBoardSim",
+    "35 — Bullwhip",
+    "36 — EndPoint",
+    "37 — NewsTrust",
+    "38 — RedBlueLoop",
+    "39 — PolicyLab",
+    "40 — CivicSwarm",
+    "41 — MOFForge",
+    "42 — CourtBench",
+    "43 — ReviewBoard",
+    "44 — CarbonNetwork",
+    "45 — DisasterCluster",
+    "46 — EVoteSim",
+    "47 — RANGuardian",
+    "48 — AcademicShoals",
+    "49 — CivicJustice",
+    "50 — SilkRoute",
+    "51 — RefugeeVoice",
+    "52 — CodeForge",
+    "53 — ProcureNet",
+    "54 — OpsDoctor",
+    "55 — AdLaundry",
+    "56 — WildSwarm",
+    "57 — FederatedFraud",
+    "58 — SpacecraftCouncil",
+    "59 — FundamentalsBoard",
+    "60 — CivicMix",
+    "61 — RecallSwarm",
+    "62 — NewsroomQuorum",
+    "63 — CropParliament",
+    "64 — FermiAgent",
+    "65 — SubgridParliament",
+    "66 — ChartedCourse",
+    "67 — PlanetScope",
+    "68 — CivicCheck",
+    "69 — AcademicMatch",
+    "70 — AgentMarket",
+    "71 — RFC-Lab",
+    "72 — ICUTriage"
+   ]
+  },
+  {
+   "path": "10_Hackathons/theme_3_adaptive_retrieval/ideas.md",
+   "title": "🔍 Theme 3: All 23 Adaptive Retrieval Ideas",
+   "headings": [
+    "Quick-Pick Guide",
+    "78 — PrecedentBrain",
+    "79 — ColPriorArt",
+    "80 — BiomedHive",
+    "81 — ThreatLens",
+    "82 — ComplianceCompass",
+    "83 — SatelliteMind",
+    "84 — RepoSeer",
+    "85 — MachineMemoryFMEA",
+    "86 — MaterialsLens",
+    "87 — ClimateFusion",
+    "88 — ManuscriptVision",
+    "89 — GenomeNav",
+    "90 — EdgarLinguist",
+    "91 — PulseTrend",
+    "92 — AsylumLens",
+    "93 — SoundFile",
+    "94 — CADLens",
+    "95 — EvidenceTimeline",
+    "96 — RadioAtlas",
+    "97 — P&IDLens",
+    "98 — SportsScout",
+    "99 — PhishLens",
+    "100 — AdaptiveAtlas"
+   ]
+  },
+  {
+   "path": "11_Recent_Topics/2025_2026_trends.md",
+   "title": "📈 2025–2026 AI/ML/DS Trend Tracker",
+   "headings": [
+    "What's Production-Ready, What's Research, What's Coming",
+    "Maturity Legend",
+    "Master Trends Table",
+    "What to Learn by Role",
+    "Data Scientist (Priority going into 2027)",
+    "ML Engineer (Priority going into 2027)",
+    "AI Engineer (Priority going into 2027)",
+    "Papers Published in 2025–2026 Worth Reading",
+    "NeurIPS 2026 Awards (announced 8 Dec 2026)",
+    "Regulation Watch: EU AI Act (December 2026)",
+    "Navigation"
+   ]
+  },
+  {
+   "path": "11_Recent_Topics/migration_guides/claude_4x_to_5x.md",
+   "title": "Anthropic: Claude 3.x / 4.x → Claude 5",
+   "headings": [
+    "The Claude 5 Family (December 2026)",
+    "What Replaces What",
+    "The Five Things That Break",
+    "1. Thinking budgets are gone — thinking is adaptive",
+    "2. `content[0].text` is no longer safe",
+    "3. Thinking text is omitted by default",
+    "4. `max_tokens` covers thinking **and** the answer",
+    "5. Sampling parameters and prefill are rejected",
+    "A Safe Wrapper",
+    "Prompt Changes Worth Making",
+    "Checklist",
+    "Navigation"
+   ]
+  },
+  {
+   "path": "11_Recent_Topics/migration_guides/gemini_to_gemini4.md",
+   "title": "Google: Gemini → Gemini 4",
+   "headings": [
+    "Current Models",
+    "What Replaces What",
+    "Change 1: the SDK",
+    "Change 2: sampling parameters are silently ignored",
+    "Change 3: prices are moving",
+    "Checklist",
+    "Navigation"
+   ]
+  },
+  {
+   "path": "11_Recent_Topics/migration_guides/openai_gpt4o_to_gpt6.md",
+   "title": "OpenAI: GPT-4o → GPT-6",
+   "headings": [
+    "The GPT-6 Family",
+    "What Replaces What",
+    "The Three Rules That Break Old Code",
+    "1. Reasoning effort is a first-class parameter",
+    "2. Sampling parameters only survive at `reasoning_effort=\"none\"`",
+    "3. Tool calling moved towards the Responses API",
+    "Minimal Migration: Chat Completions",
+    "Recommended Path: the Responses API",
+    "Tool calling in Responses",
+    "LangChain",
+    "Other Things to Update",
+    "Checklist",
+    "Navigation"
+   ]
+  },
+  {
+   "path": "11_Recent_Topics/paper_digests/a2a_protocol.md",
+   "title": "📄 Paper Digest: A2A Protocol — Agent-to-Agent Communication",
+   "headings": [
+    "One-Line Summary",
+    "Status (December 2026)",
+    "Problem It Solves",
+    "Key Concepts",
+    "AgentCard Schema (simplified — illustrative, not the 1.0 wire format)",
+    "MongoDB as the A2A Message Bus",
+    "vs MCP",
+    "How to Use in a Hackathon",
+    "Relevant Hackathon Ideas"
+   ]
+  },
+  {
+   "path": "11_Recent_Topics/paper_digests/agent_memory_2026.md",
+   "title": "Agent Memory in Late 2026: Five Papers, One Shift",
+   "headings": [
+    "One-Line Summary",
+    "Why a Roundup Instead of One Paper",
+    "1. Leto — judge memory by utility, not fidelity",
+    "2. Evidence-Linked Memory (WikiTrace) — memory can make agents worse",
+    "3. IMPRINT — rare tokens beat dense vectors for personal recall",
+    "4. Agentic Memory Management — a research agenda",
+    "5. Always-On Agents — the state you forgot to govern",
+    "What to Change in Your Own Memory Layer",
+    "Gotchas",
+    "Hackathon Angle",
+    "Further Reading",
+    "Navigation"
+   ]
+  },
+  {
+   "path": "11_Recent_Topics/paper_digests/benchmark_saturation_2026.md",
+   "title": "Benchmark Saturation: Why Coding-Agent Leaderboards Stopped Working",
+   "headings": [
+    "One-Line Summary",
+    "The Story in Four Steps",
+    "1. The headline benchmark is declared broken",
+    "2. The replacement needs hardening too",
+    "3. Saturation is a measurement problem",
+    "4. Nobody agreed what was being measured",
+    "What This Means for You",
+    "Gotchas",
+    "Interview Angle",
+    "Further Reading",
+    "Navigation"
+   ]
+  },
+  {
+   "path": "11_Recent_Topics/paper_digests/claude_fable_5.md",
+   "title": "📄 Paper Digest: Claude Fable 5",
+   "headings": [
+    "One-Line Summary",
+    "Why It Matters",
+    "Key Capabilities",
+    "Model Family Context (December 2026, *updated*)",
+    "Model Family Context (June 2026, original)",
+    "Practical Guidance for AI Engineers",
+    "Thinking and Effort *(updated — the June version of this section was wrong for current models)*",
+    "Competitive Landscape (June 2026, original — see [Stack Watch](../stack_watch.md) for December 2026)",
+    "Further Reading"
+   ]
+  },
+  {
+   "path": "11_Recent_Topics/paper_digests/colpali.md",
+   "title": "📄 Paper Digest: ColPali — Efficient Document Retrieval with Vision Language Models",
+   "headings": [
+    "One-Line Summary",
+    "Problem It Solves",
+    "Key Contributions",
+    "How It Works",
+    "MongoDB Atlas Integration",
+    "When to Use ColPali vs Standard RAG",
+    "Benchmark Results (ViDoRe)",
+    "Relevant Hackathon Ideas"
+   ]
+  },
+  {
+   "path": "11_Recent_Topics/paper_digests/graphrag.md",
+   "title": "📄 Paper Digest: GraphRAG — Graph-Based Retrieval-Augmented Generation",
+   "headings": [
+    "One-Line Summary",
+    "Problem It Solves",
+    "Key Contributions",
+    "Two Query Modes",
+    "MongoDB Implementation",
+    "When to Use GraphRAG vs Standard RAG",
+    "Benchmark Results (DRIFT benchmark)",
+    "Relevant Hackathon Ideas"
+   ]
+  },
+  {
+   "path": "11_Recent_Topics/paper_digests/hipporag.md",
+   "title": "📄 Paper Digest: HippoRAG 2 — Multi-Hop Associative Memory for RAG",
+   "headings": [
+    "One-Line Summary",
+    "Problem It Solves",
+    "Key Contributions",
+    "The PPR Intuition",
+    "MongoDB Implementation",
+    "HippoRAG vs GraphRAG",
+    "Benchmark Results",
+    "Relevant Hackathon Ideas"
+   ]
+  },
+  {
+   "path": "11_Recent_Topics/paper_digests/magentic_one.md",
+   "title": "📄 Paper Digest: Magentic-One",
+   "headings": [
+    "One-Line Summary",
+    "Problem It Solves",
+    "Key Contributions",
+    "Architecture",
+    "How to Use in a Hackathon",
+    "Benchmark Results",
+    "Gotchas",
+    "Relevant Hackathon Ideas"
+   ]
+  },
+  {
+   "path": "11_Recent_Topics/paper_digests/mcp.md",
+   "title": "📄 Paper Digest: MCP — Model Context Protocol",
+   "headings": [
+    "One-Line Summary",
+    "Problem It Solves",
+    "Key Concepts",
+    "Tool Schema Example",
+    "MCP Server in Python (SDK v2: `MCPServer`)",
+    "Claude Code + MCP",
+    "What Changed in the `2026-07-28` Spec",
+    "vs A2A",
+    "Relevant Hackathon Ideas"
+   ]
+  },
+  {
+   "path": "11_Recent_Topics/paper_digests/mirix.md",
+   "title": "📄 Paper Digest: MIRIX — Multi-Instance Reflective Intelligence eXchange",
+   "headings": [
+    "One-Line Summary",
+    "Problem It Solves",
+    "The Six Memory Tiers",
+    "MongoDB Mapping",
+    "How to Use in a Hackathon",
+    "Key Insight",
+    "Relevant Hackathon Ideas"
+   ]
+  },
+  {
+   "path": "11_Recent_Topics/paper_digests/nemotron_cascade.md",
+   "title": "📄 Paper Digest: Nemotron-Cascade — Cascaded RL for Reasoning Models",
+   "headings": [
+    "One-Line Summary",
+    "Problem It Solves",
+    "Key Contributions",
+    "Why It Matters",
+    "The Idea in Pseudocode",
+    "What to Take From It as a Practitioner",
+    "Gotchas",
+    "Hackathon Angle",
+    "Further Reading"
+   ]
+  },
+  {
+   "path": "11_Recent_Topics/paper_digests/reasoningbank.md",
+   "title": "📄 Paper Digest: ReasoningBank",
+   "headings": [
+    "One-Line Summary",
+    "Problem It Solves",
+    "Key Contributions",
+    "Architecture",
+    "How to Use in a Hackathon",
+    "Benchmark Results",
+    "Gotchas",
+    "Relevant Hackathon Ideas"
+   ]
+  },
+  {
+   "path": "11_Recent_Topics/paper_digests/sagallm.md",
+   "title": "📄 Paper Digest: SagaLLM — Distributed Transactions for LLM Agents",
+   "headings": [
+    "One-Line Summary",
+    "Problem It Solves",
+    "Key Contributions",
+    "The Saga Pattern",
+    "MongoDB Schema",
+    "How to Use in a Hackathon",
+    "Typical Hackathon Use Cases",
+    "Gotchas",
+    "Relevant Hackathon Ideas"
+   ]
+  },
+  {
+   "path": "11_Recent_Topics/paper_digests/search_r1.md",
+   "title": "📄 Paper Digest: Search-R1 — Training LLMs to Reason and Retrieve",
+   "headings": [
+    "One-Line Summary",
+    "Problem It Solves",
+    "Key Contributions",
+    "The Thinking-Searching Loop",
+    "How to Implement Without Training",
+    "Benchmark Results",
+    "Relevant Hackathon Ideas"
+   ]
+  },
+  {
+   "path": "11_Recent_Topics/paper_digests/vigil.md",
+   "title": "📄 Paper Digest: VIGIL — Reflective Supervisor for Multi-Agent Systems",
+   "headings": [
+    "One-Line Summary",
+    "Problem It Solves",
+    "Key Contributions",
+    "The Monitoring Loop",
+    "MongoDB Integration",
+    "How to Use in a Hackathon",
+    "Relevant Hackathon Ideas"
+   ]
+  },
+  {
+   "path": "11_Recent_Topics/paper_digests/zep.md",
+   "title": "📄 Paper Digest: Zep — Temporal Knowledge Graph for Agents",
+   "headings": [
+    "One-Line Summary",
+    "Problem It Solves",
+    "Key Contributions",
+    "The Bi-Temporal Model",
+    "MongoDB Implementation",
+    "How to Use in a Hackathon",
+    "Gotchas",
+    "Relevant Hackathon Ideas"
+   ]
+  },
+  {
+   "path": "11_Recent_Topics/stack_watch.md",
+   "title": "🛠️ Stack Watch: 2025–2026",
+   "headings": [
+    "Infrastructure and Tooling Movements That Matter",
+    "What Changed Since June 2026 (Read This First)",
+    "LLM Model Landscape (December 2026)",
+    "Frontier",
+    "Production Workhorse (Best Cost/Performance)",
+    "Efficient / High-Volume",
+    "Open Weight / Self-Hosted",
+    "Model ID Migration Table (What to Change in Your Code)",
+    "OpenAI",
+    "Anthropic",
+    "Google",
+    "Agent Protocols (2026)",
+    "Agent Frameworks (December 2026)",
+    "AI Coding Tools (2025–2026)",
+    "MongoDB Atlas (2024–2026)",
+    "AWS (2024–2026)",
+    "Retrieval Stack (2024–2026)",
+    "LLMOps Tooling (2024–2026)",
+    "Fine-Tuning and Serving Tooling (2024–2026)",
+    "Core Python Data Stack (December 2026)",
+    "Navigation"
+   ]
+  },
+  {
+   "path": "11_Recent_Topics/timeline_2026_h2.md",
+   "title": "🗓️ Timeline: August – December 2026",
+   "headings": [
+    "What Actually Happened, Dated and Sourced",
+    "At a Glance",
+    "Just Before the Window (context you need)",
+    "August 2026",
+    "September 2026",
+    "October 2026",
+    "November 2026",
+    "December 2026",
+    "Coming Up",
+    "Three Patterns Worth Noticing",
+    "Sources",
+    "Navigation"
+   ]
+  },
+  {
+   "path": "docs/data_engineering/data_quality_&_governance.md",
+   "title": "Data Engineering",
+   "headings": []
+  },
+  {
+   "path": "docs/data_engineering/data_quality_&_observability.md",
+   "title": "Data Engineering",
+   "headings": []
+  },
+  {
+   "path": "docs/data_engineering/dbt.md",
+   "title": "Data Engineering",
+   "headings": []
+  },
+  {
+   "path": "docs/deep_learning/feature_engineering.md",
+   "title": "Machine Learning",
+   "headings": []
+  },
+  {
+   "path": "docs/deep_learning/transformers_&_attention.md",
+   "title": "transformers_&_attention.md",
+   "headings": []
+  },
+  {
+   "path": "docs/generative_ai_and_foundation_models/evaluation_of_generative_models.md",
+   "title": "Generative AI & Foundation Models",
+   "headings": []
+  },
+  {
+   "path": "docs/generative_ai_and_foundation_models/llm_&_rag_system_evaluation.md",
+   "title": "Generative AI & Foundation Models",
+   "headings": []
+  },
+  {
+   "path": "docs/generative_ai_and_foundation_models/rag_(retrieval-augmented_generation).md",
+   "title": "Generative AI & Foundation Models",
+   "headings": [
+    "Overview",
+    "Resources",
+    "Projects & Exercises"
+   ]
+  },
+  {
+   "path": "docs/mlops_and_production_ml/cloud_ml_platforms.md",
+   "title": "MLOps & Production ML",
+   "headings": []
+  },
+  {
+   "path": "docs/mlops_and_production_ml/cloud_ml_platforms_(aws,_azure,_gcp).md",
+   "title": "MLOps & Production ML",
+   "headings": []
+  },
+  {
+   "path": "docs/mlops_and_production_ml/cloud_platforms_for_ml_(aws_sagemaker,_gcp_vertex_ai,_azure_ml).md",
+   "title": "MLOps & Production ML",
+   "headings": []
+  },
+  {
+   "path": "docs/mlops_and_production_ml/model_monitoring_&_drift_detection.md",
+   "title": "MLOps & Production ML",
+   "headings": []
+  },
+  {
+   "path": "docs/natural_language_processing/rag_(retrieval-augmented_generation).md",
+   "title": "rag_(retrieval-augmented_generation).md",
+   "headings": []
+  },
+  {
+   "path": "docs/professional_skills/business_acumen_&_problem_formulation.md",
+   "title": "Professional Skills",
+   "headings": []
+  },
+  {
+   "path": "docs/python_for_data_science/software_engineering_best_practices.md",
+   "title": "Python for Data Science",
+   "headings": []
+  },
+  {
+   "path": "docs/reinforcement_learning/rl_from_human_feedback_(rlhf).md",
+   "title": "rl_from_human_feedback_(rlhf).md",
+   "headings": []
+  },
+  {
+   "path": "docs/specialised_domains/causal_inference.md",
+   "title": "Specialised Domains",
+   "headings": []
+  },
+  {
+   "path": "docs/specialised_domains/time_series_analysis_&_forecasting.md",
+   "title": "Specialised Domains",
+   "headings": [
+    "Resources",
+    "Projects/Exercises"
+   ]
+  }
+ ]
+}
