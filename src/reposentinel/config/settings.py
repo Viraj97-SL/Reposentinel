@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -18,6 +20,10 @@ class Settings(BaseSettings):
     global_timeout_minutes: int = 45
     max_retries: int = 2
     quality_threshold: int = 75
+
+    # "v1" writes loose files; "v2" writes curriculum lessons (SPEC-001).
+    workflow_version: Literal["v1", "v2"] = "v1"
+    lesson_token_limit: int = 400_000
 
     # Repository
     github_repo_url: str = "https://github.com/yourusername/your-learning-repo"

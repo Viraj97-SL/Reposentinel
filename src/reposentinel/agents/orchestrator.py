@@ -20,6 +20,7 @@ import uuid
 from datetime import datetime
 
 from reposentinel.agents.content_scout import ContentScoutAgent
+from reposentinel.agents.lesson_run import LessonRuns
 from reposentinel.agents.memory_update import MemoryUpdateAgent
 from reposentinel.agents.pipeline_graph import PipelineGraph
 from reposentinel.agents.planner import PlannerAgent
@@ -60,8 +61,8 @@ log = get_logger(__name__)
 # ---------------------------------------------------------------------------
 
 
-class Orchestrator(PipelineGraph, PublishResume):
-    """Builds and runs the LangGraph DAG; owns agent and service lifecycle."""
+class Orchestrator(PipelineGraph, PublishResume, LessonRuns):
+    """Builds and runs the pipeline; owns agent and service lifecycle."""
 
     def __init__(self) -> None:
         self._s = get_settings()
@@ -214,7 +215,8 @@ def main() -> int:
         report_startup_failure(settings, str(exc))
         return 1
     orchestrator.send_startup_warnings()
-    return 0 if asyncio.run(orchestrator.run()) else 1
+    is_v2 = settings.workflow_version == "v2"
+    return 0 if asyncio.run(orchestrator.run_lesson() if is_v2 else orchestrator.run()) else 1
 
 
 if __name__ == "__main__":

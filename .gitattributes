@@ -1,0 +1,2 @@
+# Fixtures are compared byte for byte, so keep LF on Windows too.
+tests/fixtures/** text eol=lf

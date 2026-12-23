@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Callable
 from typing import Any, Protocol, TypeVar
@@ -12,7 +13,11 @@ from pydantic import BaseModel, ValidationError
 from reposentinel.config.settings import Settings
 from reposentinel.lessons.models import LessonStoppedError
 from reposentinel.schemas.core import LLMUsage
-from reposentinel.services.llm_factory import build_chat_llm, extract_usage
+from reposentinel.services.llm_factory import (
+    THINKING_HEADROOM_TOKENS,
+    build_chat_llm,
+    extract_usage,
+)
 from reposentinel.utils.llm_output import is_truncated, parse_json_object, response_text
 from reposentinel.utils.logging import get_logger
 
@@ -56,6 +61,8 @@ class BudgetedLLM:
         self.usage = LLMUsage()
 
     async def ask(self, system: str, user: str, schema: type[T], max_output_tokens: int) -> T:
+        # JSON mode only promises valid JSON, so the model has to be told the field names.
+        system = f"{system}\n\nJSON schema of the answer:\n{json.dumps(schema.model_json_schema())}"
         prompt = [SystemMessage(content=system), HumanMessage(content=user)]
         model = self._build(self._settings, max_output_tokens=max_output_tokens, json_mode=True)
         problem = ""
@@ -85,6 +92,7 @@ class BudgetedLLM:
         if self._clock() >= self._deadline:
             raise RunLimitError("the run reached its time limit")
         expected = prompt_chars // _CHARS_PER_TOKEN + max_output_tokens
+        expected += THINKING_HEADROOM_TOKENS
         if self.usage.total_tokens + expected > self._limit:
             raise RunLimitError(
                 f"the next model call could pass the {self._limit:,} token limit "

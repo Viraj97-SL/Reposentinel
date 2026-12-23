@@ -50,6 +50,21 @@ RepoSentinel runs as a one-shot pipeline. Each run:
 
 ---
 
+## Lesson workflow (v2, off by default)
+
+`WORKFLOW_VERSION=v2` replaces the steps below with one complete lesson per run:
+
+1. Read the learning repo and map every existing lesson.
+2. Choose one lesson, and turn it into an edit if the topic is already covered.
+3. Read full sources (Tavily and arXiv) and keep only claims found word for word in them.
+4. Write the lesson, then have a separate reviewer score it.
+5. Open one draft pull request with the lesson and its index entries.
+6. Run the notebook on GitHub Actions without secrets, and repair it up to twice.
+7. Mark the pull request ready and send one email. Merging it is the approval.
+
+`LESSON_TOKEN_LIMIT` caps each run. The learning repo needs the files in `target_repo/`.
+Design: [SPEC-001](docs/specs/SPEC-001-curriculum-aware-lessons.md).
+
 ## Pipeline State Machine
 
 ```

@@ -37,7 +37,7 @@ class FakeModel:
         return item
 
 
-def client(model: FakeModel, limit: int = 10_000, now: float = 0.0) -> BudgetedLLM:
+def client(model: FakeModel, limit: int = 50_000, now: float = 0.0) -> BudgetedLLM:
     return BudgetedLLM(
         Settings(_env_file=None),
         token_limit=limit,
@@ -75,8 +75,8 @@ async def test_model_error_keeps_the_real_cause():
 
 async def test_token_limit_blocks_the_next_call():
     """AC-17: the call is not made."""
-    model = FakeModel(reply('{"value": 1}', tokens=900), reply('{"value": 2}'))
-    llm = client(model, limit=1_000)
+    model = FakeModel(reply('{"value": 1}', tokens=5_000), reply('{"value": 2}'))
+    llm = client(model, limit=20_000)
     await llm.ask("s", "u", Answer, 50)
     with pytest.raises(RunLimitError):
         await llm.ask("s", "u", Answer, 200)
@@ -89,3 +89,11 @@ async def test_deadline_blocks_the_next_call():
     with pytest.raises(RunLimitError, match="time limit"):
         await client(model, now=100.0).ask("s", "u", Answer, 50)
     assert not model.prompts
+
+
+async def test_prompt_names_every_field_of_the_answer():
+    """JSON mode does not tell the model the field names; the first live run would have failed."""
+    model = FakeModel(reply('{"value": 1}'))
+    await client(model).ask("rules", "u", Answer, 50)
+    system = model.prompts[0][0].content
+    assert system.startswith("rules") and '"value"' in system and '"integer"' in system

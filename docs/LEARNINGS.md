@@ -1,6 +1,14 @@
 # Learnings Log
 Newest first. Recurring learnings get promoted to rules in CLAUDE.md.
 
+## 2026-12-23: The first live notebook run found what offline tests missed
+- Context: first run of `run-lessons.yml` on GitHub (SPEC-001, T2.8)
+- What happened: a correct lab was reported as failed
+- Root cause: a skipped API call left an object empty, and the next cell still used it
+- Lesson: try a new check on real content before trusting its verdict
+- Action taken: `key_gate.py` skips cells that use such objects; regression test added. The same run exposed real bugs in four existing notebooks
+- Tags: #testing #infra
+
 ## 2026-12-23: The bot never understood the target repo's structure
 - Context: reviewing all bot PRs before SPEC-001
 - What happened: 50 of 53 file changes landed in a parallel `docs/` tree
