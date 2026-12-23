@@ -13,6 +13,7 @@ from reposentinel.curriculum.coverage import CoverageAnswer
 from reposentinel.curriculum.homes import load_curriculum
 from reposentinel.curriculum.models import Operation, WorkOrder
 from reposentinel.lessons.author import CellEditPlan, Outline, SectionCells
+from reposentinel.lessons.code_lines import already_reviewed
 from reposentinel.lessons.hub import HubSnapshot
 from reposentinel.lessons.llm import RunLimitError
 from reposentinel.lessons.models import (
@@ -414,3 +415,14 @@ def test_no_repair_is_started_without_time_to_finish_it():
     run = Run(runs=(FAIL,))
     result = run.go(timeout=300)
     assert run.publisher.amended == [] and "no time left to repair cell 3" in str(result.error)
+
+
+@pytest.mark.parametrize(
+    ("after", "is_full"), [("x = 1", True), ("x = 2\nassert small < big", False)]
+)
+def test_a_repair_that_drops_an_assert_is_reviewed_in_full(after: str, is_full: bool) -> None:
+    """AC-21: deleting the failing check must not hide the claim it checked."""
+    before = build_notebook([Cell(kind="code", source="x = 1\nassert small < big")], NEW)
+    assert already_reviewed(before, build_notebook([Cell(kind="code", source=after)], NEW)) == (
+        None if is_full else before
+    )

@@ -16,6 +16,7 @@ from reposentinel.utils.untrusted import clean_text
 # A shorter quote, such as "x", is somewhere in every lesson. It must be a whole line.
 _MIN_PART = 8
 _EXERCISES_RE = re.compile(r"(?mi)^#+ .*\bexercises?\b")
+_ASKS_RE = re.compile(r"(?i)\b(implement|write|build|create|define|extend|add|complete)\b")
 # `snake_case`, `CamelCase` or `either(args)` in backticks. Plain words may be anything.
 _NAME_RE = re.compile(r"`([a-z]\w*_\w+|[A-Z][a-z]+[A-Z]\w*)(?:\([^`\n]*\))?`")
 _LAYOUT = (tokenize.NEWLINE, tokenize.NL, tokenize.INDENT, tokenize.DEDENT, tokenize.COMMENT)
@@ -74,20 +75,38 @@ def _words(code: str) -> Iterator[tuple[tuple[int, int], tuple[int, int]]]:
         return
 
 
+def already_reviewed(before: str, after: str) -> str | None:
+    """*before*, the version that passed, or None if the repair needs a full review.
+
+    A repair may drop the assert that failed and keep the claim, which would not look new.
+    """
+    return before if _asserts(before) <= _asserts(after) else None
+
+
+def _asserts(content: str) -> set[str]:
+    code = (_code_only(cell.source) for cell in read_cells(content) if cell.kind == "code")
+    lines = (_squeeze(line) for block in code for line in block.splitlines())
+    return {line for line in lines if line.startswith("assert")}
+
+
 def missing_exercise_names(content: str, original: str | None = None) -> tuple[str, ...]:
     """Names that a notebook's exercises ask for and that its code does not have.
 
-    Exercises without any code are left to the reader. Cells of *original* are not checked.
+    Exercises without any code are left to the reader. What *original* already lacked is old.
     """
+    known = missing_exercise_names(original) if original else ()
     cells = read_cells(content)
-    old = {cell.source for cell in read_cells(original)} if original else set()
     start = next((n for n, cell in enumerate(cells) if _is_exercises(cell)), len(cells))
     if not any(cell.kind == "code" for cell in cells[start:]):
         return ()
-    asked = [c.source for c in cells[start:] if c.kind == "markdown" and c.source not in old]
-    names = dict.fromkeys(name for text in asked for name in _NAME_RE.findall(text))
-    code = "\n".join(_code_only(cell.source) for cell in cells if cell.kind == "code")
-    return tuple(name for name in names if not re.search(rf"\b{name}\b", code))
+    lines = [ln for c in cells[start:] if c.kind == "markdown" for ln in c.source.splitlines()]
+    asked = [line for line in lines if _ASKS_RE.search(line)]
+    names = dict.fromkeys(name for line in asked for name in _NAME_RE.findall(line))
+    blocks = [cell.source for cell in cells if cell.kind == "code"]
+    blocks += [b for c in cells if c.kind == "markdown" for _, b in code_fences(c.source)]
+    code = "\n".join(map(_code_only, blocks))
+    missing = (name for name in names if not re.search(rf"\b{name}\b", code))
+    return tuple(name for name in missing if name not in known)
 
 
 def _is_exercises(cell: Cell) -> bool:

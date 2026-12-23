@@ -58,9 +58,14 @@ def draft(content: str, markdown: bool = False) -> LessonDraft:
     return LessonDraft(path=placed(markdown=markdown).path, format=kind, content=content)
 
 
-async def run(model: Model, content: str = "", original: str | None = None) -> ReviewReport:
+async def run(
+    model: Model,
+    content: str = "",
+    original: str | None = None,
+    operation: Operation = Operation.CREATE,
+) -> ReviewReport:
     lesson = draft(content or cells("x = 1"))
-    return await review(model, placed(), lesson, notes(), original)
+    return await review(model, placed(operation), lesson, notes(), original)
 
 
 async def test_good_scores_pass() -> None:
@@ -120,10 +125,14 @@ async def test_a_broken_promise_fails_with_its_location() -> None:
 async def test_a_repair_is_not_rejected_for_a_promise_it_did_not_touch() -> None:
     """SPEC-004: an old cell that oversells is reported, but does not stop the fix."""
     old = {**KEPT, "location": "cell 1", "is_kept": False, "is_new": False}
-    report = await run(Model(promises=[old]), cells("old = 1", "new = 2"), cells("old = 1"))
+    report = await run(
+        Model(promises=[old]), cells("old = 1", "new = 2"), cells("old = 1"), Operation.DEEPEN
+    )
     assert report.passed and report.issues[0].severity == "minor"
     new = {**old, "is_new": True}
-    report = await run(Model(promises=[new]), cells("old = 1", "new = 2"), cells("old = 1"))
+    report = await run(
+        Model(promises=[new]), cells("old = 1", "new = 2"), cells("old = 1"), Operation.DEEPEN
+    )
     assert not report.passed
 
 
@@ -200,6 +209,35 @@ async def test_an_exercise_solution_must_have_the_names_it_asks_for() -> None:
     assert "max_calls" not in report.issues[0].problem
     solved = "class SafeDispatcher:\n    def go(self, max_calls): ..."
     assert (await run(Model(), exercise(ask, solved))).passed
+
+
+async def test_a_name_that_is_only_mentioned_is_not_asked_for() -> None:
+    ask = "Write `my_sum`.\nThen try another `max_depth`, or serve it with `FastAPI`."
+    assert (await run(Model(), exercise(ask, "def my_sum(): ..."))).passed
+
+
+async def test_a_solution_may_stand_in_the_text() -> None:
+    ask = "Write `my_sum`.\n\n```python\ndef my_sum(): ...\n```"
+    assert (await run(Model(), exercise(ask, "# your code"))).passed
+
+
+async def test_rewording_an_old_exercise_does_not_blame_the_edit_for_old_names() -> None:
+    old = exercise("Write `my_function`.", "y = 2")
+    new = exercise("Please write `my_function`.", "y = 2")
+    assert (await run(Model(promises=[]), new, old)).passed
+
+
+async def test_a_page_never_runs_so_its_comparisons_need_no_assert() -> None:
+    page = draft("# T\n\nA is faster.\n\n```python\nresult = fast_sum(x)\n```\n", markdown=True)
+    claim = {**KEPT, "code": "result = fast_sum(x)", "is_comparison": True}
+    assert (await review(Model(promises=[claim]), placed(markdown=True), page, notes())).passed
+
+
+async def test_a_repair_of_a_new_lesson_has_no_old_faults() -> None:
+    """AC-21: everything in it was written by this run, so a false claim still blocks."""
+    broken = {**KEPT, "is_comparison": True, "is_kept": False, "is_new": False}
+    report = await run(Model(promises=[broken]), cells("x = 1", "y = 2"), cells("x = 1"))
+    assert not report.passed
 
 
 async def test_an_exercise_left_to_the_reader_needs_no_names() -> None:

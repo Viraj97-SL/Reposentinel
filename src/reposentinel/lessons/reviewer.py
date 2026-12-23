@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 from pydantic import Field
 
-from reposentinel.curriculum.models import Frozen, LessonFormat, PlacedOrder
+from reposentinel.curriculum.models import Frozen, LessonFormat, Operation, PlacedOrder
 from reposentinel.curriculum.outdated import KEEP_THE_REST
 from reposentinel.lessons.code_lines import LessonCode, missing_exercise_names
 from reposentinel.lessons.llm import LessonLLM
@@ -166,7 +166,13 @@ async def review(
     if code or is_notebook:
         schema = PromiseAudit if is_notebook and original is None else FewPromises
         audit = await llm.ask(_AUDIT, untrusted("lesson", lesson), schema, _MAX_AUDIT_TOKENS)
-        broken = tuple(_broken(audit.promises, code, is_edit=original is not None))
+        # A repair of a new lesson has no old faults: this run wrote all of it.
+        is_edit = original is not None and order.operation is not Operation.CREATE
+        checks = audit.promises
+        if not is_notebook:
+            # A page never runs, so an assert would prove nothing.
+            checks = tuple(c.model_copy(update={"is_comparison": False}) for c in checks)
+        broken = tuple(_broken(checks, code, is_edit))
     if is_notebook:
         broken += tuple(_unsolved(draft.content, original))
     return _decide(answer, (*_unmet(answer, objectives), *broken))

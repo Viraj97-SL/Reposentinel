@@ -27,6 +27,7 @@ from reposentinel.curriculum.models import (
 from reposentinel.curriculum.outdated import Finding
 from reposentinel.curriculum.repo_map import build_repo_map, render_repo_map
 from reposentinel.lessons.author import write_lesson
+from reposentinel.lessons.code_lines import already_reviewed
 from reposentinel.lessons.draft_pr import BRANCH_PREFIX, build_body
 from reposentinel.lessons.hub import HubSnapshot
 from reposentinel.lessons.integrator import REQUIREMENTS, integrate
@@ -283,7 +284,7 @@ class LessonWorkflow:
                 left, revisions = revisions, revisions - 1
             else:
                 # An earlier review says nothing about this draft.
-                progress.review = None
+                progress.review = rejected = None
                 left, rescans = rescans, rescans - 1
             if left == 0:
                 progress.is_rejected = True
@@ -329,7 +330,8 @@ class LessonWorkflow:
             draft = _need(progress.draft)
             progress.draft = await write_lesson(self.llm, placed, notes, draft.content, feedback)
             # A repair changes reviewed text, so the change is reviewed, with no revision.
-            await self._review(progress, placed, notes, original, 0, draft.content)
+            reviewed = already_reviewed(draft.content, progress.draft.content)
+            await self._review(progress, placed, notes, original, 0, reviewed)
             head = self.publisher.amend(number, self._files(progress, placed, hub), head, hub.sha)
 
     def _files(
