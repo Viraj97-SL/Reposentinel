@@ -1,0 +1,18 @@
+# Changelog
+Format: Keep a Changelog. Versioning: SemVer.
+
+## [Unreleased]
+### Added
+- Spec-driven project kit: CLAUDE.md, slash commands, spec, ADR, threat model, test strategy and PR templates.
+- Failure emails for startup and publishing errors, a Gemini key check, and a GitHub token expiry warning.
+### Changed
+- Default model is `gemini-3.8-flash`; `gemini-2.5-pro` was retired.
+- Monitoring endpoints need `API_AUTH_TOKEN`.
+### Fixed
+- Truncated or failed model output can no longer overwrite existing files.
+- QA checks that could not run no longer count as passed.
+### Security
+- Approval links need a confirming click, and tokens are hashed and single-use.
+- Generated Markdown is limited to known links and safe paths.
+- Vulnerable dependencies upgraded; container runs as a non-root user.
+### Removed

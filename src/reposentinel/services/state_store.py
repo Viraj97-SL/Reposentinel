@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from contextlib import contextmanager
 from datetime import datetime
 from typing import Any
@@ -13,6 +14,7 @@ import psycopg2.extras
 
 from reposentinel.schemas.core import ApprovalStatus, PipelineStatus
 from reposentinel.utils.logging import get_logger
+from reposentinel.utils.redact import redact, redact_value
 
 log = get_logger(__name__)
 
@@ -26,6 +28,31 @@ _RUN_ID_CHILD_TABLES = (
     "run_metrics",
     "run_health",
 )
+
+_CONNECT_ATTEMPTS = 4
+_CONNECT_TIMEOUT_SECONDS = 10
+
+
+def connect_with_retry(database_url: str) -> psycopg2.extensions.connection:
+    """Connect, riding out a database that is still waking up.
+
+    Railway may start the cron container before Postgres accepts connections.
+    """
+    for attempt in range(1, _CONNECT_ATTEMPTS + 1):
+        try:
+            return psycopg2.connect(database_url, connect_timeout=_CONNECT_TIMEOUT_SECONDS)
+        except psycopg2.OperationalError as exc:
+            if attempt == _CONNECT_ATTEMPTS:
+                raise
+            log.warning("db.connect_retry", attempt=attempt, error=str(exc))
+            time.sleep(2**attempt)
+    raise AssertionError("unreachable")
+
+
+def hash_token(token: str) -> str:
+    """Approval tokens are stored hashed, so a DB leak cannot approve a run."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS pipeline_runs (
@@ -62,6 +89,9 @@ CREATE TABLE IF NOT EXISTS approval_tokens (
     expires_at   TIMESTAMP   NOT NULL,
     responded_at TIMESTAMP
 );
+-- Which decision this token may record. Rows from before this column existed
+-- stay NULL and therefore match nothing (they are all past their TTL).
+ALTER TABLE approval_tokens ADD COLUMN IF NOT EXISTS action VARCHAR(20);
 
 CREATE TABLE IF NOT EXISTS content_inventory_cache (
     inventory_id   SERIAL      PRIMARY KEY,
@@ -181,7 +211,7 @@ class StateStore:
     # ------------------------------------------------------------------
 
     def connect(self) -> None:
-        self._conn = psycopg2.connect(self._url)
+        self._conn = connect_with_retry(self._url)
         self._conn.autocommit = False
         log.info("state_store.connected", url=self._url.split("@")[-1])
 
@@ -260,7 +290,7 @@ class StateStore:
             fields.append("completed_at = NOW()")
         if error_log is not None:
             fields.append("error_log = %s")
-            values.append(error_log)
+            values.append(redact(error_log))
         values.append(run_id)
         # nosec B608 -- fields only ever contains hardcoded literal SQL
         # fragments ("status = %s", "completed_at = NOW()", ...); every
@@ -276,11 +306,11 @@ class StateStore:
             row = cur.fetchone()
         return dict(row) if row else None
 
-    def list_recent_runs(self, limit: int = 10) -> list[dict[str, Any]]:
+    def list_recent_runs(self, limit: int = 10, offset: int = 0) -> list[dict[str, Any]]:
         with self._cursor_tx() as cur:
             cur.execute(
-                "SELECT * FROM pipeline_runs ORDER BY trigger_time DESC LIMIT %s",
-                (limit,),
+                "SELECT * FROM pipeline_runs ORDER BY trigger_time DESC LIMIT %s OFFSET %s",
+                (limit, offset),
             )
             return [dict(r) for r in cur.fetchall()]
 
@@ -330,16 +360,17 @@ class StateStore:
     def store_approval_token(
         self,
         run_id: str,
-        token_hash: str,
+        token: str,
         expires_at: datetime,
+        action: ApprovalStatus,
     ) -> None:
         sql = """
-            INSERT INTO approval_tokens (run_id, token_hash, expires_at)
-            VALUES (%s, %s, %s)
+            INSERT INTO approval_tokens (run_id, token_hash, expires_at, action)
+            VALUES (%s, %s, %s, %s)
             ON CONFLICT (token_hash) DO NOTHING
         """
         with self._cursor_tx() as cur:
-            cur.execute(sql, (run_id, token_hash, expires_at))
+            cur.execute(sql, (run_id, hash_token(token), expires_at, action.value))
 
     def get_approval_status(self, run_id: str) -> ApprovalStatus:
         """Return APPROVED/REJECTED if any token for the run has been acted on, else PENDING."""
@@ -355,43 +386,61 @@ class StateStore:
             return ApprovalStatus.PENDING
         return ApprovalStatus(row["status"])
 
-    def get_run_id_from_token(self, token_hash: str) -> str | None:
-        """Return the run_id associated with a token, or None if not found."""
+    def is_token_pending(self, token: str, action: ApprovalStatus) -> bool:
+        """Read-only check used to render the confirmation page."""
         with self._cursor_tx() as cur:
             cur.execute(
-                "SELECT run_id FROM approval_tokens WHERE token_hash=%s",
-                (token_hash,),
+                """SELECT 1 FROM approval_tokens
+                   WHERE token_hash=%s AND action=%s AND status='pending' AND expires_at > %s""",
+                (hash_token(token), action.value, datetime.utcnow()),
             )
-            row = cur.fetchone()
-        return row["run_id"] if row else None
+            return cur.fetchone() is not None
 
-    def update_approval_token(
+    def consume_approval_token(
         self,
-        token_hash: str,
+        token: str,
         status: ApprovalStatus,
         feedback: str = "",
-    ) -> bool:
-        """Mark an approval token as approved or rejected. Returns False if token not found or expired."""
+    ) -> str | None:
+        """Record a decision exactly once; return its run_id, or None if refused.
+
+        Refused when the token is unknown, expired, already used, or was
+        issued for the other action. The run row is locked first and every
+        sibling token is closed, and the run status set, in the same transaction, so a double click --
+        or approve and reject clicked together -- cannot both take effect.
+        """
+        token_hash = hash_token(token)
         with self._cursor_tx() as cur:
             cur.execute(
-                "SELECT token_id, expires_at FROM approval_tokens WHERE token_hash=%s AND status='pending'",
+                """SELECT r.run_id FROM pipeline_runs r
+                   JOIN approval_tokens t ON t.run_id = r.run_id
+                   WHERE t.token_hash=%s FOR UPDATE OF r""",
                 (token_hash,),
             )
-            row = cur.fetchone()
-            if not row:
-                return False
-            if row["expires_at"] < datetime.utcnow():
-                cur.execute(
-                    "UPDATE approval_tokens SET status='timeout' WHERE token_hash=%s",
-                    (token_hash,),
-                )
-                return False
+            if cur.fetchone() is None:
+                return None
             cur.execute(
-                "UPDATE approval_tokens SET status=%s, feedback=%s, responded_at=NOW() WHERE token_hash=%s",
-                (status.value, feedback, token_hash),
+                """UPDATE approval_tokens SET status=%s, feedback=%s, responded_at=NOW()
+                   WHERE token_hash=%s AND action=%s AND status='pending' AND expires_at > %s
+                   RETURNING run_id""",
+                (status.value, feedback, token_hash, status.value, datetime.utcnow()),
             )
-        log.info("approval_token.updated", token=token_hash[:8] + "…", status=status.value)
-        return True
+            row = cur.fetchone()
+            if row is None:
+                return None
+            approved = status is ApprovalStatus.APPROVED
+            run_status = PipelineStatus.PUBLISHING if approved else PipelineStatus.REJECTED
+            cur.execute(
+                """UPDATE pipeline_runs SET status=%s, completed_at = CASE WHEN %s THEN NULL ELSE NOW() END
+                   WHERE run_id=%s""",
+                (run_status.value, approved, row["run_id"]),
+            )
+            cur.execute(
+                "UPDATE approval_tokens SET status='timeout' WHERE run_id=%s AND status='pending'",
+                (row["run_id"],),
+            )
+        log.info("approval_token.consumed", run_id=row["run_id"], status=status.value)
+        return row["run_id"]
 
     # ------------------------------------------------------------------
     # Content inventory cache
@@ -453,7 +502,7 @@ class StateStore:
             with self._cursor_tx() as cur:
                 cur.execute(
                     "INSERT INTO pipeline_events (run_id, event, detail_json) VALUES (%s, %s, %s)",
-                    (run_id, event, json.dumps(detail or {}, default=str)),
+                    (run_id, event, json.dumps(redact_value(detail or {}), default=str)),
                 )
         except Exception as exc:
             # NB: must not pass event=... here — structlog's bound logger
@@ -485,7 +534,7 @@ class StateStore:
                         signals_json = EXCLUDED.signals_json,
                         recorded_at = NOW()
                 """,
-                (run_id, verdict, json.dumps(signals)),
+                (run_id, verdict, json.dumps(redact_value(signals))),
             )
 
     def get_run_health(self, run_id: str) -> dict[str, Any] | None:

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import ast
+import asyncio
 import re
 import time
+from urllib.parse import urljoin
 
 import httpx
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -23,12 +25,24 @@ from reposentinel.schemas.core import (
     ValidationCheck,
 )
 from reposentinel.services.llm_factory import build_chat_llm, extract_usage
+from reposentinel.utils.llm_output import response_text
 from reposentinel.utils.logging import get_logger
+from reposentinel.utils.url_guard import is_public_url
 
 log = get_logger(__name__)
 
 # Regex for Markdown links
-_LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^\s)]+)\)")
+_LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://(?:[^\s()]|\([^\s()]*\))+)\)")
+
+_MAX_LINKS_PER_FILE = 40
+_MAX_REDIRECTS = 5
+_LINK_CONCURRENCY = 8
+_REDIRECT_CODES = {301, 302, 303, 307, 308}
+# "Exists, but access is restricted" (bot protection) -- not dead.
+_BOT_BLOCK_CODES = {401, 403, 405, 406, 418, 429, 999}
+_GONE_RE = re.compile(r"^(\S+) \((?:404|410)\)$")
+_COMPLETENESS_PREVIEW_CHARS = 20_000
+_PASSING_COVERAGE = 70
 
 
 class QAValidatorAgent(BaseAgent):
@@ -38,6 +52,7 @@ class QAValidatorAgent(BaseAgent):
         self._s = settings
         self._llm = self._build_llm()
         self._last_usage = LLMUsage()
+        self._llm_failures = 0
 
     # ------------------------------------------------------------------
     # BaseAgent interface
@@ -57,6 +72,7 @@ class QAValidatorAgent(BaseAgent):
         log.info("qa_validator.started", run_id=context.run_id)
         t0 = time.monotonic()
         self._last_usage = LLMUsage()
+        self._llm_failures = 0
 
         generated_files: dict[str, str] = context.payload.get("generated_files", {})
         content_inventory: list[dict] = context.payload.get("content_inventory", [])
@@ -87,12 +103,20 @@ class QAValidatorAgent(BaseAgent):
 
             # 2. Link validity
             link_check, dead_links = await self._check_links(final_files[file_path])
+            gone = [m.group(1) for d in dead_links if (m := _GONE_RE.match(d))]
+            if gone:
+                # Keep the text, drop the link: dead links fail the target
+                # repo's own link-check CI after merge.
+                final_files[file_path] = self._unlink(final_files[file_path], gone)
+                auto_fixes.append(f"{file_path}: removed {len(gone)} dead link(s)")
+                link_check = len(gone) == len(dead_links)
             checks.append(
                 ValidationCheck(
                     check_name="link_validity",
                     passed=link_check,
                     severity="error" if not link_check else "info",
                     details=f"Dead links: {dead_links}" if dead_links else "All links reachable",
+                    auto_fixed=bool(gone),
                 )
             )
 
@@ -127,9 +151,10 @@ class QAValidatorAgent(BaseAgent):
             checks.append(
                 ValidationCheck(
                     check_name="completeness",
-                    passed=completeness_ok,
+                    passed=bool(completeness_ok),
                     severity="warning" if not completeness_ok else "info",
                     details=completeness_detail,
+                    skipped=completeness_ok is None,
                 )
             )
 
@@ -160,6 +185,7 @@ class QAValidatorAgent(BaseAgent):
             auto_fixes_applied=auto_fixes,
             decision=decision,
             generated_files=final_files,
+            llm_parse_failures=self._llm_failures,
         )
         return AgentOutput(
             run_id=context.run_id,
@@ -202,24 +228,54 @@ class QAValidatorAgent(BaseAgent):
         return fixed, fixes
 
     async def _check_links(self, content: str) -> tuple[bool, list[str]]:
-        """HEAD-request all URLs found in *content*. Returns (all_ok, dead_url_list).
+        """Check the URLs found in *content*. Returns (all_ok, dead_url_list).
 
-        403/401/405/429 are treated as reachable (bot-protection, not missing content).
-        Only 404/410 and genuine network errors are flagged as dead.
+        Bot-protection statuses count as reachable; 4xx/5xx, network errors
+        and non-public addresses do not.
         """
-        urls = list({m.group(2) for m in _LINK_RE.finditer(content)})
-        dead: list[str] = []
-        # Status codes that mean "resource exists but access is restricted" — not dead
-        bot_block_codes = {401, 403, 405, 406, 429}
-        async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
-            for url in urls[:20]:  # cap at 20 checks per file
-                try:
-                    r = await client.head(url)
-                    if r.status_code >= 400 and r.status_code not in bot_block_codes:
-                        dead.append(f"{url} ({r.status_code})")
-                except Exception:
-                    dead.append(f"{url} (unreachable)")
+        urls = sorted({m.group(2) for m in _LINK_RE.finditer(content)})[:_MAX_LINKS_PER_FILE]
+        semaphore = asyncio.Semaphore(_LINK_CONCURRENCY)
+        async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
+
+            async def check(url: str) -> str | None:
+                async with semaphore:
+                    problem = await self._link_problem(client, url)
+                return f"{url} ({problem})" if problem else None
+
+            results = await asyncio.gather(*(check(u) for u in urls))
+        dead = [r for r in results if r]
         return (not dead), dead
+
+    async def _link_problem(self, client: httpx.AsyncClient, url: str) -> str | None:
+        """Follow redirects by hand so that every hop passes the SSRF guard."""
+        current = url
+        for _ in range(_MAX_REDIRECTS + 1):
+            if not await is_public_url(current):
+                return "unresolvable or non-public address"
+            try:
+                response = await client.head(current)
+                if response.status_code in _REDIRECT_CODES and response.headers.get("location"):
+                    current = urljoin(current, response.headers["location"])
+                    continue
+                status = response.status_code
+                if status >= 400 and status not in _BOT_BLOCK_CODES:
+                    # Some servers mishandle HEAD; ask properly before judging.
+                    status = await self._get_status(client, current)
+            except Exception:
+                return "unreachable"
+            if status >= 400 and status not in _BOT_BLOCK_CODES:
+                return str(status)
+            return None
+        return "too many redirects"
+
+    @staticmethod
+    async def _get_status(client: httpx.AsyncClient, url: str) -> int:
+        async with client.stream("GET", url) as response:  # the body is never read
+            return response.status_code
+
+    @staticmethod
+    def _unlink(content: str, urls: list[str]) -> str:
+        return _LINK_RE.sub(lambda m: m.group(1) if m.group(2) in urls else m.group(0), content)
 
     def _check_code_syntax(self, content: str, file_path: str) -> tuple[bool, str]:
         """Extract and syntax-check Python code blocks."""
@@ -262,13 +318,19 @@ class QAValidatorAgent(BaseAgent):
         file_path: str,
         content: str,
         improvement_plan: list[dict],
-    ) -> tuple[bool, str]:
-        """Ask the LLM whether the generated content adequately covers the planned changes."""
+    ) -> tuple[bool | None, str]:
+        """Ask the LLM whether the content covers the planned changes.
+
+        Returns ``None`` when no verdict was obtained. That used to count as a
+        pass, which hid that this check had never once run successfully.
+        """
         relevant_actions = [p for p in improvement_plan if p.get("target_path") == file_path]
         if not relevant_actions:
             return True, "No specific improvement actions for this file"
 
-        topics = ", ".join(p.get("topic", "") for p in relevant_actions)
+        topics = ", ".join(
+            ": ".join(filter(None, (p.get("topic", ""), p.get("subtopic")))) for p in relevant_actions
+        )
         system = SystemMessage(
             content=(
                 "You are a content quality reviewer. "
@@ -280,19 +342,21 @@ class QAValidatorAgent(BaseAgent):
         human = HumanMessage(
             content=(
                 f"Required topics: {topics}\n\n"
-                f"Content preview (first 2000 chars):\n{content[:2000]}"
+                f"Content:\n{content[:_COMPLETENESS_PREVIEW_CHARS]}"
             )
         )
         try:
             resp = await self._llm.ainvoke([system, human])
             self._last_usage = self._last_usage + extract_usage(resp, self._s.model_name)
-            match = re.search(r"\d+", resp.content)
-            coverage = int(match.group()) if match else 50
-            passed = coverage >= 70
-            return passed, f"Coverage estimated at {coverage}%"
+            match = re.search(r"\d+", response_text(resp))
+            if match is None:
+                raise ValueError("no number in response")
+            coverage = min(100, int(match.group()))
+            return coverage >= _PASSING_COVERAGE, f"Coverage estimated at {coverage}%"
         except Exception as exc:
+            self._llm_failures += 1
             log.warning("qa_validator.completeness_check_failed", error=str(exc))
-            return True, "Completeness check skipped (LLM error)"
+            return None, "Completeness check skipped (LLM error)"
 
     # ------------------------------------------------------------------
     # Scoring
@@ -311,25 +375,17 @@ class QAValidatorAgent(BaseAgent):
             "completeness": 20,
         }
 
-        total_weight = sum(check_weights.values())
         scores: list[float] = []
 
         for result in results:
-            file_score = 0.0
-            for check in result.checks:
-                w = check_weights.get(check.check_name, 0)
-                file_score += w if check.passed else 0
-            scores.append(file_score / total_weight * 100)
+            evaluated = [c for c in result.checks if not c.skipped]
+            total = sum(check_weights.get(c.check_name, 0) for c in evaluated)
+            earned = sum(check_weights.get(c.check_name, 0) for c in evaluated if c.passed)
+            scores.append(earned / total * 100 if total else 0.0)
 
         return round(sum(scores) / len(scores), 1)
 
     def _build_llm(self):
-        # Deterministic, short-answer call ("reply with a single integer").
-        # thinking_budget must be explicit here: build_chat_llm's default is
-        # now None (dynamic thinking, required for gemini-2.5-pro), not 0.
-        # With only 256 output tokens budgeted, dynamic thinking can consume
-        # the *entire* budget and leave zero tokens for the actual answer,
-        # silently forcing every completeness check to its 50%-coverage
-        # fallback — this is the exact failure mode build_chat_llm's
-        # thinking_budget centralization was written to prevent.
-        return build_chat_llm(self._s, max_output_tokens=256, temperature=0.0, thinking_budget=0)
+        # Short answer ("reply with a single integer"); see llm_factory for why
+        # the thinking headroom is not this agent's concern.
+        return build_chat_llm(self._s, max_output_tokens=256, temperature=0.0)

@@ -36,6 +36,8 @@ _PARSE_FAILURE_SOURCES = (
     "run_plan",
     "repo_analyst_data",
     "content_scout_data",
+    "synthesis_data",
+    "validation_data",
     "post_run_analysis",
 )
 

@@ -12,10 +12,14 @@ from reposentinel.schemas.core import AgentContext, AgentStatus, QADecision
 
 @pytest.fixture()
 def agent(settings, mock_llm):
-    with patch("reposentinel.services.llm_factory.ChatGoogleGenerativeAI", return_value=mock_llm):
+    with (
+        patch("reposentinel.services.llm_factory.ChatGoogleGenerativeAI", return_value=mock_llm),
+        # No real DNS in unit tests; url_guard has its own.
+        patch("reposentinel.agents.qa_validator.is_public_url", AsyncMock(return_value=True)),
+    ):
         a = QAValidatorAgent(settings=settings)
         a._llm = mock_llm
-        return a
+        yield a
 
 
 @pytest.fixture()
@@ -48,22 +52,13 @@ class TestQAValidatorAgent:
     async def test_validate_input_no_files(self, agent, base_context):
         assert await agent.validate_input(base_context) is False
 
-    # ------------------------------------------------------------------
-    # _build_llm — thinking_budget regression
-    # ------------------------------------------------------------------
-
-    def test_build_llm_explicitly_disables_thinking(self, settings):
-        """build_chat_llm's default thinking_budget changed from 0 to None
-        (dynamic) so gemini-2.5-pro callers get valid behavior. QAValidator
-        never updated its call site to match — it silently went back to
-        dynamic thinking with a 256-token budget, which is exactly the bug
-        that made completeness checks fall back to 50% coverage in the
-        first place. thinking_budget=0 must be passed explicitly here.
-        """
+    def test_build_llm_never_disables_thinking(self, settings):
+        """thinking_budget=0 is rejected by Pro models. It made this check
+        fail with an LLM error on every production run, and it was then
+        scored as a pass."""
         with patch("reposentinel.services.llm_factory.ChatGoogleGenerativeAI") as MockLLM:
-            QAValidatorAgent(settings=settings)  # __init__ calls _build_llm()
-            assert MockLLM.call_args.kwargs["thinking_budget"] == 0
-            assert MockLLM.call_args.kwargs["max_output_tokens"] == 256
+            QAValidatorAgent(settings=settings)
+            assert "thinking_budget" not in MockLLM.call_args.kwargs
 
     # ------------------------------------------------------------------
     # _check_formatting
@@ -175,11 +170,12 @@ class TestQAValidatorAgent:
         assert ok is False
 
     @pytest.mark.asyncio
-    async def test_completeness_llm_error_skips_check(self, agent, mock_llm):
+    async def test_completeness_llm_error_is_not_a_pass(self, agent, mock_llm):
         mock_llm.ainvoke.side_effect = Exception("API down")
         plan = [{"target_path": "docs/x.md", "topic": "Deep Learning"}]
         ok, detail = await agent._check_completeness("docs/x.md", "some content", plan)
-        assert ok is True
+        assert ok is None
+        assert agent._llm_failures == 1
         assert "skipped" in detail.lower()
 
     # ------------------------------------------------------------------
@@ -223,6 +219,81 @@ class TestQAValidatorAgent:
 
         assert not ok
         assert len(dead) == 1
+
+    @staticmethod
+    def _client(responses):
+        client = AsyncMock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.head = AsyncMock(side_effect=responses)
+        return client
+
+    @pytest.mark.asyncio
+    async def test_check_links_guards_every_redirect_hop(self, agent):
+        """A public URL must not be able to bounce us into the private network."""
+        redirect = MagicMock(status_code=302, headers={"location": "http://postgres.railway.internal/"})
+        client = self._client([redirect])
+        guard = AsyncMock(side_effect=[True, False])
+        with (
+            patch("httpx.AsyncClient", return_value=client),
+            patch("reposentinel.agents.qa_validator.is_public_url", guard),
+        ):
+            ok, dead = await agent._check_links("[a](https://example.com/r)")
+        assert not ok
+        assert "non-public" in dead[0]
+        assert client.head.await_count == 1
+
+    @pytest.mark.asyncio
+    async def test_check_links_stops_redirect_loops(self, agent):
+        loop = MagicMock(status_code=301, headers={"location": "/again"})
+        with patch("httpx.AsyncClient", return_value=self._client([loop] * 20)):
+            ok, dead = await agent._check_links("[a](https://example.com/)")
+        assert not ok
+        assert "too many redirects" in dead[0]
+
+    @pytest.mark.asyncio
+    async def test_execute_removes_gone_links_but_keeps_text(self, agent, context_with_files, mock_llm):
+        mock_llm.ainvoke.return_value = MagicMock(content="90", usage_metadata=None)
+        url = "https://example.com/deep-learning-pytorch"
+        with patch.object(agent, "_check_links", AsyncMock(return_value=(False, [f"{url} (404)"]))):
+            output = await agent.execute(context_with_files)
+        content = output.data["generated_files"]["docs/deep_learning/README.md"]
+        assert url not in content
+        assert "Deep Learning with PyTorch" in content
+
+    @pytest.mark.asyncio
+    async def test_link_only_removed_if_get_agrees_with_head(self, agent):
+        responses = [MagicMock(status_code=404, headers={})]
+        for get_status, expected_ok in ((200, True), (404, False)):
+            with (
+                patch("httpx.AsyncClient", return_value=self._client(responses)),
+                patch.object(agent, "_get_status", AsyncMock(return_value=get_status)),
+            ):
+                ok, _ = await agent._check_links("[a](https://example.com/x)")
+            assert ok is expected_ok
+
+    @pytest.mark.asyncio
+    async def test_malformed_redirect_cannot_abort_the_run(self, agent):
+        bad = MagicMock(status_code=302, headers={"location": "http://[oops"})
+        with patch("httpx.AsyncClient", return_value=self._client([bad])):
+            ok, dead = await agent._check_links("[a](https://example.com/x)")
+        assert not ok and "unreachable" in dead[0]
+
+    def test_unlink_handles_parentheses(self, agent):
+        url = "https://en.wikipedia.org/wiki/Bias_(statistics)"
+        assert agent._unlink(f"[Bias]({url}).", [url]) == "Bias."
+
+    def test_quality_score_ignores_skipped_checks(self, agent):
+        from reposentinel.schemas.core import FileValidationResult, ValidationCheck
+        checks = [
+            ValidationCheck(check_name="formatting", passed=True, severity="info"),
+            ValidationCheck(check_name="link_validity", passed=False, severity="error"),
+            ValidationCheck(check_name="completeness", passed=False, severity="warning", skipped=True),
+        ]
+        score = agent._compute_quality_score(
+            [FileValidationResult(file_path="f.md", checks=checks, passed=False)]
+        )
+        assert score == round(10 / 35 * 100, 1)
 
     # ------------------------------------------------------------------
     # _compute_quality_score

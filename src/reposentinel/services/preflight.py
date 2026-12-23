@@ -16,14 +16,20 @@ produce warnings — they must never block the run.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 from github import GithubException
 
 from reposentinel.config.settings import Settings
 from reposentinel.services.github_client import GitHubClient
+from reposentinel.services.llm_factory import RETIRED_MODELS, build_chat_llm
 from reposentinel.utils.logging import get_logger
 
 log = get_logger(__name__)
+
+TOKEN_EXPIRY_WARNING_DAYS = 14
+_LLM_AUTH_STATUSES = {400, 401, 403, 404}
+_LLM_AUTH_MARKERS = ("api key not valid", "api_key_invalid", "permission_denied", "unauthenticated", "not_found")
 
 _PLACEHOLDER_REPO_URL = "https://github.com/yourusername/your-learning-repo"
 _PLACEHOLDER_RECIPIENT = "admin@example.com"
@@ -59,6 +65,11 @@ def validate_settings(settings: Settings) -> PreflightReport:
     if not settings.database_url:
         errors.append("database_url is empty")
 
+    if settings.model_name in RETIRED_MODELS:
+        warnings.append(
+            f"model_name {settings.model_name!r} is retired and rerouted by Google — "
+            f"set MODEL_NAME={RETIRED_MODELS[settings.model_name]}"
+        )
     if not settings.youtube_api_key:
         warnings.append("youtube_api_key is empty — YouTube search disabled this run")
     if not settings.tavily_api_key:
@@ -98,4 +109,52 @@ def check_github_auth(gh_client: GitHubClient) -> None:
             f"({exc.status}): {exc.data}. The GITHUB_PAT is very likely "
             "expired, revoked, or rotated without updating the deployment's "
             "env var — generate a new PAT and update it."
+        ) from exc
+
+
+def github_token_warning(gh_client: GitHubClient) -> str | None:
+    """Warn while an expiring PAT can still be replaced without downtime."""
+    expiry = gh_client.token_expiry()
+    if expiry is None:
+        return None
+    days_left = (expiry - datetime.now(UTC)).days
+    if days_left > TOKEN_EXPIRY_WARNING_DAYS:
+        return None
+    return (
+        f"GITHUB_PAT expires in {days_left} day(s), on {expiry:%Y-%m-%d}. Generate a "
+        "replacement and update it on every Railway service that uses it."
+    )
+
+
+def _is_permanent_llm_error(exc: Exception) -> bool:
+    # langchain wraps the provider error; the HTTP status is on the cause.
+    status = next(
+        (
+            code
+            for err in (exc, exc.__cause__)
+            for code in (getattr(err, "code", None), getattr(err, "status_code", None))
+            if code
+        ),
+        None,
+    )
+    text = str(exc).lower()
+    return status in _LLM_AUTH_STATUSES or any(marker in text for marker in _LLM_AUTH_MARKERS)
+
+
+def check_llm(settings: Settings) -> None:
+    """Make one tiny real call so a dead key or model stops the run up front.
+
+    On 2026-10-25 and 2026-11-01 a rejected Gemini key was caught agent by
+    agent and reported as "QA validation failed, score 0.0". Only permanent
+    errors are fatal here; a rate limit or outage may clear before it matters.
+    """
+    try:
+        build_chat_llm(settings, max_output_tokens=16).invoke("Reply with OK.")
+    except Exception as exc:
+        if not _is_permanent_llm_error(exc):
+            log.warning("preflight.llm_check_inconclusive", error=str(exc))
+            return
+        raise RuntimeError(
+            f"Refusing to start — {settings.provider} rejected model "
+            f"{settings.model_name!r}: {exc}. Check the API key and MODEL_NAME."
         ) from exc

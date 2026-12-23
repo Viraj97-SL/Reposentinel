@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from github import Github, GithubException
+from datetime import UTC, datetime
+
+from github import Auth, Github, GithubException, UnknownObjectException
 from github.Repository import Repository
 
 from reposentinel.utils.logging import get_logger
@@ -14,8 +16,8 @@ class GitHubClient:
     """Thin, retry-aware wrapper around PyGithub for repo operations."""
 
     def __init__(self, token: str, repo_url: str) -> None:
-        self._g = Github(token, per_page=100)
-        parts = repo_url.rstrip("/").split("/")
+        self._g = Github(auth=Auth.Token(token), per_page=100, timeout=30)
+        parts = repo_url.rstrip("/").removesuffix(".git").split("/")
         self._repo_name = f"{parts[-2]}/{parts[-1]}"
         self._repo: Repository | None = None
 
@@ -25,6 +27,20 @@ class GitHubClient:
             self._repo = self._g.get_repo(self._repo_name)
             log.info("github.repo_loaded", repo=self._repo_name)
         return self._repo
+
+    def token_expiry(self) -> datetime | None:
+        """When the PAT expires, or None if GitHub did not say (no expiry set)."""
+        raw = self.repo.raw_headers.get("github-authentication-token-expiration")
+        if not isinstance(raw, str):
+            return None
+        for fmt in ("%Y-%m-%d %H:%M:%S %Z", "%Y-%m-%d %H:%M:%S %z"):
+            try:
+                parsed = datetime.strptime(raw, fmt)
+            except ValueError:
+                continue
+            return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+        log.warning("github.unparsed_token_expiry", raw=raw)
+        return None
 
     # ------------------------------------------------------------------
     # Read operations
@@ -51,13 +67,18 @@ class GitHubClient:
         return self.repo.get_branch(branch).commit.sha
 
     def get_file_content(self, path: str, branch: str = "main") -> str | None:
-        """Fetch a single file's decoded text content. Returns None if not found."""
+        """Fetch a single file's decoded text content. Returns None if not found.
+
+        Only a real 404 means "not found". Any other API error propagates:
+        treating a timeout or 5xx as a missing file would make the synthesis
+        step regenerate -- and overwrite -- a file that actually exists.
+        """
         try:
             content_file = self.repo.get_contents(path, ref=branch)
             if isinstance(content_file, list):
                 return None
             return content_file.decoded_content.decode("utf-8")
-        except GithubException:
+        except UnknownObjectException:
             return None
 
     def get_file_last_modified(self, path: str, branch: str = "main") -> str | None:
@@ -99,7 +120,7 @@ class GitHubClient:
             if isinstance(existing, list):
                 raise ValueError(f"{path!r} resolved to a directory")
             result = self.repo.update_file(path, message, content, existing.sha, branch=branch)
-        except GithubException:
+        except UnknownObjectException:
             result = self.repo.create_file(path, message, content, branch=branch)
         sha: str = result["commit"].sha
         log.info("github.file_committed", path=path, sha=sha[:8])

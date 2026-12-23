@@ -1,22 +1,14 @@
 """Centralized chat-model construction for every LLM-calling agent.
 
-Every agent used to build its own ``ChatGoogleGenerativeAI``/``ChatOpenAI``
-instance with near-identical (copy-pasted) code, and none of the six call
-sites ever set ``thinking_budget``. Gemini 2.5 models default to *dynamic*
-thinking, and the thinking tokens share the same ``max_output_tokens``
-budget as the visible response. For single-shot extraction/classification/
-templated-generation tasks — which is everything these agents do, none of
-them need multi-step chain-of-thought — that shared budget can (and in
-production did) get consumed almost entirely by invisible reasoning, leaving
-little or nothing for the actual JSON/markdown the agent needs back.
+Gemini counts invisible "thinking" tokens against ``max_output_tokens``. A cap
+sized for the visible answer alone therefore truncates it: on 2026-08-30 and
+2026-09-06 repo_analyst spent its whole 8,192-token budget and returned JSON
+cut off mid-object, which became 0 gaps -> 0 files -> "QA failed, score 0.0".
 
-This was the root cause of ``repo_analyst.gap_parse_failed``: the LLM's
-*visible* response was cut off mid-object, which cascaded into 0 gaps -> 0
-scout results -> 0 synthesized files -> an instant QA failure. It was at its
-worst in ``qa_validator``, which only budgeted 256 output tokens total.
-
-Centralizing construction here means there's exactly one place that decides
-the thinking budget, instead of six places that all have to remember.
+Callers pass the size of the *answer* they need; ``build_chat_llm`` adds the
+thinking headroom, so no agent has to know which model is configured. Never
+send ``thinking_budget=0``: Pro models reject it, which silently disabled the
+QA completeness check on every run.
 """
 
 from __future__ import annotations
@@ -26,6 +18,7 @@ from typing import Any
 from langchain_core.messages import AIMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_openai import ChatOpenAI
+from pydantic import SecretStr
 
 from reposentinel.config.settings import Settings
 from reposentinel.schemas.core import LLMUsage
@@ -36,18 +29,27 @@ log = get_logger(__name__)
 # USD per 1M tokens, (input, output). This is exactly the kind of number
 # that goes stale the moment a provider changes pricing -- verify against
 # the provider's current pricing page before trusting cost_usd for billing
-# decisions. Deliberately does NOT include gemini-3.5-flash (this repo's
-# configured default): it's a model released after this codebase's
-# knowledge of Gemini pricing, so guessing a number here would be a
-# fabricated cost silently presented as real. Unknown models fall through
-# to _UNKNOWN_MODEL_COST_WARNED below instead.
+# decisions. Unknown models are reported as 0.0 with a warning, never guessed.
+# Gemini 2.5 names are routed to (and billed as) their replacements since
+# 2026-12-01. gemini-3.8-flash uses the rate effective 2027-01-01; until then
+# it is half that, so costs before that date are over-estimated.
 MODEL_PRICING: dict[str, tuple[float, float]] = {
-    "gemini-1.5-flash": (0.075, 0.30),
+    "gemini-3.8-flash": (1.50, 7.50),
+    "gemini-3.5-flash-lite": (0.30, 2.50),
+    "gemini-2.5-pro": (1.50, 7.50),
     "gemini-2.5-flash": (0.30, 2.50),
-    "gemini-2.5-pro": (1.25, 10.00),
     "gpt-4o": (2.50, 10.00),
     "gpt-4o-mini": (0.15, 0.60),
 }
+
+RETIRED_MODELS: dict[str, str] = {
+    "gemini-2.5-pro": "gemini-3.8-flash",
+    "gemini-2.5-flash": "gemini-3.5-flash-lite",
+}
+
+# Unused headroom is not billed, so this is deliberately generous.
+THINKING_HEADROOM_TOKENS = 16_384
+REQUEST_TIMEOUT_SECONDS = 180
 
 # Models we've already warned about once this process, so an unknown model
 # produces a single log line instead of one per LLM call -- the same "wall
@@ -106,35 +108,43 @@ def build_chat_llm(
     settings: Settings,
     max_output_tokens: int | None = None,
     temperature: float | None = None,
-    thinking_budget: int | None = None,
+    json_mode: bool = False,
 ):
-    """Build the configured chat model with an explicit, safe token budget.
+    """Build the configured chat model.
 
     Args:
         settings: application settings (provider, model name, API keys).
-        max_output_tokens: overrides ``settings.max_tokens_per_call`` when given.
+        max_output_tokens: visible answer size; defaults to
+            ``settings.max_tokens_per_call``. Thinking headroom is added on top.
         temperature: overrides ``settings.temperature`` when given.
-        thinking_budget: Gemini thinking token cap. None (default) = dynamic
-            thinking — the model decides; this is the only mode supported by
-            gemini-2.5-pro. Pass 0 only with gemini-2.5-flash to fully disable
-            thinking for very simple calls. Ignored for non-Gemini providers.
+        json_mode: ask Gemini for ``application/json`` output. Ignored for
+            OpenAI, whose JSON mode cannot return a top-level array.
     """
     resolved_tokens = max_output_tokens if max_output_tokens is not None else settings.max_tokens_per_call
     resolved_temp = temperature if temperature is not None else settings.temperature
 
     if settings.provider == "gemini":
-        kwargs: dict = dict(
-            model=settings.model_name,
-            temperature=resolved_temp,
-            max_output_tokens=resolved_tokens,
-            google_api_key=settings.gemini_api_key or None,
-        )
-        if thinking_budget is not None:
-            kwargs["thinking_budget"] = thinking_budget
+        kwargs: dict[str, Any] = {
+            "model": settings.model_name,
+            "max_output_tokens": resolved_tokens + THINKING_HEADROOM_TOKENS,
+            "google_api_key": settings.gemini_api_key or None,
+            "timeout": REQUEST_TIMEOUT_SECONDS,
+            "max_retries": 3,
+        }
+        if settings.model_name.startswith("gemini-3"):
+            # Extraction/templating tasks: "low" is the least 3.8 Flash accepts.
+            # These models ignore temperature, so it is not sent.
+            kwargs["thinking_level"] = "low"
+        else:
+            kwargs["temperature"] = resolved_temp
+        if json_mode:
+            kwargs["response_mime_type"] = "application/json"
         return ChatGoogleGenerativeAI(**kwargs)
     return ChatOpenAI(
         model=settings.model_name,
         temperature=resolved_temp,
+        api_key=SecretStr(settings.openai_api_key) if settings.openai_api_key else None,
+        timeout=REQUEST_TIMEOUT_SECONDS,
         # max_tokens is a real pydantic field on ChatOpenAI at runtime; mypy
         # can't see it because langchain-openai's stubs don't expose the
         # dynamically-generated pydantic __init__ signature.

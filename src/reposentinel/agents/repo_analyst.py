@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
+from github import GithubException
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
 
@@ -28,11 +29,20 @@ from reposentinel.schemas.core import (
 from reposentinel.services.github_client import GitHubClient
 from reposentinel.services.llm_factory import build_chat_llm, extract_usage
 from reposentinel.services.memory_store import MemoryStore
+from reposentinel.utils.content_safety import is_safe_target_path, slugify
+from reposentinel.utils.llm_output import is_truncated, response_text
 from reposentinel.utils.logging import get_logger
 
 log = get_logger(__name__)
 
 _PKG_DIR = Path(__file__).parent.parent  # src/reposentinel/
+_GAP_ANALYSIS_ATTEMPTS = 2
+_GAP_ANALYSIS_MAX_TOKENS = 8192
+_EFFORT_BY_PRIORITY = {Priority.P0: "high", Priority.P3: "low"}
+
+
+class GapAnalysisError(RuntimeError):
+    """The LLM gave no usable gap list, so there is nothing to build a run on."""
 
 
 class RepoAnalystAgent(BaseAgent):
@@ -131,7 +141,9 @@ class RepoAnalystAgent(BaseAgent):
     # ------------------------------------------------------------------
 
     def _build_llm(self):
-        return build_chat_llm(self._s)
+        return build_chat_llm(
+            self._s, max_output_tokens=_GAP_ANALYSIS_MAX_TOKENS, json_mode=True
+        )
 
     def _load_taxonomy(self) -> list[dict[str, Any]]:
         taxonomy_path = _PKG_DIR / "config" / "taxonomy.yaml"
@@ -161,8 +173,12 @@ class RepoAnalystAgent(BaseAgent):
 
             word_count = 0
             if file_type in ("markdown", "text") and (node.get("size") or 0) < 200_000:
-                raw = self._gh.get_file_content(path, branch)
-                word_count = len(raw.split()) if raw else 0
+                try:
+                    raw = self._gh.get_file_content(path, branch)
+                    word_count = len(raw.split()) if raw else 0
+                except GithubException as exc:
+                    # Only a statistic: not worth losing the run over.
+                    log.warning("repo_analyst.word_count_failed", path=path, error=str(exc))
 
             topics = self._infer_topics(path)
             items.append(
@@ -311,54 +327,46 @@ class RepoAnalystAgent(BaseAgent):
             )
         )
 
-        try:
-
-            # Use JSON mode + raised token budget for gap analysis.
-            # langchain-google-genai 2.x requires generation_config dict for
-            # structured output params; top-level bind kwargs are silently ignored.
-            llm = (
-                self._llm.bind(
-                    generation_config={
-                        "response_mime_type": "application/json",
-                        "max_output_tokens": 8192,
-                    }
-                )
-                if self._s.provider == "gemini"
-                else self._llm.bind(max_tokens=8192)
-            )
-            response = await llm.ainvoke([system, human])
-            self._last_usage = extract_usage(response, self._s.model_name)
-
-            raw = response.content
-            # content may be a list (thinking models return multi-part content)
-            if isinstance(raw, list):
-                raw = " ".join(
-                    p.get("text", "") if isinstance(p, dict) else str(p) for p in raw
-                )
-            gaps_raw = self._parse_json_array(raw)
-            if gaps_raw is None:
-                log.warning(
-                    "repo_analyst.gap_parse_failed",
-                    raw_length=len(raw),
-                    raw_head=raw[:300],
-                    raw_tail=raw[-300:],
-                )
+        last_error = ""
+        for attempt in range(1, _GAP_ANALYSIS_ATTEMPTS + 1):
+            try:
+                response = await self._llm.ainvoke([system, human])
+            except Exception as exc:
+                # The client already retried transient errors.
                 self._last_parse_failed = True
-                return []
-            return [
-                GapItem(
-                    topic=g.get("topic", "Unknown"),
-                    subtopic=g.get("subtopic"),
-                    priority=Priority(g.get("priority", "P2")),
-                    reason=g.get("reason", ""),
-                    suggested_actions=g.get("suggested_actions", []),
-                )
-                for g in gaps_raw
-            ]
-        except Exception as exc:
-            log.error("repo_analyst.gap_analysis_failed", error=str(exc))
+                raise GapAnalysisError(f"gap analysis LLM call failed: {exc}") from exc
+            self._last_usage = self._last_usage + extract_usage(response, self._s.model_name)
+            raw = response_text(response)
+            gaps_raw = None if is_truncated(response) else self._parse_json_array(raw)
+            if gaps_raw is not None:
+                return [self._to_gap(g) for g in gaps_raw if isinstance(g, dict)]
             self._last_parse_failed = True
-            return []
+            last_error = "truncated" if is_truncated(response) else "not a JSON array"
+            log.warning(
+                "repo_analyst.gap_parse_failed",
+                attempt=attempt,
+                reason=last_error,
+                output_tokens=self._last_usage.completion_tokens,
+                raw_length=len(raw),
+                raw_head=raw[:300],
+                raw_tail=raw[-300:],
+            )
+        raise GapAnalysisError(
+            f"gap analysis response was {last_error} after {_GAP_ANALYSIS_ATTEMPTS} attempts"
+        )
+
+    @staticmethod
+    def _to_gap(raw: dict[str, Any]) -> GapItem:
+        """Build a GapItem, tolerating one bad field instead of losing every gap."""
+        priority = str(raw.get("priority", "")).upper()
+        actions = raw.get("suggested_actions") or []
+        return GapItem(
+            topic=str(raw.get("topic") or "Unknown"),
+            subtopic=str(raw["subtopic"]) if raw.get("subtopic") else None,
+            priority=Priority(priority) if priority in Priority.__members__ else Priority.P2,
+            reason=str(raw.get("reason", "")),
+            suggested_actions=[str(a) for a in actions] if isinstance(actions, list) else [str(actions)],
+        )
 
     @staticmethod
     def _extract_outermost_array(text: str) -> str | None:
@@ -507,51 +515,50 @@ class RepoAnalystAgent(BaseAgent):
         sorted_gaps = sorted(gap_analysis, key=lambda g: priority_order.get(g.priority, 99))
 
         folder_index = self._build_folder_index(inventory)
+        existing_paths = {item.path for item in inventory}
 
-        actions: list[ImprovementAction] = []
+        # One action per file. The LLM suggests several actions per gap, all
+        # resolving to the same path; keeping them made the scout spend most
+        # of its search slots repeating identical queries.
+        actions: dict[str, ImprovementAction] = {}
         for gap in sorted_gaps:
-            for action_text in gap.suggested_actions or ["add_topic"]:
-                action_type = "add_topic"
-                if "update" in action_text.lower():
-                    action_type = "update_content"
-                elif "project" in action_text.lower():
-                    action_type = "add_project"
+            target_path = self._resolve_target_path(gap, folder_index, existing_paths)
+            if target_path in actions:
+                continue
+            if not is_safe_target_path(target_path):
+                log.warning("repo_analyst.unsafe_path_skipped", path=target_path)
+                continue
+            actions[target_path] = ImprovementAction(
+                action=self._action_type(gap.suggested_actions),
+                target_path=target_path,
+                topic=gap.topic,
+                subtopic=gap.subtopic,
+                priority=gap.priority,
+                estimated_effort=_EFFORT_BY_PRIORITY.get(gap.priority, "medium"),
+            )
+        return list(actions.values())
 
-                slug = gap.topic.lower().replace(" ", "_").replace("&", "and").replace("/", "_")
-                subtopic_slug = (
-                    gap.subtopic.lower().replace(" ", "_") if gap.subtopic else ""
-                )
+    @staticmethod
+    def _action_type(suggested_actions: list[str]) -> str:
+        text = suggested_actions[0].lower() if suggested_actions else ""
+        if "update" in text:
+            return "update_content"
+        return "add_project" if "project" in text else "add_topic"
 
-                existing_folder = self._find_best_matching_folder(slug, folder_index)
-                if existing_folder:
-                    # Place article inside the matched existing folder
-                    filename = f"{subtopic_slug}.md" if subtopic_slug else "README.md"
-                    target_path = f"{existing_folder}/{filename}"
-                    log.debug(
-                        "repo_analyst.folder_reused",
-                        topic=gap.topic,
-                        folder=existing_folder,
-                        path=target_path,
-                    )
-                else:
-                    # No matching folder — create a new topic directory under docs/
-                    sub = f"/{subtopic_slug}" if subtopic_slug else ""
-                    target_path = f"docs/{slug}{sub}/README.md"
-
-                effort = "medium"
-                if gap.priority == Priority.P0:
-                    effort = "high"
-                elif gap.priority == Priority.P3:
-                    effort = "low"
-
-                actions.append(
-                    ImprovementAction(
-                        action=action_type,
-                        target_path=target_path,
-                        topic=gap.topic,
-                        priority=gap.priority,
-                        estimated_effort=effort,
-                    )
-                )
-
-        return actions
+    def _resolve_target_path(
+        self, gap: GapItem, folder_index: dict[str, str], existing_paths: set[str]
+    ) -> str:
+        slug = slugify(gap.topic)
+        subtopic_slug = slugify(gap.subtopic) if gap.subtopic else ""
+        folder = self._find_best_matching_folder(slug, folder_index)
+        if not folder:
+            sub = f"/{subtopic_slug}" if subtopic_slug else ""
+            return f"docs/{slug}{sub}/README.md"
+        if gap.subtopic:
+            # Files created before slugs were cleaned look like
+            # "rag_(retrieval-augmented_generation).md": keep updating those
+            # rather than starting a duplicate beside them.
+            legacy = f"{folder}/{gap.subtopic.lower().replace(' ', '_')}.md"
+            if legacy in existing_paths:
+                return legacy
+        return f"{folder}/{subtopic_slug or 'README'}.md"

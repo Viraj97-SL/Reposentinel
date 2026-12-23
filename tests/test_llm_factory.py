@@ -11,8 +11,14 @@ from __future__ import annotations
 from unittest.mock import MagicMock, patch
 
 import pytest
+from langchain_core.messages import HumanMessage
 
-from reposentinel.services.llm_factory import build_chat_llm, estimate_cost, extract_usage
+from reposentinel.services.llm_factory import (
+    THINKING_HEADROOM_TOKENS,
+    build_chat_llm,
+    estimate_cost,
+    extract_usage,
+)
 
 
 class TestBuildChatLlm:
@@ -34,23 +40,36 @@ class TestBuildChatLlm:
             kwargs = MockLLM.call_args.kwargs
             assert kwargs["model"] == settings.model_name
             assert kwargs["temperature"] == settings.temperature
-            assert kwargs["max_output_tokens"] == settings.max_tokens_per_call
+            assert kwargs["max_output_tokens"] == settings.max_tokens_per_call + THINKING_HEADROOM_TOKENS
             assert kwargs["google_api_key"] == settings.gemini_api_key
 
     def test_max_output_tokens_override(self, settings):
         with patch("reposentinel.services.llm_factory.ChatGoogleGenerativeAI") as MockLLM:
             build_chat_llm(settings, max_output_tokens=256)
-            assert MockLLM.call_args.kwargs["max_output_tokens"] == 256
+            assert MockLLM.call_args.kwargs["max_output_tokens"] == 256 + THINKING_HEADROOM_TOKENS
 
     def test_temperature_override(self, settings):
         with patch("reposentinel.services.llm_factory.ChatGoogleGenerativeAI") as MockLLM:
             build_chat_llm(settings, temperature=0.7)
             assert MockLLM.call_args.kwargs["temperature"] == 0.7
 
-    def test_explicit_thinking_budget_override(self, settings):
+    def test_gemini_3_uses_low_thinking_level(self, settings):
+        settings.model_name = "gemini-3.8-flash"
         with patch("reposentinel.services.llm_factory.ChatGoogleGenerativeAI") as MockLLM:
-            build_chat_llm(settings, thinking_budget=1024)
-            assert MockLLM.call_args.kwargs["thinking_budget"] == 1024
+            build_chat_llm(settings, json_mode=True)
+            assert MockLLM.call_args.kwargs["thinking_level"] == "low"
+            assert MockLLM.call_args.kwargs["response_mime_type"] == "application/json"
+
+    def test_request_actually_sent_to_gemini(self, settings):
+        """Unmocked: what the real client library puts on the wire."""
+        settings.model_name = "gemini-3.8-flash"
+        llm = build_chat_llm(settings, max_output_tokens=100, json_mode=True)
+        config = llm._prepare_request([HumanMessage(content="hi")])["config"]
+        assert config.max_output_tokens == 100 + THINKING_HEADROOM_TOKENS
+        assert config.response_mime_type == "application/json"
+        assert config.thinking_config.thinking_budget is None
+        assert config.thinking_config.thinking_level.value == "LOW"
+        assert config.temperature is None  # deprecated by Gemini 3.6+
 
     def test_missing_api_key_becomes_none_not_empty_string(self, settings):
         settings.gemini_api_key = ""

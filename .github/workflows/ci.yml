@@ -3,17 +3,27 @@ name: CI
 on:
   push:
     branches: [main]
+  schedule:
+    # New CVEs land without a commit; re-audit before each Sunday run.
+    - cron: "0 6 * * 6"
   pull_request:
     branches: [main]
+
+# Least privilege: nothing here needs to write to the repository.
+permissions:
+  contents: read
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
 
@@ -21,7 +31,7 @@ jobs:
         run: pipx install poetry
 
       - name: Cache Poetry virtualenv
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .venv
           key: poetry-${{ runner.os }}-${{ hashFiles('poetry.lock') }}
@@ -40,6 +50,9 @@ jobs:
       - name: Security scan (bandit)
         run: poetry run bandit -r src/ -ll
 
+      - name: Dependency vulnerabilities (pip-audit)
+        run: poetry run pip-audit --desc off
+
       - name: Test with coverage
         run: |
           poetry run pytest tests/ \
@@ -50,7 +63,7 @@ jobs:
 
       - name: Upload coverage report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: coverage-report
           path: coverage.xml

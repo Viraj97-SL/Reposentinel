@@ -174,7 +174,7 @@ A `degraded` verdict triggers `EmailGateway.send_degraded_notification()` — a 
 
 ## Monitoring API
 
-The FastAPI service (`api.py`) exposes monitoring endpoints alongside the approval webhook:
+The FastAPI service (`api.py`) exposes monitoring endpoints alongside the approval webhook. Everything except `/health` and `/approve` needs `Authorization: Bearer $API_AUTH_TOKEN`:
 
 | Endpoint | Description |
 |---|---|
@@ -184,7 +184,8 @@ The FastAPI service (`api.py`) exposes monitoring endpoints alongside the approv
 | `GET /runs/{run_id}` | Full detail for a single run including all per-agent outputs. |
 | `GET /runs/{run_id}/health` | The run's `healthy`/`degraded`/`failed` verdict plus the specific signals that produced it. 404 if no health record exists yet for that run. |
 | `GET /knowledge` | Current topic knowledge state — all topics with quality scores, coverage dates, and source quality breakdown. |
-| `GET /approve?token=…&action=approve` | Human approval webhook (existing). |
+| `GET /approve?token=…&action=approve` | Confirmation page only; changes nothing, so mail scanners cannot approve a run. |
+| `POST /approve` | Records the decision (single use) and starts publishing. |
 
 ---
 
@@ -239,7 +240,7 @@ reposentinel/
 |---|---|
 | Language | Python 3.11+ |
 | Agent framework | LangGraph 0.2.x, LangChain 0.3.x |
-| LLM | Google Gemini (default `gemini-3.5-flash`, configurable) via `langchain-google-genai` |
+| LLM | Google Gemini (default `gemini-3.8-flash`, configurable) via `langchain-google-genai` |
 | Web search | Tavily Python SDK |
 | Academic papers | arXiv REST API |
 | Video content | YouTube Data API v3 |
@@ -267,12 +268,13 @@ QUALITY_THRESHOLD=75         # 0–100, files scoring below this trigger a retry
 # Target repository
 GITHUB_REPO_URL=https://github.com/your-org/your-learning-repo
 TARGET_BRANCH=main
-GITHUB_PAT=ghp_...           # Personal Access Token with repo write scope
+GITHUB_PAT=github_pat_...    # Fine-grained, target repo only: Contents + Pull requests (read/write)
 
 # Content search
 TAVILY_API_KEY=tvly-...
 YOUTUBE_API_KEY=AIza...
 MAX_RESULTS_PER_SOURCE=5
+MAX_TOPICS_PER_RUN=5         # files worked on per run
 RELEVANCE_THRESHOLD=0.7      # 0.0–1.0, items below this are discarded
 
 # Email / approval
@@ -281,14 +283,14 @@ SMTP_PORT=587
 SMTP_USER=you@gmail.com
 SMTP_PASSWORD=your_app_password
 RECIPIENT_EMAIL=approver@example.com
+API_BASE_URL=https://your-api.up.railway.app   # used for the links in the approval email
+API_AUTH_TOKEN=...           # bearer token for the monitoring endpoints; unset = they return 503
 APPROVAL_TTL_HOURS=72        # Pipeline moves to REJECTED after this window
 
 # LLM
 PROVIDER=gemini
-MODEL_NAME=gemini-3.5-flash  # default; gemini-2.5-pro only supports dynamic
-                              # thinking (thinking_budget must stay unset for
-                              # it — see services/llm_factory.py)
-GEMINI_API_KEY=AIza...
+MODEL_NAME=gemini-3.8-flash  # default; gemini-2.5-* is retired (Dec 2026)
+GEMINI_API_KEY=...
 TEMPERATURE=0.0
 MAX_TOKENS_PER_CALL=4096
 TOKEN_BUDGET_PER_RUN=100000   # soft budget; logs a warning if exceeded, does not abort the run
@@ -437,6 +439,35 @@ The composite score (0–100) must reach `QUALITY_THRESHOLD` (default 75) to pro
 
 ---
 
+## Development process
+
+Work is spec-driven: see [CLAUDE.md](CLAUDE.md) for the rules, [docs/specs/](docs/specs/) for requirements and [docs/adr/](docs/adr/) for decisions.
+The next version is described in [SPEC-001](docs/specs/SPEC-001-curriculum-aware-lessons.md).
+
+---
+
+## v3.2 Changes (2026-12)
+
+Response to the August–December 2026 failures.
+
+### Reliability
+- Startup failures (dead PAT, dead Gemini key, database asleep) now create a `FAILED` run, send an email and exit non-zero. Before, they crashed before any of that existed.
+- `preflight.check_llm()` makes one tiny real call before the run; `github_token_warning()` emails when the PAT has 14 days or less left.
+- Thinking tokens no longer truncate answers: `build_chat_llm()` adds headroom on top of the size the caller asks for.
+- A failed node goes straight to `handle_failure` with its real error instead of cascading into "QA score 0.0".
+- An existing file is never replaced by fallback, truncated or heavily shrunken text. Skipped files are listed in the approval email.
+- Approved runs keep their change manifest and end as `COMPLETED`/`FAILED`; a failed publish is recorded on that run and emailed.
+
+### Security
+- Approval needs a click on a confirmation page (POST). Tokens are hashed at rest, tied to one action and usable once.
+- Generated Markdown may only link to discovered sources or links the file already had. `utils/markdown_guard.py` checks this with a real Markdown parser.
+- Only non-hidden `.md` paths can be published, so output can never touch `.github/workflows`.
+- The link checker refuses private addresses on every redirect hop. (It resolves the name separately from the request, so DNS rebinding remains a theoretical gap.)
+- Secrets are redacted from logs, database errors and emails.
+- Non-root container, read-only CI token, SHA-pinned actions, `pip-audit` in CI, Dependabot.
+
+---
+
 ## v3.1 Changes (2026-08)
 
 A pass focused on a recurring theme in this system's incident history: individual failures (a dead API key, a swallowed exception, a truncated LLM response) were always caught and logged as warnings, and the run "succeeded" regardless — so nothing surfaced until someone happened to read raw logs weeks later. v3.1 makes cost and health real and visible instead of silently zero, and adds a CI gate so a regression can't sit unnoticed the way a stale test previously did for months.
@@ -461,4 +492,3 @@ A pass focused on a recurring theme in this system's incident history: individua
 ### Not yet done
 - `PlannerAgent`'s run plan and `MLScorer` are both still unwired — see "Known gaps" at the top of this document.
 - No scheduled canary job probing external credentials ahead of the Sunday run (deliberately deferred; `check_github_auth()` in `preflight.py` still fails fast on a bad GitHub PAT at startup).
-- DAG error routing is still unconditional past `analyze_repo`/`scout_content`/`synthesize` — a node failure can still cascade through downstream stages before `validate`'s routing notices `state["error"]`. Next planned pass.

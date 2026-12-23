@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,32 +22,40 @@ class Settings(BaseSettings):
     # Repository
     github_repo_url: str = "https://github.com/yourusername/your-learning-repo"
     target_branch: str = "main"
-    github_pat: str = ""
+    github_pat: str = Field(default="", repr=False)
 
     # Search
-    tavily_api_key: str = ""
-    youtube_api_key: str = ""
+    tavily_api_key: str = Field(default="", repr=False)
+    youtube_api_key: str = Field(default="", repr=False)
     max_results_per_source: int = 5
     relevance_threshold: float = 0.7
+    max_topics_per_run: int = 5
 
     # Email / SMTP
     smtp_host: str = "localhost"
     smtp_port: int = 1025
     smtp_user: str = ""
-    smtp_password: str = ""
+    smtp_password: str = Field(default="", repr=False)
     recipient_email: str = "admin@example.com"
     approval_ttl_hours: int = 72
 
     # LLM
     provider: str = "gemini"
-    model_name: str = "gemini-3.5-flash"
-    gemini_api_key: str = ""
+    model_name: str = "gemini-3.8-flash"
+    gemini_api_key: str = Field(default="", repr=False)
+    openai_api_key: str = Field(default="", repr=False)
     temperature: float = 0.0
     max_tokens_per_call: int = 4096
     token_budget_per_run: int = 100_000
 
     # Database
-    database_url: str = "postgresql://postgres:postgres@localhost:5432/reposentinel"
+    database_url: str = Field(
+        default="postgresql://postgres:postgres@localhost:5432/reposentinel", repr=False
+    )
+
+    # Approval / monitoring API
+    api_base_url: str = "https://generous-motivation-production.up.railway.app"
+    api_auth_token: str = Field(default="", repr=False)
 
     # Memory & self-improvement
     memory_enabled: bool = True
@@ -54,10 +63,17 @@ class Settings(BaseSettings):
     log_retention_days: int = 90
     search_retention_days: int = 30
 
+    def secret_values(self) -> list[str]:
+        """Every configured credential, for exact-match log redaction."""
+        return [
+            self.github_pat, self.tavily_api_key, self.youtube_api_key, self.smtp_password,
+            self.gemini_api_key, self.openai_api_key, self.api_auth_token,
+        ]
+
     @property
     def github_repo_name(self) -> str:
         """Extract 'owner/repo' from the full GitHub URL."""
-        parts = self.github_repo_url.rstrip("/").split("/")
+        parts = self.github_repo_url.rstrip("/").removesuffix(".git").split("/")
         return f"{parts[-2]}/{parts[-1]}"
 
 

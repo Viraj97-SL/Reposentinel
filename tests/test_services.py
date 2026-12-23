@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from reposentinel.schemas.core import ApprovalStatus
+from reposentinel.schemas.core import ApprovalStatus, PipelineStatus
 
 # ---------------------------------------------------------------------------
 # StateStore tests
@@ -67,28 +67,30 @@ class TestStateStore:
         status = store.get_approval_status("run-001")
         assert status == ApprovalStatus.PENDING
 
-    def test_update_approval_token_not_found(self, store, mock_conn):
+    def test_consume_token_unknown_is_refused(self, store, mock_conn):
         mock_conn.cursor.return_value.fetchone.return_value = None
-        result = store.update_approval_token("bad-token", ApprovalStatus.APPROVED)
-        assert result is False
+        assert store.consume_approval_token("bad", ApprovalStatus.APPROVED) is None
 
-    def test_update_approval_token_expired(self, store, mock_conn):
-        expired = datetime.utcnow() - timedelta(hours=1)
-        mock_conn.cursor.return_value.fetchone.return_value = {
-            "token_id": 1,
-            "expires_at": expired,
-        }
-        result = store.update_approval_token("some-token", ApprovalStatus.APPROVED)
-        assert result is False
+    def test_consume_token_used_expired_or_wrong_action_is_refused(self, store, mock_conn):
+        # The run exists, but the guarded UPDATE matches no row.
+        mock_conn.cursor.return_value.fetchone.side_effect = [{"run_id": "run-1"}, None]
+        assert store.consume_approval_token("tok", ApprovalStatus.APPROVED) is None
 
-    def test_update_approval_token_success(self, store, mock_conn):
-        future = datetime.utcnow() + timedelta(hours=1)
-        mock_conn.cursor.return_value.fetchone.return_value = {
-            "token_id": 1,
-            "expires_at": future,
-        }
-        result = store.update_approval_token("some-token", ApprovalStatus.APPROVED, "looks good")
-        assert result is True
+    def test_consume_token_returns_run_and_closes_siblings(self, store, mock_conn):
+        cursor = mock_conn.cursor.return_value
+        cursor.fetchone.side_effect = [{"run_id": "run-1"}, {"run_id": "run-1"}]
+        assert store.consume_approval_token("tok", ApprovalStatus.APPROVED) == "run-1"
+        assert "SET status='timeout'" in cursor.execute.call_args_list[-1].args[0]
+
+    def test_raw_token_never_reaches_the_database(self, store, mock_conn):
+        cursor = mock_conn.cursor.return_value
+        store.store_approval_token("run-1", "raw-secret", datetime.utcnow(), ApprovalStatus.APPROVED)
+        store.consume_approval_token("raw-secret", ApprovalStatus.APPROVED)
+        assert "raw-secret" not in str(cursor.execute.call_args_list)
+
+    def test_error_log_is_redacted(self, store, mock_conn):
+        store.update_run_status("r", PipelineStatus.FAILED, error_log="bad ghp_" + "a" * 36)
+        assert "ghp_a" not in str(mock_conn.cursor.return_value.execute.call_args_list)
 
     def test_get_run_returns_row_as_dict(self, store, mock_conn):
         mock_conn.cursor.return_value.fetchone.return_value = {"run_id": "run-001", "status": "COMPLETED"}
@@ -105,7 +107,7 @@ class TestStateStore:
         assert runs == [{"run_id": "run-001"}]
         sql, params = mock_conn.cursor.return_value.execute.call_args[0]
         assert "ORDER BY trigger_time DESC" in sql
-        assert params == (5,)
+        assert params == (5, 0)
 
     def test_get_agent_output_returns_latest(self, store, mock_conn):
         mock_conn.cursor.return_value.fetchone.return_value = {"output_json": {"gaps": []}}
@@ -116,13 +118,11 @@ class TestStateStore:
         mock_conn.cursor.return_value.fetchone.return_value = None
         assert store.get_agent_output("run-001", "repo_analyst") is None
 
-    def test_get_run_id_from_token_found(self, store, mock_conn):
-        mock_conn.cursor.return_value.fetchone.return_value = {"run_id": "run-001"}
-        assert store.get_run_id_from_token("tok") == "run-001"
-
-    def test_get_run_id_from_token_missing(self, store, mock_conn):
+    def test_is_token_pending(self, store, mock_conn):
+        mock_conn.cursor.return_value.fetchone.return_value = {"?column?": 1}
+        assert store.is_token_pending("tok", ApprovalStatus.APPROVED) is True
         mock_conn.cursor.return_value.fetchone.return_value = None
-        assert store.get_run_id_from_token("tok") is None
+        assert store.is_token_pending("tok", ApprovalStatus.APPROVED) is False
 
     def test_cache_inventory_inserts_with_given_sha(self, store, mock_conn):
         store.cache_inventory("run-001", "deadbeef", {"files": []})
@@ -217,10 +217,10 @@ class TestGitHubClient:
         assert tree[0]["type"] == "blob"
 
     def test_get_file_content_returns_none_on_missing(self, client, mock_github):
-        from github import GithubException
+        from github import UnknownObjectException
         mock_repo = MagicMock()
         mock_github.get_repo.return_value = mock_repo
-        mock_repo.get_contents.side_effect = GithubException(404, {}, {})
+        mock_repo.get_contents.side_effect = UnknownObjectException(404, {}, {})
 
         result = client.get_file_content("nonexistent.md", "main")
         assert result is None
@@ -293,10 +293,10 @@ class TestGitHubClient:
         mock_repo.create_file.assert_not_called()
 
     def test_create_or_update_file_creates_when_missing(self, client, mock_github):
-        from github import GithubException
+        from github import UnknownObjectException
         mock_repo = MagicMock()
         mock_github.get_repo.return_value = mock_repo
-        mock_repo.get_contents.side_effect = GithubException(404, {}, {})
+        mock_repo.get_contents.side_effect = UnknownObjectException(404, {}, {})
         mock_repo.create_file.return_value = {"commit": MagicMock(sha="created_sha")}
 
         sha = client.create_or_update_file("docs/new.md", "content", "add new", "main")
@@ -385,8 +385,8 @@ class TestEmailGateway:
         return EmailGateway(settings=settings, state_store=mock_state_store)
 
     def test_generate_token_is_deterministic_shape(self, gateway):
-        t1 = gateway._generate_token("run-001")
-        t2 = gateway._generate_token("run-002")
+        t1 = gateway._generate_token()
+        t2 = gateway._generate_token()
         assert len(t1) == 64  # SHA-256 hex
         assert t1 != t2
 
@@ -403,15 +403,15 @@ class TestEmailGateway:
         assert result == ApprovalStatus.REJECTED
 
     def test_process_token_valid(self, gateway, mock_state_store):
-        mock_state_store.update_approval_token.return_value = True
+        mock_state_store.consume_approval_token.return_value = "run-001"
         result = gateway.process_token("valid-token", approved=True)
         assert result is True
-        mock_state_store.update_approval_token.assert_called_once_with(
+        mock_state_store.consume_approval_token.assert_called_once_with(
             "valid-token", ApprovalStatus.APPROVED, ""
         )
 
     def test_process_token_invalid(self, gateway, mock_state_store):
-        mock_state_store.update_approval_token.return_value = False
+        mock_state_store.consume_approval_token.return_value = None
         result = gateway.process_token("invalid-token", approved=False)
         assert result is False
 
