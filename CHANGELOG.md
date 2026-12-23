@@ -13,6 +13,7 @@ Format: Keep a Changelog. Versioning: SemVer.
 - Spec-driven project kit: CLAUDE.md, slash commands, spec, ADR, threat model, test strategy and PR templates.
 - Failure emails for startup and publishing errors, a Gemini key check, and a GitHub token expiry warning.
 ### Changed
+- The README describes the current lesson workflow. The old one moved to `docs/WORKFLOW_V1.md`.
 - CI now also checks formatting, strict typing and leaked secrets.
 - `orchestrator.py` split into smaller modules, with no behaviour change.
 - The lesson reviewer checks what a lesson promises against its code, and rejects a comparison that no assert proves or an exercise that its solution does not answer.
