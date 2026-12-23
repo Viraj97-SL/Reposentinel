@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+from datetime import UTC, datetime, timedelta
+
+from pydantic import AwareDatetime, Field
 
 from reposentinel.curriculum.models import Curriculum, Frozen, PlacedOrder, PlacementError
 from reposentinel.curriculum.placement import place
@@ -13,6 +16,8 @@ from reposentinel.schemas.core import LLMUsage
 
 # The first run and one more: a lesson that fails twice needs a new idea.
 MAX_RUNS = 2
+# Two weekly runs. Older research may be out of date.
+CONTINUE_WITHIN = timedelta(days=15)
 
 
 class SavedLesson(Frozen):
@@ -25,6 +30,12 @@ class SavedLesson(Frozen):
     review: ReviewReport | None = None
     runs: int = 1
     usage: LLMUsage = LLMUsage()
+    # Stays the same when an outage makes a run put the lesson back.
+    saved_at: AwareDatetime = Field(default_factory=lambda: datetime.now(UTC))
+
+    @property
+    def is_too_old(self) -> bool:
+        return datetime.now(UTC) - self.saved_at > CONTINUE_WITHIN
 
 
 def content_hash(text: str | None) -> str | None:

@@ -113,6 +113,8 @@ async def test_real_services_are_joined_correctly() -> None:
     read.assert_called_once_with(made._gh.repo, made._s.target_branch)
     research.assert_awaited_once_with("llm", finder.return_value, "placed")
     assert wait.await_args is not None and wait.await_args.args[1:4] == ("sha", "a.ipynb", 99.0)
+    workflow.save(None)
+    made._store.save_lesson_progress.assert_called_once_with("run", None)
     workflow.on_step("writing")
     made._update_status.assert_called_with("run", PipelineStatus.SYNTHESIZING, "writing")
 

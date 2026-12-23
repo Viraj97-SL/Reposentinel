@@ -259,7 +259,7 @@ class LessonWorkflow:
         orders = await propose(
             self.llm, text, repo_map, self.curriculum, focus, trends, 1, open_paths
         )
-        progress.placed = orders[0]
+        # Only once it is checked: a saved lesson skips this step in the next run.
         progress.placed = await redirect_if_covered(
             self.llm, orders[0], repo_map, self.curriculum, open_paths
         )

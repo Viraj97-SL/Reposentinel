@@ -30,8 +30,6 @@ from reposentinel.services.github_client import GitHubClient
 from reposentinel.utils.logging import bind_run_context, clear_run_context
 
 _TREND_LIMIT = 8
-# Two weekly runs. Older research may be out of date.
-_CONTINUE_WITHIN_DAYS = 15
 _TREND_CHARS = 300
 _DEFAULT_TRENDS = ("new AI engineering techniques", "new machine learning engineering practice")
 _STATUS = {
@@ -115,11 +113,15 @@ class LessonRuns(AnalysisNodes):
     def _saved_lesson(self) -> SavedLesson | None:
         """A lesson that an earlier run could not finish. A problem here costs only time."""
         try:
-            found = self._store.take_lesson_progress(_CONTINUE_WITHIN_DAYS)
-            return SavedLesson.model_validate(found) if found else None
+            found = self._store.take_lesson_progress()
+            saved = SavedLesson.model_validate(found) if found else None
         except Exception as exc:
             log.warning("lesson_run.saved_lesson_unusable", error=str(exc)[:300])
             return None
+        if saved is not None and saved.is_too_old:
+            log.warning("lesson_run.saved_lesson_too_old", saved_at=saved.saved_at.isoformat())
+            return None
+        return saved
 
     def _save_lesson(self, run_id: str, saved: SavedLesson | None) -> None:
         try:

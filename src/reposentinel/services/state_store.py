@@ -441,7 +441,7 @@ class StateStore:
                 (run_id, saved_json),
             )
 
-    def take_lesson_progress(self, max_age_days: int) -> dict[str, Any] | None:
+    def take_lesson_progress(self) -> dict[str, Any] | None:
         """The newest lesson saved by a run that has ended. Removes them all, so none is
         used twice. A run that crashed never says so, hence the time limit."""
         with self._cursor_tx() as cur:
@@ -449,12 +449,12 @@ class StateStore:
                 """DELETE FROM lesson_progress AS p USING pipeline_runs AS r
                    WHERE r.run_id = p.run_id
                      AND (r.status = 'FAILED'
-                          OR p.updated_at < NOW() - make_interval(hours => %s))
-                   RETURNING p.saved_json, p.updated_at,
-                             p.updated_at > NOW() - make_interval(days => %s) AS is_recent""",
-                (_RUN_SURELY_OVER_HOURS, max_age_days),
+                          OR (r.status <> 'COMPLETED'
+                              AND p.updated_at < NOW() - make_interval(hours => %s)))
+                   RETURNING p.saved_json, p.updated_at""",
+                (_RUN_SURELY_OVER_HOURS,),
             )
-            rows = [row for row in cur.fetchall() if row["is_recent"]]
+            rows = cur.fetchall()
         newest = max(rows, key=lambda row: row["updated_at"], default=None)
         return dict(newest["saved_json"]) if newest else None
 

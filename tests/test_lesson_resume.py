@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
+from reposentinel.curriculum.coverage import CoverageAnswer
 from reposentinel.curriculum.models import Operation
 from reposentinel.lessons.author import CellEditPlan
 from reposentinel.lessons.models import LessonStoppedError
-from reposentinel.lessons.resume import SavedLesson
+from reposentinel.lessons.resume import CONTINUE_WITHIN, SavedLesson
+from reposentinel.schemas.core import LLMUsage
 from tests.test_lesson_run import runs
 from tests.test_lesson_workflow import BAD, FAIL, NEW, PASS, RAG, Run, order
 
@@ -186,3 +190,65 @@ def test_setup_failure_puts_the_saved_lesson_back() -> None:
     assert not asyncio.run(made.run_lesson())
     stored = made._store.save_lesson_progress.call_args.args[1]
     assert SavedLesson.model_validate_json(stored) == saved
+
+
+def test_a_lesson_not_yet_checked_for_duplicates_is_not_saved() -> None:
+    """Continuing it would skip that check and could repeat an existing lesson."""
+    first = Run()
+    first.llm.answers[CoverageAnswer] = []
+    result = first.go()
+    assert result.step == "choosing a lesson" and result.error
+    assert first.saves == []
+
+
+def test_the_cost_of_the_step_that_failed_is_kept() -> None:
+    first = Run()
+    first.llm.answers[CellEditPlan] = []
+    first.reviews = [BAD]
+    spent = iter(range(100, 10_000, 100))
+    workflow = replace(first.workflow(), usage=lambda: LLMUsage(total_tokens=next(spent)))
+    asyncio.run(workflow.run("focus", 2_700))
+    totals = [saved.usage.total_tokens for saved in first.saves if saved]
+    # Chosen, researched and written, and then once more when revising failed.
+    assert totals == [100, 200, 300, 400]
+
+
+def test_a_crash_while_reviewing_leaves_the_draft_saved() -> None:
+    """A killed process runs no clean-up, so the draft must already be stored."""
+    first = Run()
+    seen: list[SavedLesson | None] = []
+
+    async def crash(*args: Any) -> Any:
+        seen.extend(first.saves)
+        raise RuntimeError("killed")
+
+    first._review = crash  # type: ignore[method-assign]
+    first.go()
+    assert seen[-1] is not None and seen[-1].draft is not None
+
+
+def test_the_real_workflow_receives_the_saved_lesson() -> None:
+    _, saved = failed_at_publishing()
+    made = runs(None)
+    assert made._lesson_workflow("run", MagicMock(), {}, 99.0, saved).saved == saved
+
+
+def test_putting_a_lesson_back_does_not_make_it_younger() -> None:
+    _, saved = failed_at_publishing()
+    old = saved.model_copy(update={"saved_at": datetime.now(UTC) - timedelta(days=8)})
+    run = second_run(old)
+    run.publisher.open_paths = lambda: (_ for _ in ()).throw(LessonStoppedError("down"))  # type: ignore[method-assign]
+    run.go()
+    back = run.saves[-1]
+    assert back is not None and back.saved_at == old.saved_at
+
+
+def test_old_research_is_not_continued() -> None:
+    _, saved = failed_at_publishing()
+    long_ago = datetime.now(UTC) - CONTINUE_WITHIN - timedelta(hours=1)
+    made = runs(Run().workflow())
+    old = saved.model_copy(update={"saved_at": long_ago})
+    made._store.take_lesson_progress.return_value = old.model_dump(mode="json")
+    assert asyncio.run(made.run_lesson())
+    made._lesson_plan.assert_awaited_once()
+    assert made._lesson_workflow.call_args.args[4] is None
