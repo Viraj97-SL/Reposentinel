@@ -64,6 +64,7 @@ Depth is required:
 - Measure every side of a comparison in the same way, on exactly what that side uses. End the cell
   with an assert for each result the lesson claims, such as which side is smaller and by how much
   at least, so that a false claim makes the notebook fail. Never assert an exact running time.
+- Compute every score from the output. If a number has to be assumed, say in the text that it is.
 - State no fact beyond the research notes. If the notes do not say it, leave it out.
 
 Code rules:

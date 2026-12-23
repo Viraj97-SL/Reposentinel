@@ -74,7 +74,9 @@ what the reader does not need, such as a key, a server or a package.
 - Every comparison or benchmark of approaches, in the text or in the code, is an entry of its own,
   and "is_comparison" is true for it and for nothing else. Its line is the assert that checks which
   side wins; printing the numbers is not enough. It is kept only if every side is measured in the
-  same way, on exactly what that side uses.
+  same way, on exactly what that side uses. A score that the code sets by hand, such as
+  "accuracy = 1.0" for one side, is assumed and not measured: that comparison is not kept, unless
+  the text says plainly that the scores are made up.
 For each entry, search the code cells before you answer:
 - code: the one line of a code cell that does it, copied exactly. A comment, a docstring, a
   printed text or a line that only stores a name does not do it. Leave it empty if no line does.
