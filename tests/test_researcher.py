@@ -32,6 +32,9 @@ class Finder:
         assert queries == ("bm25",)
         return self.sources
 
+    async def read(self, urls: Any) -> tuple[SourceText, ...]:
+        return tuple(source(int(url[-1])) for url in urls)
+
 
 class Model:
     def __init__(self, *claims: dict[str, str]) -> None:
@@ -96,3 +99,10 @@ async def test_a_page_cannot_close_its_own_tag() -> None:
 async def test_claims_must_come_from_more_than_one_source() -> None:
     with pytest.raises(LessonStoppedError, match="same source"):
         await research(Model(*[claim(1)] * 5), Finder(*THREE), placed())
+
+
+async def test_pages_named_by_a_rule_come_first_and_once() -> None:
+    """SPEC-004 FR-14."""
+    order = placed().model_copy(update={"read_first": ("https://example.com/3",)})
+    result = await research(Model(*FIVE), Finder(*THREE), order)
+    assert [s.url[-1] for s in result.sources] == ["3", "1", "2"]

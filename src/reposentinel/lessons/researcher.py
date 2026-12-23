@@ -47,19 +47,22 @@ class ClaimList(Frozen):
 
 async def research(llm: LessonLLM, finder: SourceFinder, placed: PlacedOrder) -> ResearchNotes:
     """Read sources for the work order. Raises ``LessonStoppedError`` if they are too thin."""
+    first = await finder.read(placed.read_first) if placed.read_first else ()
     found = await finder.find(placed.order.search_queries, _SEARCH_LIMIT)
-    sources = tuple(s for s in found if len(s.text) >= _MIN_READABLE_CHARS)[:_MAX_SOURCES]
+    known = {s.url for s in first}
+    pages = (*first, *(s for s in found if s.url not in known))
+    sources = tuple(s for s in pages if len(s.text) >= _MIN_READABLE_CHARS)[:_MAX_SOURCES]
     if len(sources) < _MIN_SOURCES:
         raise LessonStoppedError(
             f"only {len(sources)} readable sources, and {_MIN_SOURCES} are needed"
         )
     order = placed.order
     goal = "\n".join([order.title, *(f"- {objective}" for objective in order.objectives)])
-    pages = [
+    texts = [
         untrusted("source", f"{s.url}\n{s.title}\n\n{s.text[:_PROMPT_CHARS_PER_SOURCE]}")
         for s in sources
     ]
-    user = "\n\n".join([untrusted("lesson", goal), *pages])
+    user = "\n\n".join([untrusted("lesson", goal), *texts])
     answer = await llm.ask(_SYSTEM, user, ClaimList, _MAX_OUTPUT_TOKENS)
     claims = tuple(claim for claim in answer.claims if _is_supported(claim, sources))
     log.info("researcher.claims", given=len(answer.claims), supported=len(claims))

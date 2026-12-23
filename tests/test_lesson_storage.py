@@ -103,3 +103,22 @@ def test_a_run_that_is_still_working_keeps_its_lesson(store: StateStore) -> None
             (run_id,),
         )
     assert store.take_lesson_progress() == {"step": 5}
+
+
+def test_recent_fixes_are_read_back(store: StateStore) -> None:
+    """SPEC-004 FR-10, AC-11."""
+    run_id = str(uuid.uuid4())
+    store.create_run(run_id, {"workflow": "v2"})
+    lesson = f"{run_id}.ipynb"
+    order = {"path": lesson, "fixes": ["langchain-chains", "langchain-memory"]}
+    store.save_lesson_run(run_id, {"status": "stopped", "work_order": order})
+    store.save_lesson_run(run_id, {"status": "stopped", "work_order": {"path": "b.ipynb"}})
+    store.save_lesson_run(run_id, {"status": "stopped"})
+    found = {item for item in store.recent_fixes(28) if item[0] == lesson}
+    assert found == {(lesson, "langchain-chains"), (lesson, "langchain-memory")}
+    with store._cursor_tx() as cur:
+        cur.execute(
+            "UPDATE lesson_runs SET created_at = NOW() - INTERVAL '29 days' WHERE run_id = %s",
+            (run_id,),
+        )
+    assert not {item for item in store.recent_fixes(28) if item[0] == lesson}

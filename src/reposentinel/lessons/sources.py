@@ -64,9 +64,16 @@ _KIND_HOSTS: tuple[tuple[SourceKind, tuple[str, ...]], ...] = (
 )  # fmt: skip
 
 
+Extract = Callable[[list[str]], Awaitable[dict[str, Any]]]
+
+
 class SourceFinder(Protocol):
     async def find(self, queries: Sequence[str], limit: int) -> tuple[SourceText, ...]:
         """The best sources for *queries*, with full text where it can be had."""
+        ...
+
+    async def read(self, urls: Sequence[str]) -> tuple[SourceText, ...]:
+        """These pages, without those that cannot be read."""
         ...
 
 
@@ -151,12 +158,36 @@ class WebSourceFinder:
         search: Search | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        extract: Extract | None = None,
     ) -> None:
         self._key = settings.tavily_api_key
         self._per_query = settings.max_results_per_source
         self._search = search or self._tavily_search
+        self._extract = extract or self._tavily_extract
         self._transport = transport
         self._sleep = sleep
+
+    async def read(self, urls: Sequence[str]) -> tuple[SourceText, ...]:
+        """Known pages, fetched by Tavily and not by us. A page that fails is left out."""
+        try:
+            answer = await self._extract(list(urls))
+        except Exception as exc:
+            log.warning("sources.read_failed", error=redact(str(exc))[:200])
+            return ()
+        read = []
+        for raw in answer.get("results") or []:
+            url, text = str(raw.get("url")), raw.get("raw_content")
+            if url in urls and text:
+                read.append(_source(url, urlsplit(url).path, text, None, kind_of(url)))
+        if len(read) < len(urls):
+            log.warning("sources.pages_not_read", asked=len(urls), read=len(read))
+        return tuple(read)
+
+    async def _tavily_extract(self, urls: list[str]) -> dict[str, Any]:
+        from tavily import AsyncTavilyClient
+
+        answer: dict[str, Any] = await AsyncTavilyClient(api_key=self._key).extract(urls=urls)
+        return answer
 
     async def find(self, queries: Sequence[str], limit: int) -> tuple[SourceText, ...]:
         wanted = [q.strip()[:_MAX_QUERY_CHARS] for q in queries if q.strip()]

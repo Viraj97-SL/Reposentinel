@@ -1,0 +1,222 @@
+# Outdated names that lessons must not teach (SPEC-004, FR-1).
+# Every rule needs the vendor's own page and the day a person last read it.
+# Matching: "import" is a dotted module or member and everything under it; "name" is an
+# imported symbol; "method" is an attribute name; "class-config" is the settings base
+# class; "model" is an exact model ID passed as model= or model_name= to an SDK.
+rules:
+# LangChain 1.x
+- id: langchain-chains
+  kind: import
+  match: langchain.chains
+  replacement: langchain_classic.chains (same submodules; package langchain-classic)
+  severity: broken
+  source: https://docs.langchain.com/oss/python/migrate/langchain-v1
+  checked: 2026-12-23
+- id: langchain-retrievers
+  kind: import
+  match: langchain.retrievers
+  replacement: langchain_classic.retrievers (same submodules; package langchain-classic)
+  severity: broken
+  source: https://docs.langchain.com/oss/python/migrate/langchain-v1
+  checked: 2026-12-23
+- id: langchain-output-parsers
+  kind: import
+  match: langchain.output_parsers
+  replacement: langchain_classic.output_parsers (package langchain-classic)
+  severity: broken
+  source: https://docs.langchain.com/oss/python/migrate/langchain-v1
+  checked: 2026-12-23
+- id: langchain-text-splitter
+  kind: import
+  match: langchain.text_splitter
+  replacement: langchain_text_splitters
+  severity: broken
+  source: &contents https://github.com/langchain-ai/langchain/tree/master/libs/langchain_v1/langchain
+  checked: 2026-12-23
+- id: langchain-memory
+  kind: import
+  match: langchain.memory
+  replacement: langchain_classic.memory (package langchain-classic)
+  severity: broken
+  source: *contents
+  checked: 2026-12-23
+- id: langchain-schema
+  kind: import
+  match: langchain.schema
+  replacement: the matching langchain_core module (documents, messages or output_parsers)
+  severity: broken
+  source: *contents
+  checked: 2026-12-23
+- id: langchain-prompts
+  kind: import
+  match: langchain.prompts
+  replacement: langchain_core.prompts
+  severity: broken
+  source: *contents
+  checked: 2026-12-23
+- id: langchain-storage
+  kind: import
+  match: langchain.storage
+  replacement: langchain_classic.storage (package langchain-classic)
+  severity: broken
+  source: *contents
+  checked: 2026-12-23
+- id: langchain-hub
+  kind: import
+  match: langchain.hub
+  replacement: langchain_classic.hub (package langchain-classic)
+  severity: broken
+  source: https://docs.langchain.com/oss/python/migrate/langchain-v1
+  checked: 2026-12-23
+- id: langchain-tools-tool-class
+  kind: import
+  match: langchain.tools.Tool
+  replacement: langchain_core.tools.Tool
+  severity: broken
+  source: https://github.com/langchain-ai/langchain/blob/master/libs/langchain_v1/langchain/tools/__init__.py
+  checked: 2026-12-23
+- id: langchain-agent-executor
+  kind: import
+  match: langchain.agents.AgentExecutor
+  replacement: langchain.agents.create_agent
+  severity: broken
+  source: &agents https://github.com/langchain-ai/langchain/blob/master/libs/langchain_v1/langchain/agents/__init__.py
+  checked: 2026-12-23
+- id: langchain-create-react-agent
+  kind: import
+  match: langchain.agents.create_react_agent
+  replacement: langchain.agents.create_agent
+  severity: broken
+  source: *agents
+  checked: 2026-12-23
+- id: langchain-create-openai-tools-agent
+  kind: import
+  match: langchain.agents.create_openai_tools_agent
+  replacement: langchain.agents.create_agent
+  severity: broken
+  source: *agents
+  checked: 2026-12-23
+- id: langgraph-create-react-agent
+  kind: import
+  match: langgraph.prebuilt.create_react_agent
+  replacement: langchain.agents.create_agent (prompt= is now system_prompt=)
+  severity: deprecated
+  source: https://docs.langchain.com/oss/python/migrate/langchain-v1
+  checked: 2026-12-23
+- id: retriever-get-relevant-documents
+  kind: method
+  match: get_relevant_documents
+  replacement: retriever.invoke(query)
+  severity: broken
+  source: https://github.com/langchain-ai/langchain/blob/master/libs/core/langchain_core/retrievers.py
+  checked: 2026-12-23
+# LlamaIndex, Pydantic, Gemini libraries
+- id: llamaindex-knowledge-graph-index
+  kind: name
+  match:
+  - llama_index.core.KnowledgeGraphIndex
+  - llama_index.KnowledgeGraphIndex
+  - llama_index.core.indices.KnowledgeGraphIndex
+  - llama_index.core.indices.knowledge_graph.KnowledgeGraphIndex
+  replacement: PropertyGraphIndex
+  severity: deprecated
+  source: https://github.com/run-llama/llama_index/blob/main/llama-index-core/llama_index/core/indices/knowledge_graph/base.py
+  checked: 2026-12-23
+- id: pydantic-settings-class-config
+  kind: class-config
+  match:
+  - pydantic_settings.BaseSettings
+  - pydantic.BaseSettings
+  replacement: model_config = SettingsConfigDict(...)
+  severity: deprecated
+  source: https://pydantic.dev/docs/validation/latest/get-started/migration/
+  checked: 2026-12-23
+- id: google-generativeai-sdk
+  kind: import
+  match: google.generativeai
+  replacement: the google-genai SDK (from google import genai)
+  severity: deprecated
+  source: https://aistudio.google.com/docs/libraries
+  checked: 2026-12-23
+  effective: 2025-11-30
+  ignore:
+  - path: 11_Recent_Topics/migration_guides/gemini_to_gemini4.md
+    reason: the deliberate "before" example of a migration guide
+# Model shutdowns
+- id: openai-gpt-4o
+  kind: model
+  match: [gpt-4o, gpt-4o-2024-08-06, gpt-4o-2024-11-20]
+  replacement: gpt-6-luna
+  severity: scheduled
+  source: &openai https://developers.openai.com/api/docs/deprecations
+  checked: 2026-12-23
+  effective: 2027-01-14
+  ignore: &before
+  - path: 11_Recent_Topics/migration_guides/openai_gpt4o_to_gpt6.md
+    reason: the deliberate "before" example of a migration guide
+- id: openai-gpt-4o-mini
+  kind: model
+  match: [gpt-4o-mini, gpt-4o-mini-2024-07-18]
+  replacement: gpt-6-luna
+  severity: scheduled
+  source: *openai
+  checked: 2026-12-23
+  effective: 2027-01-14
+  ignore: *before
+- id: openai-gpt-35-turbo
+  kind: model
+  match: [gpt-3.5-turbo, gpt-3.5-turbo-0125]
+  replacement: gpt-5.6-terra
+  severity: broken
+  source: *openai
+  checked: 2026-12-23
+  effective: 2026-10-23
+- id: openai-o3-mini
+  kind: model
+  match: [o3-mini, o3-mini-2025-01-31]
+  replacement: gpt-5.6-sol
+  severity: broken
+  source: *openai
+  checked: 2026-12-23
+  effective: 2026-10-23
+- id: openai-o3
+  kind: model
+  match: [o3, o3-2025-04-16]
+  replacement: gpt-6.2-sol
+  severity: broken
+  source: *openai
+  checked: 2026-12-23
+  effective: 2026-12-11
+- id: anthropic-claude-sonnet-4-5
+  kind: model
+  match: [claude-sonnet-4-5, claude-sonnet-4-5-20250929]
+  replacement: claude-sonnet-5-6
+  severity: broken
+  source: &anthropic https://platform.claude.com/docs/en/about-claude/model-deprecations
+  checked: 2026-12-23
+  effective: 2026-11-30
+- id: anthropic-claude-opus-4-5
+  kind: model
+  match: [claude-opus-4-5, claude-opus-4-5-20251101]
+  replacement: claude-opus-5-6
+  severity: scheduled
+  source: *anthropic
+  checked: 2026-12-23
+  effective: 2027-01-22
+# Google routes calls for these two to the replacement, so they still answer.
+- id: google-gemini-25-pro
+  kind: model
+  match: gemini-2.5-pro
+  replacement: gemini-3.8-flash
+  severity: deprecated
+  source: &gemini https://aistudio.google.com/docs/deprecations
+  checked: 2026-12-23
+  effective: 2026-12-01
+- id: google-gemini-25-flash
+  kind: model
+  match: gemini-2.5-flash
+  replacement: gemini-3.5-flash-lite
+  severity: deprecated
+  source: *gemini
+  checked: 2026-12-23
+  effective: 2026-12-01

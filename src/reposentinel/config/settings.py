@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     # "v1" writes loose files; "v2" writes curriculum lessons (SPEC-001).
     workflow_version: Literal["v1", "v2"] = "v1"
     lesson_token_limit: int = 400_000
+    # v2 only. "report" lists outdated code in the run email; "fix" also gives a broken
+    # lesson the weekly slot (SPEC-004).
+    outdated_lessons: Literal["off", "report", "fix"] = "off"
 
     # Repository
     github_repo_url: str = "https://github.com/yourusername/your-learning-repo"
