@@ -13,7 +13,7 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Protocol, TypeVar
+from typing import TypeVar
 
 from reposentinel.curriculum.architect import propose
 from reposentinel.curriculum.coverage import redirect_if_covered
@@ -40,6 +40,8 @@ from reposentinel.lessons.models import (
 )
 from reposentinel.lessons.notebook_edit import read_cells
 from reposentinel.lessons.packages import required_packages
+from reposentinel.lessons.progress import LessonProgress, Publisher
+from reposentinel.lessons.repairs import Repairs
 from reposentinel.lessons.resume import (
     MAX_RUNS,
     SavedLesson,
@@ -68,51 +70,6 @@ Review = Callable[
 RunNotebook = Callable[[str, str], Awaitable[ExecutionReport]]
 
 
-class Publisher(Protocol):
-    """The parts of ``DraftPR`` that the workflow uses. None of them can merge."""
-
-    def open_paths(self) -> frozenset[str]: ...
-
-    def publish(
-        self, files: dict[str, str], base_sha: str, title: str, body: str, branch: str
-    ) -> int: ...
-
-    def amend(
-        self, pr_number: int, files: dict[str, str], expected_head: str, base_sha: str
-    ) -> str: ...
-
-    def head_sha(self, pr_number: int) -> str: ...
-
-    def mark_ready(self, pr_number: int, body: str | None = None) -> None: ...
-
-    def mark_failed(self, pr_number: int, reason: str, body: str | None = None) -> None: ...
-
-
-@dataclass
-class LessonProgress:
-    """What has happened so far, kept so that a stopped run is still explained."""
-
-    step: str = "starting"
-    placed: PlacedOrder | None = None
-    notes: ResearchNotes | None = None
-    draft: LessonDraft | None = None
-    review: ReviewReport | None = None
-    execution: ExecutionReport | None = None
-    pr_number: int | None = None
-    ready: bool = False
-    published: set[str] = field(default_factory=set)
-    new_packages: tuple[str, ...] = ()
-    error: str | None = None
-    original_hash: str | None = None
-    # The reviewer turned the lesson down, so continuing it is pointless.
-    is_rejected: bool = False
-    # Whether the saved lesson, if any, was continued or dropped.
-    is_choice_made: bool = False
-    # 2 when this run continues an earlier one, which used *earlier*.
-    runs: int = 1
-    earlier: LLMUsage = field(default_factory=LLMUsage)
-
-
 @dataclass(frozen=True)
 class LessonWorkflow:
     llm: LessonLLM
@@ -129,6 +86,8 @@ class LessonWorkflow:
     # Stores the finished steps, or removes them when there is nothing to continue.
     save: Callable[[SavedLesson | None], None] = field(default=lambda saved: None)
     saved: SavedLesson | None = None
+    # Set when lessons are checked for outdated code.
+    repairs: Repairs | None = None
 
     async def run(self, focus: str, timeout: float) -> LessonProgress:
         """Make one lesson. Never raises for a stopped lesson: read ``error``."""
@@ -173,6 +132,7 @@ class LessonWorkflow:
                 review=progress.review if progress.review and progress.review.passed else None,
                 runs=progress.runs + 1,
                 usage=self.usage() + progress.earlier,
+                fixes=progress.fixes,
             )
         )
 
@@ -191,6 +151,7 @@ class LessonWorkflow:
         progress.placed, progress.notes = saved.placed, saved.notes
         progress.draft, progress.review = saved.draft, saved.review
         progress.runs, progress.earlier = saved.runs, saved.usage
+        progress.fixes = saved.fixes
         return saved.placed
 
     def _flag_pr(self, progress: LessonProgress) -> None:
@@ -254,6 +215,13 @@ class LessonWorkflow:
         self._enter(progress, "choosing a lesson")
         repo_map = build_repo_map(hub.files, hub.sha, self.curriculum)
         open_paths = await asyncio.to_thread(self.publisher.open_paths)
+        if self.repairs is not None:
+            found = await asyncio.to_thread(self.repairs.inspect, hub)
+            progress.outdated = self.repairs.report(found)
+            fix = self.repairs.choose(found, repo_map, self.curriculum, open_paths)
+            if fix is not None:
+                progress.placed, progress.fixes = fix
+                return progress.placed
         text = render_repo_map(repo_map, REPO_MAP_CHARS)
         trends = await self.trends()
         orders = await propose(
@@ -277,17 +245,27 @@ class LessonWorkflow:
         while True:
             self._enter(progress, "reviewing")
             draft = _need(progress.draft)
-            report = progress.review = await self.review(self.llm, placed, draft, notes, original)
-            if report.passed:
-                return
+            problem = self._outdated_left(progress, draft, original)
+            if problem is None:
+                report = await self.review(self.llm, placed, draft, notes, original)
+                progress.review = report
+                if report.passed:
+                    return
+                problem = f"the reviewer rejected the lesson: {_issues(report)}"
             if revisions == 0:
                 progress.is_rejected = True
-                raise LessonStoppedError(f"the reviewer rejected the lesson: {_issues(report)}")
+                raise LessonStoppedError(problem)
             revisions -= 1
             self._enter(progress, "revising")
-            progress.draft = await write_lesson(
-                self.llm, placed, notes, draft.content, _issues(report)
-            )
+            progress.draft = await write_lesson(self.llm, placed, notes, draft.content, problem)
+
+    def _outdated_left(
+        self, progress: LessonProgress, draft: LessonDraft, original: str | None
+    ) -> str | None:
+        """Checked before each review, so a draft that misses a fix costs no review."""
+        if self.repairs is None:
+            return None
+        return self.repairs.problem(draft.content, draft.path, progress.fixes, original)
 
     async def _run_and_repair(
         self,
@@ -352,6 +330,7 @@ class LessonWorkflow:
             self.usage() + progress.earlier,
             draft.untested_notes,
             progress.new_packages,
+            progress.fixes,
         )
 
 

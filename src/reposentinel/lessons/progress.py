@@ -1,0 +1,59 @@
+"""The state of one lesson run, and what the run needs from GitHub."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Protocol
+
+from reposentinel.curriculum.models import PlacedOrder
+from reposentinel.curriculum.outdated import Finding
+from reposentinel.lessons.models import ExecutionReport, LessonDraft, ResearchNotes, ReviewReport
+from reposentinel.schemas.core import LLMUsage
+
+
+class Publisher(Protocol):
+    """The parts of ``DraftPR`` that the workflow uses. None of them can merge."""
+
+    def open_paths(self) -> frozenset[str]: ...
+
+    def publish(
+        self, files: dict[str, str], base_sha: str, title: str, body: str, branch: str
+    ) -> int: ...
+
+    def amend(
+        self, pr_number: int, files: dict[str, str], expected_head: str, base_sha: str
+    ) -> str: ...
+
+    def head_sha(self, pr_number: int) -> str: ...
+
+    def mark_ready(self, pr_number: int, body: str | None = None) -> None: ...
+
+    def mark_failed(self, pr_number: int, reason: str, body: str | None = None) -> None: ...
+
+
+@dataclass
+class LessonProgress:
+    """What has happened so far, kept so that a stopped run is still explained."""
+
+    step: str = "starting"
+    placed: PlacedOrder | None = None
+    notes: ResearchNotes | None = None
+    draft: LessonDraft | None = None
+    review: ReviewReport | None = None
+    execution: ExecutionReport | None = None
+    pr_number: int | None = None
+    ready: bool = False
+    published: set[str] = field(default_factory=set)
+    new_packages: tuple[str, ...] = ()
+    error: str | None = None
+    original_hash: str | None = None
+    # The reviewer turned the lesson down, so continuing it is pointless.
+    is_rejected: bool = False
+    # Whether the saved lesson, if any, was continued or dropped.
+    is_choice_made: bool = False
+    # 2 when this run continues an earlier one, which used *earlier*.
+    runs: int = 1
+    earlier: LLMUsage = field(default_factory=LLMUsage)
+    # Outdated code that this lesson must fix (SPEC-004), and lines for the email.
+    fixes: tuple[Finding, ...] = ()
+    outdated: tuple[str, ...] = ()

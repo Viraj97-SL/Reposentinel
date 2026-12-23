@@ -7,6 +7,7 @@ import re
 import secrets
 import smtplib
 import ssl
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -178,7 +179,9 @@ class EmailGateway:
         except Exception as exc:
             log.error("email_gateway.failure_notify_failed", error=str(exc))
 
-    def send_lesson_ready(self, title: str, pr_url: str, tested: str) -> bool:
+    def send_lesson_ready(
+        self, title: str, pr_url: str, tested: str, outdated: Sequence[str] = ()
+    ) -> bool:
         """Say that a lesson PR is ready. False if the email could not be sent."""
         body = (
             "<h3>A new lesson is ready for your review</h3>"
@@ -187,6 +190,9 @@ class EmailGateway:
             f'<p><a href="{escape(pr_url, quote=True)}">Open the pull request</a></p>'
             "<p>Merging it is the approval. Nothing is merged for you.</p>"
         )
+        if outdated:
+            items = "".join(f"<li>{escape(_no_links(redact(line)))}</li>" for line in outdated)
+            body += f"<h4>Outdated code found in the repository</h4><ul>{items}</ul>"
         subject = " ".join(f"[RepoSentinel] Lesson ready: {_no_links(title)}".split())[:150]
         try:
             self._send_html(subject, body)

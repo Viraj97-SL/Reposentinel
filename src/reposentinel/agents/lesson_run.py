@@ -13,16 +13,19 @@ from reposentinel.agents.analysis_nodes import AnalysisNodes
 from reposentinel.agents.pipeline_log import log
 from reposentinel.curriculum.homes import load_curriculum
 from reposentinel.curriculum.models import PlacedOrder
+from reposentinel.curriculum.outdated import load_rules
 from reposentinel.lessons.draft_pr import DraftPR
 from reposentinel.lessons.hub import read_hub
 from reposentinel.lessons.llm import BudgetedLLM, LessonLLM
 from reposentinel.lessons.models import ExecutionReport, ResearchNotes
+from reposentinel.lessons.progress import LessonProgress
+from reposentinel.lessons.repairs import RETRY_AFTER_DAYS, Repairs
 from reposentinel.lessons.researcher import research
 from reposentinel.lessons.resume import SavedLesson
 from reposentinel.lessons.reviewer import review
 from reposentinel.lessons.runner import wait_for_run
 from reposentinel.lessons.sources import SourceFinder, WebSourceFinder
-from reposentinel.lessons.workflow import LessonProgress, LessonWorkflow
+from reposentinel.lessons.workflow import LessonWorkflow
 from reposentinel.schemas.core import LLMUsage, PipelineStatus
 from reposentinel.schemas.pipeline_state import PipelineState
 from reposentinel.services.email_gateway import EmailGateway
@@ -56,10 +59,14 @@ async def find_trends(finder: SourceFinder, plan: dict[str, Any]) -> str:
 def lesson_record(progress: LessonProgress, usage: LLMUsage) -> dict[str, Any]:
     """The stored evidence for one lesson (NFR-4)."""
     notes = progress.notes
+    order = progress.placed.model_dump(mode="json") if progress.placed else None
+    if order is not None:
+        # Read back by ``StateStore.recent_fixes``.
+        order = {**order, "fixes": sorted({f.rule_id for f in progress.fixes})}
     return {
         "status": "ready" if progress.ready else "stopped",
         "pr_number": progress.pr_number,
-        "work_order": progress.placed.model_dump(mode="json") if progress.placed else None,
+        "work_order": order,
         "sources": [{"url": s.url, "title": s.title} for s in notes.sources] if notes else [],
         "review": progress.review.model_dump(mode="json") if progress.review else None,
         "execution": progress.execution.model_dump(mode="json") if progress.execution else None,
@@ -197,9 +204,21 @@ class LessonRuns(AnalysisNodes):
             run_notebook=run_notebook,
             save=lambda steps: self._save_lesson(run_id, steps),
             saved=saved,
+            repairs=self._repairs(),
             on_step=lambda step: self._update_status(
                 run_id, _STATUS.get(step, PipelineStatus.ANALYZING), step
             ),
+        )
+
+    def _repairs(self) -> Repairs | None:
+        mode = self._s.outdated_lessons
+        if mode == "off":
+            return None
+        return Repairs(
+            rules=load_rules(),
+            today=datetime.now(UTC).date(),
+            tried=self._store.recent_fixes(RETRY_AFTER_DAYS) if mode == "fix" else (),
+            is_fixing=mode == "fix",
         )
 
     def _finish_lesson(self, run_id: str, progress: LessonProgress, usage: LLMUsage) -> bool:
@@ -214,11 +233,15 @@ class LessonRuns(AnalysisNodes):
             if progress.pr_number:
                 error += f" (draft PR #{progress.pr_number})"
             self._update_status(run_id, PipelineStatus.FAILED, progress.step, error)
+            if progress.outdated:
+                lines = "\n".join(progress.outdated)
+                error += f"\n\nOutdated code found in the repository:\n{lines}"
             self._email.send_failure_notification(run_id, error)
             return False
         self._update_status(run_id, PipelineStatus.COMPLETED)
         url = f"https://github.com/{self._s.github_repo_name}/pull/{progress.pr_number}"
         tested = progress.execution.outcome.value if progress.execution else "not a notebook"
-        if not self._email.send_lesson_ready(progress.placed.order.title, url, tested):
+        title = progress.placed.order.title
+        if not self._email.send_lesson_ready(title, url, tested, progress.outdated):
             self._store.log_event(run_id, "lesson_email_failed", {"pr_url": url})
         return True

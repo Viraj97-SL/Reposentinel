@@ -27,7 +27,7 @@ KNOWN_PROJECTS = frozenset(
     cohere colpali-engine crewai dask datasets deepspeed diffusers dspy duckdb evaluate evidently fastapi feast fairlearn flashrank
     gensim gradio great-expectations groq hera httpx huggingface-hub hvplot imbalanced-learn
     instructor ipywidgets jax jinja2 joblib jupyter keras kfp langchain
-    langchain-anthropic langchain-community langchain-core langchain-experimental langchain-google-genai langchain-openai
+    langchain-anthropic langchain-classic langchain-community langchain-core langchain-experimental langchain-google-genai langchain-openai
     langchain-text-splitters langfuse langgraph lightgbm lightning lime litellm llama-index loguru
     matplotlib mcp mistralai mlflow mlxtend nbformat networkx nltk numba numpy onnx onnxruntime
     openai opentelemetry-api opentelemetry-sdk optuna pandas pandera peft pgvector pinecone plotly

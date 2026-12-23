@@ -428,6 +428,18 @@ class StateStore:
                 ),
             )
 
+    def recent_fixes(self, days: int) -> frozenset[tuple[str, str]]:
+        """``(path, rule id)`` of outdated code that a lesson run tried to fix lately."""
+        with self._cursor_tx() as cur:
+            cur.execute(
+                """SELECT work_order_json->>'path' AS path, rule.id AS rule_id
+                   FROM lesson_runs,
+                        jsonb_array_elements_text(work_order_json->'fixes') AS rule(id)
+                   WHERE created_at > NOW() - make_interval(days => %s)""",
+                (days,),
+            )
+            return frozenset((row["path"], row["rule_id"]) for row in cur.fetchall())
+
     def save_lesson_progress(self, run_id: str, saved_json: str | None) -> None:
         """Replace the saved steps of this run, or remove them when *saved_json* is None."""
         with self._cursor_tx() as cur:

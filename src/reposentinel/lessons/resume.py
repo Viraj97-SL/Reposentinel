@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from pydantic import AwareDatetime, Field
 
 from reposentinel.curriculum.models import Curriculum, Frozen, PlacedOrder, PlacementError
+from reposentinel.curriculum.outdated import Finding
 from reposentinel.curriculum.placement import place
 from reposentinel.curriculum.repo_map import build_repo_map
 from reposentinel.lessons.hub import HubSnapshot
@@ -30,6 +31,8 @@ class SavedLesson(Frozen):
     review: ReviewReport | None = None
     runs: int = 1
     usage: LLMUsage = LLMUsage()
+    # The outdated code that the lesson was chosen to fix.
+    fixes: tuple[Finding, ...] = ()
     # Stays the same when an outage makes a run put the lesson back.
     saved_at: AwareDatetime = Field(default_factory=lambda: datetime.now(UTC))
 

@@ -17,6 +17,7 @@ from github.PullRequest import PullRequest
 from github.Repository import Repository
 
 from reposentinel.curriculum.models import Curriculum, LessonFormat, PlacedOrder
+from reposentinel.curriculum.outdated import Finding
 from reposentinel.curriculum.placement import is_approved_path
 from reposentinel.lessons.models import (
     ExecutionReport,
@@ -225,10 +226,12 @@ def build_body(
     usage: LLMUsage,
     untested_notes: Sequence[str] = (),
     new_packages: Sequence[str] = (),
+    fixes: Sequence[Finding] = (),
 ) -> str:
-    """The PR description: why, sources, scores, run result, new packages and cost."""
+    """The PR description: why, fixes, sources, scores, run result, new packages and cost."""
     sections = (
         _why(placed),
+        _fixes(fixes),
         _sources(notes),
         _scores(review),
         _run_result(report, untested_notes, placed.format),
@@ -237,6 +240,17 @@ def build_body(
         "Opened by RepoSentinel. A person reviews and merges; nothing merges by itself.",
     )
     return redact("\n\n".join(section for section in sections if section))
+
+
+def _fixes(findings: Sequence[Finding]) -> str:
+    if not findings:
+        return ""
+    rows = [
+        f"| {f.where} | {_code(f.name)} | {_code(f.replacement)} | <{f.source}> | {f.checked} |"
+        for f in findings
+    ]
+    head = ["| Where | Old | Replacement | Source | Checked |", "|---|---|---|---|---|"]
+    return "\n".join(["## Outdated code fixed", "", *head, *rows])
 
 
 def _packages(names: Sequence[str]) -> str:

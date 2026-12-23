@@ -13,7 +13,7 @@ from reposentinel.agents import orchestrator as orchestrator_module
 from reposentinel.agents.lesson_run import LessonRuns, find_trends, lesson_record
 from reposentinel.config.settings import Settings
 from reposentinel.lessons.models import ExecutionReport, RunOutcome, SourceText
-from reposentinel.lessons.workflow import LessonProgress
+from reposentinel.lessons.progress import LessonProgress
 from reposentinel.schemas.core import LLMUsage, PipelineStatus
 from tests.test_lesson_workflow import FAIL, Run
 
@@ -50,7 +50,7 @@ def test_ready_lesson_is_stored_and_announced_once() -> None:
     assert record["status"] == "ready" and record["pr_number"] == 7
     assert record["work_order"] and record["sources"] and record["review"] and record["execution"]
     made._email.send_lesson_ready.assert_called_once_with(
-        "Retrieval from Scratch", "https://github.com/o/hub/pull/7", "passed"
+        "Retrieval from Scratch", "https://github.com/o/hub/pull/7", "passed", ()
     )
     made._email.send_failure_notification.assert_not_called()
     assert last_status(made) is PipelineStatus.COMPLETED

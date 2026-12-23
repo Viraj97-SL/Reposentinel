@@ -7,6 +7,7 @@ Format: Keep a Changelog. Versioning: SemVer.
 - Midweek key check: on Wednesdays the job tests every key and service, and emails only about problems (`RUN_MODE`).
 - GitHub App sign-in, which does not expire. The personal token still works.
 - A lesson that fails before its pull request exists is continued once by the next run, without repeating model calls.
+- Outdated-code detector, off by default (`OUTDATED_LESSONS`): it finds lessons that teach removed APIs or retired models, and can repair a broken one instead of adding a new lesson.
 - Duplicate checks: a topic that a lesson already covers becomes an edit of that lesson.
 - `lesson_runs` table with the work order, sources, scores, run result and cost of each lesson.
 - Spec-driven project kit: CLAUDE.md, slash commands, spec, ADR, threat model, test strategy and PR templates.

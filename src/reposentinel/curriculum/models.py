@@ -101,6 +101,8 @@ class PlacedOrder(Frozen):
     home: Home
     # Set when code turned a duplicate ``create`` into ``deepen``.
     note: str | None = None
+    # Pages that code, never a model, says to read before searching.
+    read_first: tuple[str, ...] = ()
 
 
 class PlacementError(ValueError):

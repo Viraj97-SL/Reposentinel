@@ -62,6 +62,10 @@ RepoSentinel runs as a one-shot pipeline. Each run:
 6. Run the notebook on GitHub Actions without secrets, and repair it up to twice.
 7. Mark the pull request ready and send one email. Merging it is the approval.
 
+`OUTDATED_LESSONS=report` lists lessons that teach removed or retired names in the run email.
+`fix` also gives a broken lesson the weekly slot. The rules are in `config/outdated.yaml`, each with
+its source and the day it was checked ([SPEC-004](docs/specs/SPEC-004-outdated-lessons.md)).
+
 `LESSON_TOKEN_LIMIT` caps each run. The learning repo needs the files in `target_repo/`.
 Design: [SPEC-001](docs/specs/SPEC-001-curriculum-aware-lessons.md).
 
