@@ -224,7 +224,9 @@ class LessonWorkflow:
         self, progress: LessonProgress, hub: HubSnapshot, focus: str, found: tuple[Finding, ...]
     ) -> PlacedOrder:
         self._enter(progress, "choosing a lesson")
-        repo_map = build_repo_map(hub.files, hub.sha, self.curriculum)
+        # A lesson that waits for a merge counts as written, or it would be written again.
+        waiting = await asyncio.to_thread(self.publisher.open_lessons)
+        repo_map = build_repo_map({**waiting, **hub.files}, hub.sha, self.curriculum)
         open_paths = await asyncio.to_thread(self.publisher.open_paths)
         if self.repairs is not None:
             fix = self.repairs.choose(found, repo_map, self.curriculum, open_paths)

@@ -93,10 +93,14 @@ class FakePublisher:
         self.amended: list[tuple[dict[str, str], str]] = []
         self.ready: list[str | None] = []
         self.failed: list[str] = []
+        self.waiting: dict[str, str | None] = {}
         self.failed_bodies: list[str | None] = []
 
     def open_paths(self) -> frozenset[str]:
-        return frozenset()
+        return frozenset(self.waiting)
+
+    def open_lessons(self) -> dict[str, str | None]:
+        return self.waiting
 
     def publish(self, files, base_sha, title, body, branch) -> int:
         self.published.append((files, base_sha, title, body, branch))
@@ -191,6 +195,29 @@ def test_new_lesson_becomes_one_ready_pull_request():
     assert "pending" in body
     assert len(run.publisher.ready) == 1 and "**passed**" in (run.publisher.ready[0] or "")
     assert run.publisher.failed == [] and run.publisher.amended == []
+
+
+def test_a_topic_waiting_in_an_open_pull_request_is_not_written_again():
+    """FR-4: live run 3 wrote the lesson of run 2 again, because it was not merged yet."""
+    run = Run()
+    title = Cell(kind="markdown", source="# Retrieval from Scratch\n\nBM25 by hand.")
+    path = "03_AI_Engineer/intermediate/02_bm25_ranking.ipynb"
+    run.publisher.waiting = {path: build_notebook([title], path)}
+    run.llm.answers[WorkOrders] *= 2
+    result = run.go()
+    assert not result.ready and run.publisher.published == []
+    assert "open pull request" in str(result.error)
+    assert "02_bm25_ranking" in run.llm.prompts[0]
+
+
+def test_a_new_lesson_does_not_take_the_number_of_a_waiting_one():
+    run = Run()
+    title = Cell(kind="markdown", source="# Prompt Caching\n\nCosts.")
+    path = "03_AI_Engineer/intermediate/02_prompt_caching.ipynb"
+    run.publisher.waiting = {path: build_notebook([title], path)}
+    result = run.go()
+    assert result.ready and result.placed is not None
+    assert result.placed.path == NEW.replace("02_", "03_")
 
 
 def test_deepen_changes_only_the_named_cell_of_the_real_lesson():
