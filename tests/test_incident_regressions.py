@@ -54,6 +54,7 @@ class TestStartupFailuresAreVisible:
 
     @pytest.mark.parametrize(("succeeded", "code"), [(True, 0), (False, 1)])
     def test_exit_code_follows_outcome(self, settings, succeeded, code):
+        settings = settings.model_copy(update={"workflow_version": "v1"})
         orch = MagicMock()
         orch.run = AsyncMock(return_value=succeeded)
         with (

@@ -50,17 +50,20 @@ RepoSentinel runs as a one-shot pipeline. Each run:
 
 ---
 
-## Lesson workflow (v2, off by default)
+## Lesson workflow (v2, the default)
 
-`WORKFLOW_VERSION=v2` replaces the steps below with one complete lesson per run:
+Each full run makes one complete lesson. `WORKFLOW_VERSION=v1` goes back to the older steps, which
+the rest of this page describes.
 
 1. Read the learning repo and map every existing lesson.
 2. Choose one lesson, and turn it into an edit if the topic is already covered.
 3. Read full sources (Tavily and arXiv) and keep only claims found word for word in them.
-4. Write the lesson, then have a separate reviewer score it.
+4. Write the lesson, then have a separate reviewer check it. Code rejects a lesson with an objective
+   it misses, a promise its code does not keep or a comparison that no assert proves.
 5. Open one draft pull request with the lesson and its index entries.
 6. Run the notebook on GitHub Actions without secrets, and repair it up to twice.
-7. Mark the pull request ready and send one email. Merging it is the approval.
+7. Mark the pull request ready and send one email. Merging it is the approval, so read it first: the
+   reviewer still misses things ([report](docs/evals/reports/2026-12-23-reviewer.md)).
 
 `OUTDATED_LESSONS=report` lists lessons that teach removed or retired names in the run email.
 `fix` also gives a broken lesson the weekly slot. The rules are in `config/outdated.yaml`, each with

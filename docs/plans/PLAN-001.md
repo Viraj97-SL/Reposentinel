@@ -54,8 +54,8 @@ Each is under half a day, starts with failing tests and ends with the CLAUDE.md 
 - [x] T2.10 Injection tests and security review (NFR-2, AC-15)
 
 ### M3: go live
-- [ ] T3.1 Two supervised live runs; record cost and time. First ask the live reviewer about `docs/evals/planted_errors.jsonl`
-- [ ] T3.2 Make v2 the default; update README and threat model
+- [x] T3.1 Supervised live runs: ten instead of two, up to 7 minutes and $0.02 to $0.42 each ([report](../evals/reports/2026-12-23-reviewer.md))
+- [x] T3.2 Make v2 the default; update README and threat model
 
 ## Who does what
 - Sonnet cloud agents write the code, one task and one branch each. T0.1 was done in the main session.

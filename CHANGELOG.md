@@ -3,7 +3,7 @@ Format: Keep a Changelog. Versioning: SemVer.
 
 ## [Unreleased]
 ### Added
-- New lesson workflow, off by default (`WORKFLOW_VERSION=v2`): it picks a lesson from a map of the curriculum, writes a full notebook, runs it on GitHub without secrets and opens one draft PR.
+- New lesson workflow, now the default (`WORKFLOW_VERSION=v1` goes back): it picks a lesson from a map of the curriculum, writes a full notebook, runs it on GitHub without secrets and opens one draft PR.
 - Midweek key check: on Wednesdays the job tests every key and service, and emails only about problems (`RUN_MODE`).
 - GitHub App sign-in, which does not expire. The personal token still works.
 - A lesson that fails before its pull request exists is continued once by the next run, without repeating model calls.

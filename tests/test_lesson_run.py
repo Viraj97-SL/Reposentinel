@@ -145,8 +145,8 @@ def test_record_of_a_run_that_stopped_early() -> None:
     "version,used,unused", [("v1", "run", "run_lesson"), ("v2", "run_lesson", "run")]
 )
 def test_the_flag_chooses_the_workflow(version: str, used: str, unused: str) -> None:
-    """FR-14, AC-14: v1 stays the default until the live runs have passed."""
-    assert Settings(_env_file=None).workflow_version == "v1"
+    """FR-14, AC-14: v2 is the default since the supervised live runs."""
+    assert Settings(_env_file=None).workflow_version == "v2"
     made = MagicMock(run=AsyncMock(return_value=True), run_lesson=AsyncMock(return_value=True))
     settings = Settings(_env_file=None, run_mode="run", workflow_version=version)
     with (
