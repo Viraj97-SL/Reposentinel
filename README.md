@@ -1,6 +1,15 @@
 # RepoSentinel
 
-RepoSentinel keeps a learning repository current. Once a week it picks a topic, researches it, writes one complete lesson, tests the notebook and opens **one pull request**. A person reads the lesson and merges it. Nothing is merged automatically.
+[![CI](https://github.com/Viraj97-SL/Reposentinel/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Viraj97-SL/Reposentinel/actions/workflows/ci.yml)
+![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
+![Gemini](https://img.shields.io/badge/LLM-Gemini-4285F4?logo=googlegemini&logoColor=white)
+![LangChain](https://img.shields.io/badge/LangChain-LangGraph-1C3C3C?logo=langchain&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
+![Railway](https://img.shields.io/badge/Deployed_on-Railway-0B0D0E?logo=railway&logoColor=white)
+
+**An agentic AI system that writes, reviews and tests lessons for a learning repository.** RepoSentinel keeps a learning repository current. Once a week it picks a topic, researches it, writes one complete lesson, tests the notebook and opens **one pull request**. A person reads the lesson and merges it. Nothing is merged automatically.
 
 It maintains the [AI/ML/DS Learning Hub](https://github.com/Viraj97-SL/AI-ML-DS-Learning-Hub).
 
@@ -16,6 +25,9 @@ It maintains the [AI/ML/DS Learning Hub](https://github.com/Viraj97-SL/AI-ML-DS-
 ## Contents
 
 - [How a run works](#how-a-run-works)
+- [The agents](#the-agents)
+- [Technology](#technology)
+- [Evidence](#evidence)
 - [What keeps lessons correct and safe](#what-keeps-lessons-correct-and-safe)
 - [When something goes wrong](#when-something-goes-wrong)
 - [Outdated lessons](#outdated-lessons)
@@ -50,6 +62,57 @@ flowchart TD
 5. **Review:** a separate model call scores the lesson, and code decides whether it passes.
 6. **Publish:** one commit on a draft pull request, with the lesson and its entries in the index pages.
 7. **Test:** the learning repo runs the notebook on GitHub Actions without any secrets.
+
+## The agents
+
+All roles use the same Gemini model, but in separate calls, each with one narrow job and a typed answer. **The model proposes, and code decides** where a file goes, which edits are allowed and whether a lesson passes.
+
+| Role | Job | What code checks |
+|---|---|---|
+| **Planner** | Suggests focus areas for the week | Falls back to a default plan if the answer is unusable |
+| **Architect** | Proposes the lesson, its goals and its folder | Folder, file name, and duplicates of existing lessons |
+| **Researcher** | Extracts claims from full sources | Each quote must appear word for word in the source |
+| **Author** | Writes the notebook, or edits chosen cells | Structure, links, addresses in code and protected cells |
+| **Reviewer** | Scores accuracy, teaching and sources | Decides on pass or fail from the scores and issues |
+| **Auditor** | Compares the lesson's promises with its code | Every line it quotes as proof must exist in the code |
+
+**Memory** is kept in PostgreSQL:
+
+- **Unfinished work:** a lesson that stops halfway is saved, and the next run continues it.
+- **Lesson records:** sources, review scores, notebook result and cost of each lesson. Repairs tried in the last 28 days are not repeated.
+- **Topic history:** the planner reads what the earlier pipeline covered. The current workflow does not add to it. It avoids duplicates by reading the learning repository itself.
+
+## Technology
+
+| Area | What is used |
+|---|---|
+| **Language** | Python 3.11+, `asyncio`, strict type hints |
+| **LLM** | Google Gemini (`gemini-3.8-flash`) through LangChain, with JSON answers validated by Pydantic |
+| **Orchestration** | The weekly lesson run is a typed Python workflow with checks between the steps. LangGraph runs the [earlier pipeline](docs/WORKFLOW_V1.md), which is kept for rollback |
+| **Research** | Tavily (web search) and arXiv (papers) |
+| **Data and memory** | PostgreSQL with `psycopg2` |
+| **GitHub** | PyGithub for commits and pull requests, GitHub Actions to run the notebooks |
+| **API** | FastAPI and Uvicorn, with bearer-token access |
+| **Email** | SMTP |
+| **Deployment** | Docker (non-root), Railway with a cron schedule |
+| **Logging** | `structlog`: JSON logs with a run ID and secrets removed |
+| **Testing** | pytest and Hypothesis (property-based tests) |
+| **Code quality and security** | ruff, `mypy --strict`, bandit, pip-audit, gitleaks, Dependabot |
+
+**Techniques:** multi-role LLM workflows, structured output, quote-checked research, LLM evaluation with planted errors, prompt-injection defence, token and cost limits, human approval, and recovery after a failure.
+
+## Evidence
+
+Measured on 23 December 2026:
+
+| What | Result |
+|---|---|
+| Automated tests | 1,149 passed, 95% coverage. CI requires at least 85% |
+| Reviewer on planted errors | 12 of 12 short samples with a planted error rejected ([report](docs/evals/reports/2026-12-23-reviewer.md)) |
+| Placement and duplicate check | 30 of 30 on the regression set, but 20 of 24 on other titles ([report](docs/evals/reports/2026-12-23.md)) |
+| Lessons in the learning hub | 6 new lessons and 1 repaired lesson merged, for example [reinforcement learning](https://github.com/Viraj97-SL/AI-ML-DS-Learning-Hub/pull/39) and [MCP](https://github.com/Viraj97-SL/AI-ML-DS-Learning-Hub/pull/33) |
+
+**What these numbers do not show:** all six new lessons needed corrections by hand before they were merged, some of them large. The reviewer finds planted errors better than the subtle ones in real lessons. That is why a person has the final say.
 
 ## What keeps lessons correct and safe
 
@@ -165,8 +228,6 @@ target_repo/               Files that the learning repository needs
 docs/                      Specs, decisions, threat model, evaluations
 tests/                     Tests
 ```
-
-Built with LangGraph, LangChain, Gemini, FastAPI, Pydantic, PostgreSQL and PyGithub.
 
 ## Tests and CI
 
