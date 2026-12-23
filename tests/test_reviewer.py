@@ -8,8 +8,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from reposentinel.curriculum.models import LessonFormat, Operation
+from reposentinel.curriculum.outdated import KEEP_THE_REST
 from reposentinel.lessons.models import Cell, LessonDraft, LessonStoppedError, ReviewReport
 from reposentinel.lessons.notebook_edit import build_notebook
 from reposentinel.lessons.reviewer import ReviewAnswer, review
@@ -17,9 +19,10 @@ from tests.test_lesson_author import EXAMPLE_PATH, notes, placed
 
 PLANTED = Path(__file__).parents[1] / "docs/evals/planted_errors.jsonl"
 MET = [{"number": n, "evidence": "cell 1 does it", "is_met": True} for n in (1, 2)]
-KEPT = {"promise": "it ranks", "location": "cell 1", "evidence": "it sorts", "is_kept": True}
+KEPT = {"promise": "it ranks", "location": "cell 1", "evidence": "it sorts", "is_new": True}
+KEPT = {**KEPT, "is_kept": True}
 SCORES = {"accuracy": 4, "depth": 5, "teaching": 4, "grounding": 4, "issues": []}
-GOOD = {"objectives": MET, "promises": [KEPT], **SCORES}
+GOOD = {"objectives": MET, "promises": [KEPT] * 3, **SCORES}
 ISSUE = {"location": "cell 1", "problem": "wrong", "fix": "correct it", "severity": "blocker"}
 
 
@@ -29,7 +32,7 @@ class Model:
         self.system = self.prompt = ""
 
     async def ask(self, system: str, user: str, schema: Any, max_output_tokens: int) -> Any:
-        assert schema is ReviewAnswer
+        assert issubclass(schema, ReviewAnswer)
         self.system, self.prompt = system, user
         return schema.model_validate(self.answer)
 
@@ -97,9 +100,41 @@ async def test_conflicting_answers_on_one_objective_do_not_pass() -> None:
 async def test_a_broken_promise_fails_with_its_location() -> None:
     """AC-20."""
     broken = {**KEPT, "promise": "no job is lost", "location": "cell 7", "is_kept": False}
-    report = await run(Model(promises=[KEPT, broken]))
+    report = await run(Model(promises=[KEPT, KEPT, broken]))
     assert not report.passed and report.issues[0].location == "cell 7"
     assert "no job is lost" in report.issues[0].problem
+
+
+async def test_a_repair_is_not_rejected_for_a_promise_it_did_not_touch() -> None:
+    """SPEC-004: an old cell that oversells is reported, but does not stop the fix."""
+    old = {**KEPT, "location": "cell 1", "is_kept": False, "is_new": False}
+    report = await run(Model(promises=[old]), cells("old = 1", "new = 2"), cells("old = 1"))
+    assert report.passed and report.issues[0].severity == "minor"
+    new = {**old, "is_new": True}
+    report = await run(Model(promises=[new]), cells("old = 1", "new = 2"), cells("old = 1"))
+    assert not report.passed
+
+
+async def test_nothing_in_a_new_lesson_counts_as_old() -> None:
+    broken = {**KEPT, "is_kept": False, "is_new": False}
+    assert not (await run(Model(promises=[KEPT, KEPT, broken]))).passed
+
+
+async def test_a_new_lesson_needs_promises_checked_but_a_small_edit_may_make_none() -> None:
+    with pytest.raises(ValidationError):
+        await run(Model(promises=[]))
+    assert (await run(Model(promises=[]), cells("a = 1", "b = 2"), cells("a = 1"))).passed
+
+
+async def test_the_reviewer_is_not_asked_what_it_cannot_see() -> None:
+    """SPEC-004: it never gets the old lesson, so it cannot judge what stayed the same."""
+    order = placed(Operation.DEEPEN)
+    goals = ("Implement BM25", KEEP_THE_REST)
+    order = order.model_copy(update={"order": order.order.model_copy(update={"objectives": goals})})
+    model = Model(objectives=[MET[0]], promises=[])
+    old = cells("old = 1")
+    report = await review(model, order, draft(cells("old = 1", "new = 2")), notes(), old)
+    assert report.passed and KEEP_THE_REST not in model.prompt
 
 
 async def test_the_reviewer_knows_its_knowledge_is_old() -> None:

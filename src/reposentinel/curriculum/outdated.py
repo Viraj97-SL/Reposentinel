@@ -332,6 +332,10 @@ def rank(
     return tuple(Candidate(path=path, findings=tuple(found)) for path, found in ordered)
 
 
+# For the author. The reviewer never sees the old lesson, so it is not asked about this.
+KEEP_THE_REST = "Keep every cell that is not named here unchanged"
+
+
 def _severity_rank(finding: Finding, today: date) -> int:
     """A scheduled shutdown that has happened is broken."""
     passed = finding.effective is not None and finding.effective <= today
@@ -371,7 +375,7 @@ def _objectives(findings: Sequence[Finding]) -> tuple[str, ...]:
     # One place is kept for the closing objective.
     size = -(-len(lines) // (_MAX_OBJECTIVES - 1))
     joined = ["; ".join(lines[i : i + size]) for i in range(0, len(lines), size)]
-    return (*joined, "Keep every cell that is not named here unchanged")
+    return (*joined, KEEP_THE_REST)
 
 
 def remaining(
