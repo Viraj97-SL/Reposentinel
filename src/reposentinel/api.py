@@ -17,8 +17,9 @@ from typing import Annotated, Any
 from urllib.parse import parse_qs
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from starlette.middleware.base import RequestResponseEndpoint
 
 from reposentinel.config.settings import get_settings
 from reposentinel.schemas.core import ApprovalStatus
@@ -78,7 +79,11 @@ def _client_key(request: Request) -> str:
     except ValueError:
         return "unknown"
     # One IPv6 customer controls a whole /64.
-    return str(ipaddress.ip_network((address, 64), strict=False)) if address.version == 6 else str(address)
+    return (
+        str(ipaddress.ip_network((address, 64), strict=False))
+        if address.version == 6
+        else str(address)
+    )
 
 
 rate_limiter = RateLimiter(_RATE_LIMIT, _RATE_WINDOW_SECONDS)
@@ -110,7 +115,7 @@ app = FastAPI(
 
 
 @app.middleware("http")
-async def _harden(request: Request, call_next):
+async def _harden(request: Request, call_next: RequestResponseEndpoint) -> Response:
     if rate_limiter.allow(_client_key(request)):
         response = await call_next(request)
     else:
@@ -130,6 +135,7 @@ async def _unhandled(_request: Request, exc: Exception) -> JSONResponse:
 # ---------------------------------------------------------------------------
 # Dependencies
 # ---------------------------------------------------------------------------
+
 
 # One store (= one connection) per request. A module-level store shared by
 # FastAPI's worker threads let one request close another's connection
@@ -159,7 +165,9 @@ def require_auth(
     expected = get_settings().api_auth_token
     if not expected:
         # Fail closed: forgetting to configure a token must not mean "public".
-        raise HTTPException(status_code=503, detail="Monitoring API disabled: API_AUTH_TOKEN not set")
+        raise HTTPException(
+            status_code=503, detail="Monitoring API disabled: API_AUTH_TOKEN not set"
+        )
     supplied = credentials.credentials if credentials else ""
     if not secrets.compare_digest(supplied.encode(), expected.encode()):
         raise HTTPException(
@@ -180,6 +188,7 @@ def _jsonable(row: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # Approval flow
 # ---------------------------------------------------------------------------
+
 
 def _run_publish(run_id: str) -> None:
     """Load saved validation data for *run_id* and run only the publisher step."""
@@ -259,6 +268,7 @@ def record_decision(
 # ---------------------------------------------------------------------------
 # Monitoring
 # ---------------------------------------------------------------------------
+
 
 @app.get("/health")
 def health(store: Store) -> dict[str, Any]:

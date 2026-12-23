@@ -51,7 +51,8 @@ class EmailGateway:
         change_count = summary.get("change_count", 0)
         date_str = datetime.utcnow().strftime("%Y-%m-%d")
         highlights_html = "".join(
-            f"<li>{escape(str(h))}</li>" for h in summary.get("highlights", ["No highlights available."])
+            f"<li>{escape(str(h))}</li>"
+            for h in summary.get("highlights", ["No highlights available."])
         )
 
         files_html = "".join(f"<li><code>{escape(p)}</code></li>" for p in summary.get("files", []))
@@ -132,9 +133,7 @@ class EmailGateway:
 
         change_count = summary.get("change_count", 0)
         date_str = datetime.utcnow().strftime("%Y-%m-%d")
-        subject = (
-            f"[RepoSentinel] Weekly Update Proposal — {date_str} — {change_count} changes"
-        )
+        subject = f"[RepoSentinel] Weekly Update Proposal — {date_str} — {change_count} changes"
 
         html_body = self._build_html_body(
             run_id, summary, approve_token, reject_token, quality_score
@@ -177,7 +176,9 @@ class EmailGateway:
         """Advance notice of something that will break a future run."""
         items = "".join(f"<li>{escape(redact(line))}</li>" for line in lines)
         try:
-            self._send_html(f"[RepoSentinel] ⚠️ {title}", f"<h3>{escape(title)}</h3><ul>{items}</ul>")
+            self._send_html(
+                f"[RepoSentinel] ⚠️ {title}", f"<h3>{escape(title)}</h3><ul>{items}</ul>"
+            )
         except Exception as exc:
             log.error("email_gateway.warning_notify_failed", error=str(exc))
 

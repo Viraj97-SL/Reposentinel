@@ -26,10 +26,16 @@ OK = "https://ok.example/page"
 
 
 class TestRedact:
-    @pytest.mark.parametrize("secret", [
-        "github_pat_" + "a1B2" * 10, "ghp_" + "a" * 36, "AIza" + "x" * 35, "AQ." + "x" * 40,
-        "tvly-dev-" + "x" * 20,
-    ])
+    @pytest.mark.parametrize(
+        "secret",
+        [
+            "github_pat_" + "a1B2" * 10,
+            "ghp_" + "a" * 36,
+            "AIza" + "x" * 35,
+            "AQ." + "x" * 40,
+            "tvly-dev-" + "x" * 20,
+        ],
+    )
     def test_masks_known_key_shapes(self, secret):
         assert secret not in redact(f"failed with {secret} oops")
 
@@ -41,9 +47,14 @@ class TestRedact:
     def test_nested_values(self):
         assert "hunter2" not in str(redact_value({"a": ["x://u:hunter2@h", {"b": ("ok", 1)}]}))
 
-    @pytest.mark.parametrize("text", [
-        "redis://:hunter2@h/0", "postgresql://u:hun@ter2@h/x", "password=hunter2",
-    ])
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "redis://:hunter2@h/0",
+            "postgresql://u:hun@ter2@h/x",
+            "password=hunter2",
+        ],
+    )
     def test_masks_passwords(self, text):
         assert "ter2" not in redact(text)
 
@@ -71,39 +82,42 @@ class TestRedact:
 
 
 class TestSanitiseMarkdown:
-    @pytest.mark.parametrize("payload", [
-        "[click](https://evil.example/x)",
-        "![img](https://evil.example/track.png)",
-        "[![badge](https://ok.example/page)](https://evil.example/x)",
-        "see https://evil.example/x now",
-        "(https://evil.example/x)",
-        "visit www.evil.example today",
-        "<https://evil.example/x>",
-        "[ref]: https://evil.example/x",
-        '<a href="https://evil.example/x">hi</a>',
-        "<!-- hidden evil.example instructions -->",
-        "<script>fetch('https://evil.example')</script>",
-        "[x](javascript:alert('evil.example'))",
-        "\\`[x](https://evil.example/x)\\`",
-        "[x](//evil.example/x)",
-        # Payloads found by the security review that defeated regexes alone
-        "[x](https&#58;//evil.example/x)",
-        "![t](https&colon;//evil.example/p.png)",
-        "[x](https\\://evil.example/x)",
-        "[x](/\\evil.example/x)",
-        '<a title="<" href="https://evil.example/x">docs</a>',
-        '<img alt="<" src="https://evil.example/p.png">',
-        "~~~\n```\n~~~\n\n<a href='https://evil.example/x'>docs</a> [y](https://evil.example/y)\n\n```\nq\n```",
-        "Use ```\n\n[y](https://evil.example/y) <script>alert(1)</script>\n\nand ``` here",
-        "``` a`b\n\n[y](https://evil.example/y)\n\n```\nq\n```",
-        "<a x=\"`\" href=\"https://evil.example/x\">d</a>`",
-        "> [a]: //evil.example/x\n\n[click][a]",
-        "See HTTPS://evil.example/x now",
-        "_https://evil.example/x_",
-        "| a |\n|---|\n| [x](https&#58;//evil.example/x) |",
-        "- item\n  - [x](https&#58;//evil.example/x)",
-        "```mermaid\nclick A 'https://evil.example/x'\n```",
-    ])
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            "[click](https://evil.example/x)",
+            "![img](https://evil.example/track.png)",
+            "[![badge](https://ok.example/page)](https://evil.example/x)",
+            "see https://evil.example/x now",
+            "(https://evil.example/x)",
+            "visit www.evil.example today",
+            "<https://evil.example/x>",
+            "[ref]: https://evil.example/x",
+            '<a href="https://evil.example/x">hi</a>',
+            "<!-- hidden evil.example instructions -->",
+            "<script>fetch('https://evil.example')</script>",
+            "[x](javascript:alert('evil.example'))",
+            "\\`[x](https://evil.example/x)\\`",
+            "[x](//evil.example/x)",
+            # Payloads found by the security review that defeated regexes alone
+            "[x](https&#58;//evil.example/x)",
+            "![t](https&colon;//evil.example/p.png)",
+            "[x](https\\://evil.example/x)",
+            "[x](/\\evil.example/x)",
+            '<a title="<" href="https://evil.example/x">docs</a>',
+            '<img alt="<" src="https://evil.example/p.png">',
+            "~~~\n```\n~~~\n\n<a href='https://evil.example/x'>docs</a> [y](https://evil.example/y)\n\n```\nq\n```",
+            "Use ```\n\n[y](https://evil.example/y) <script>alert(1)</script>\n\nand ``` here",
+            "``` a`b\n\n[y](https://evil.example/y)\n\n```\nq\n```",
+            '<a x="`" href="https://evil.example/x">d</a>`',
+            "> [a]: //evil.example/x\n\n[click][a]",
+            "See HTTPS://evil.example/x now",
+            "_https://evil.example/x_",
+            "| a |\n|---|\n| [x](https&#58;//evil.example/x) |",
+            "- item\n  - [x](https&#58;//evil.example/x)",
+            "```mermaid\nclick A 'https://evil.example/x'\n```",
+        ],
+    )
     def test_removes_unknown_links_and_active_content(self, payload):
         cleaned, _ = sanitise_markdown(f"# T\n\n{payload}\n\nbody", {OK})
         # Leftovers may survive only as inert code or unused definitions.
@@ -139,10 +153,22 @@ class TestSanitiseMarkdown:
 
 
 class TestPaths:
-    @pytest.mark.parametrize("path", [
-        ".github/workflows/x.md", "../x.md", "/etc/x.md", "docs/../../x.md", "docs/x.yml", "a\\b.md",
-        "docs//x.md", "", "docs/x.py", "docs/.hidden.md", "docs/x\n.md",
-    ])
+    @pytest.mark.parametrize(
+        "path",
+        [
+            ".github/workflows/x.md",
+            "../x.md",
+            "/etc/x.md",
+            "docs/../../x.md",
+            "docs/x.yml",
+            "a\\b.md",
+            "docs//x.md",
+            "",
+            "docs/x.py",
+            "docs/.hidden.md",
+            "docs/x\n.md",
+        ],
+    )
     def test_unsafe(self, path):
         assert not is_safe_target_path(path)
 
@@ -159,21 +185,36 @@ class TestUrlGuard:
     def _resolve(ip):
         async def fake(*_a, **_k):
             return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 0))]
+
         return fake
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("url", [
-        "http://postgres.railway.internal/", "http://localhost/", "http://127.0.0.1/",
-        "http://169.254.169.254/latest/meta-data", "http://10.0.0.5/", "http://[::1]/",
-        "http://224.0.0.1/", "http://[64:ff9b::a9fe:a9fe]/", "http://[oops", f"http://{'a' * 70}.example/",
-        "https://example.com:5432/", "ftp://example.com/", "http://user:pw@example.com/", "nonsense",
-    ])
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://postgres.railway.internal/",
+            "http://localhost/",
+            "http://127.0.0.1/",
+            "http://169.254.169.254/latest/meta-data",
+            "http://10.0.0.5/",
+            "http://[::1]/",
+            "http://224.0.0.1/",
+            "http://[64:ff9b::a9fe:a9fe]/",
+            "http://[oops",
+            f"http://{'a' * 70}.example/",
+            "https://example.com:5432/",
+            "ftp://example.com/",
+            "http://user:pw@example.com/",
+            "nonsense",
+        ],
+    )
     async def test_blocks(self, url):
         assert not await is_public_url(url)
 
     @pytest.mark.asyncio
     async def test_resolution_decides(self):
         import asyncio
+
         loop = asyncio.get_running_loop()
         with patch.object(loop, "getaddrinfo", self._resolve("93.184.216.34")):
             assert await is_public_url("https://example.com/")
@@ -185,9 +226,12 @@ class TestLlmOutput:
     def test_response_text_skips_thinking_parts(self):
         class R:
             content = [{"type": "thinking", "thinking": "hmm"}, {"type": "text", "text": "42"}]
+
         assert response_text(R()) == "42"
 
-    @pytest.mark.parametrize("raw", ['{"a": 1}', '```json\n{"a": 1}\n```', 'Sure!\n{"a": 1}\nDone.'])
+    @pytest.mark.parametrize(
+        "raw", ['{"a": 1}', '```json\n{"a": 1}\n```', 'Sure!\n{"a": 1}\nDone.']
+    )
     def test_parse_json_object(self, raw):
         assert parse_json_object(raw) == {"a": 1}
 
@@ -198,6 +242,7 @@ class TestLlmOutput:
     def test_truncation(self):
         class R:
             response_metadata = {"finish_reason": "MAX_TOKENS"}
+
         assert is_truncated(R())
         assert not is_truncated(object())
 

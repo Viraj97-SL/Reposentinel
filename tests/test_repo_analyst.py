@@ -29,6 +29,7 @@ class TestRepoAnalystAgent:
 
     def test_get_schema(self, agent):
         from reposentinel.schemas.core import RepoAnalystOutput
+
         assert agent.get_schema() is RepoAnalystOutput
 
     # ------------------------------------------------------------------
@@ -88,6 +89,7 @@ class TestRepoAnalystAgent:
         from datetime import datetime, timedelta
 
         from reposentinel.schemas.core import ContentItem
+
         mock_github_client.get_file_last_modified.return_value = (
             datetime.now(UTC) - timedelta(days=5)
         ).isoformat()
@@ -99,6 +101,7 @@ class TestRepoAnalystAgent:
         from datetime import datetime, timedelta
 
         from reposentinel.schemas.core import ContentItem
+
         mock_github_client.get_file_last_modified.return_value = (
             datetime.now(UTC) - timedelta(days=400)
         ).isoformat()
@@ -116,6 +119,7 @@ class TestRepoAnalystAgent:
             content='[{"topic": "Reinforcement Learning", "priority": "P2", "reason": "Not covered", "suggested_actions": ["add_topic"]}]'
         )
         from reposentinel.schemas.core import ContentItem
+
         inventory = [ContentItem(path="README.md", file_type="markdown", topics=[])]
         gaps = await agent._identify_gaps(inventory)
         assert len(gaps) == 1
@@ -158,20 +162,34 @@ class TestRepoAnalystAgent:
         assert [g.priority for g in gaps] == [Priority.P2, Priority.P1]
 
     def test_plan_has_one_action_per_file(self, agent):
-        gap = GapItem(topic="RL", priority=Priority.P1, reason="r", suggested_actions=["add", "update", "project"])
+        gap = GapItem(
+            topic="RL",
+            priority=Priority.P1,
+            reason="r",
+            suggested_actions=["add", "update", "project"],
+        )
         assert len(agent._generate_improvement_plan([gap], inventory=[])) == 1
 
     def test_plan_uses_clean_paths_but_keeps_legacy_files(self, agent):
-        gap = GapItem(topic="NLP", subtopic="RAG (Retrieval-Augmented Generation)", priority=Priority.P1, reason="r")
+        gap = GapItem(
+            topic="NLP",
+            subtopic="RAG (Retrieval-Augmented Generation)",
+            priority=Priority.P1,
+            reason="r",
+        )
         other = ContentItem(path="docs/nlp/README.md", file_type="markdown")
-        legacy = ContentItem(path="docs/nlp/rag_(retrieval-augmented_generation).md", file_type="markdown")
+        legacy = ContentItem(
+            path="docs/nlp/rag_(retrieval-augmented_generation).md", file_type="markdown"
+        )
         fresh = agent._generate_improvement_plan([gap], [other])
         kept = agent._generate_improvement_plan([gap], [other, legacy])
         assert fresh[0].target_path == "docs/nlp/rag_retrieval_augmented_generation.md"
         assert kept[0].target_path == legacy.path
 
     def test_plan_cannot_escape_the_docs_tree(self, agent):
-        gap = GapItem(topic="../../.github/workflows", subtopic="../x.yml", priority=Priority.P0, reason="r")
+        gap = GapItem(
+            topic="../../.github/workflows", subtopic="../x.yml", priority=Priority.P0, reason="r"
+        )
         path = agent._generate_improvement_plan([gap], [])[0].target_path
         assert path.startswith("docs/") and ".." not in path and ".github" not in path
 
@@ -181,6 +199,7 @@ class TestRepoAnalystAgent:
 
     def test_improvement_plan_ordering(self, agent):
         from reposentinel.schemas.core import GapItem
+
         gaps = [
             GapItem(topic="B", priority=Priority.P2, reason="r"),
             GapItem(topic="A", priority=Priority.P0, reason="r"),

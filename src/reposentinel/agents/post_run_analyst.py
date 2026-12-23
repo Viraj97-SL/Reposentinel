@@ -6,6 +6,7 @@ import json
 import time
 from typing import Any
 
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
 
@@ -146,7 +147,9 @@ class PostRunAnalystAgent(BaseAgent):
             f"QA decision: {decision}, quality score: {quality}",
             f"Files generated: {files}, PR: {pr_url or 'none'}",
             f"Total tokens: {total_tokens}",
-            f"Slowest agent: {slowest} ({agent_timings.get(slowest, 0)}ms)" if agent_timings else "",
+            f"Slowest agent: {slowest} ({agent_timings.get(slowest, 0)}ms)"
+            if agent_timings
+            else "",
             f"Planned strategies: {json.dumps(run_plan.get('strategies', []))}",
             f"Error: {error}" if error else "",
         ]
@@ -169,7 +172,9 @@ class PostRunAnalystAgent(BaseAgent):
             data.setdefault("anomalies", [])
             return data
         except ValueError as exc:
-            log.warning("post_run_analyst.analysis_parse_failed", error=str(exc), raw_head=raw[:300])
+            log.warning(
+                "post_run_analyst.analysis_parse_failed", error=str(exc), raw_head=raw[:300]
+            )
             self._last_parse_failed = True
             return self._default_analysis(vdata, total_tokens, error)
 
@@ -180,8 +185,14 @@ class PostRunAnalystAgent(BaseAgent):
         error: str | None,
     ) -> dict[str, Any]:
         quality = vdata.get("quality_score", 0.0)
-        outcome = "failure" if error else ("success" if quality >= self._s.quality_threshold else "partial")
-        efficiency = "high" if total_tokens < 50_000 else ("medium" if total_tokens < 100_000 else "low")
+        outcome = (
+            "failure"
+            if error
+            else ("success" if quality >= self._s.quality_threshold else "partial")
+        )
+        efficiency = (
+            "high" if total_tokens < 50_000 else ("medium" if total_tokens < 100_000 else "low")
+        )
         return {
             "performance_summary": {
                 "quality_score": quality,
@@ -194,5 +205,5 @@ class PostRunAnalystAgent(BaseAgent):
             "anomalies": [error] if error else [],
         }
 
-    def _build_llm(self):
+    def _build_llm(self) -> BaseChatModel:
         return build_chat_llm(self._s, json_mode=True)

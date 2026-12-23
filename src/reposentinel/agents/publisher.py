@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import time
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -55,7 +56,7 @@ class PublisherAgent(BaseAgent):
         t0 = time.monotonic()
 
         generated_files: dict[str, str] = context.payload.get("generated_files", {})
-        change_manifest: list[dict] = context.payload.get("change_manifest", [])
+        change_manifest: list[dict[str, Any]] = context.payload.get("change_manifest", [])
         quality_score: float = context.payload.get("quality_score", 0.0)
 
         # Last line of defence before the write token is used.
@@ -85,9 +86,7 @@ class PublisherAgent(BaseAgent):
 
         # 3. Open Pull Request
         pr_title = f"[RepoSentinel] Weekly content update — {date_str}"
-        pr_body = self._build_pr_body(
-            context.run_id, change_manifest, quality_score, date_str
-        )
+        pr_body = self._build_pr_body(context.run_id, change_manifest, quality_score, date_str)
         pr_url = self._gh.create_pull_request(
             title=pr_title,
             body=pr_body,
@@ -126,7 +125,7 @@ class PublisherAgent(BaseAgent):
     def _build_pr_body(
         self,
         run_id: str,
-        change_manifest: list[dict],
+        change_manifest: list[dict[str, Any]],
         quality_score: float,
         date_str: str,
     ) -> str:

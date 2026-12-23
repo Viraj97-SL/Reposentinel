@@ -42,6 +42,7 @@ class TestQAValidatorAgent:
 
     def test_get_schema(self, agent):
         from reposentinel.schemas.core import QAValidatorOutput
+
         assert agent.get_schema() is QAValidatorOutput
 
     @pytest.mark.asyncio
@@ -231,7 +232,9 @@ class TestQAValidatorAgent:
     @pytest.mark.asyncio
     async def test_check_links_guards_every_redirect_hop(self, agent):
         """A public URL must not be able to bounce us into the private network."""
-        redirect = MagicMock(status_code=302, headers={"location": "http://postgres.railway.internal/"})
+        redirect = MagicMock(
+            status_code=302, headers={"location": "http://postgres.railway.internal/"}
+        )
         client = self._client([redirect])
         guard = AsyncMock(side_effect=[True, False])
         with (
@@ -252,7 +255,9 @@ class TestQAValidatorAgent:
         assert "too many redirects" in dead[0]
 
     @pytest.mark.asyncio
-    async def test_execute_removes_gone_links_but_keeps_text(self, agent, context_with_files, mock_llm):
+    async def test_execute_removes_gone_links_but_keeps_text(
+        self, agent, context_with_files, mock_llm
+    ):
         mock_llm.ainvoke.return_value = MagicMock(content="90", usage_metadata=None)
         url = "https://example.com/deep-learning-pytorch"
         with patch.object(agent, "_check_links", AsyncMock(return_value=(False, [f"{url} (404)"]))):
@@ -285,10 +290,13 @@ class TestQAValidatorAgent:
 
     def test_quality_score_ignores_skipped_checks(self, agent):
         from reposentinel.schemas.core import FileValidationResult, ValidationCheck
+
         checks = [
             ValidationCheck(check_name="formatting", passed=True, severity="info"),
             ValidationCheck(check_name="link_validity", passed=False, severity="error"),
-            ValidationCheck(check_name="completeness", passed=False, severity="warning", skipped=True),
+            ValidationCheck(
+                check_name="completeness", passed=False, severity="warning", skipped=True
+            ),
         ]
         score = agent._compute_quality_score(
             [FileValidationResult(file_path="f.md", checks=checks, passed=False)]
@@ -301,6 +309,7 @@ class TestQAValidatorAgent:
 
     def test_quality_score_all_pass(self, agent):
         from reposentinel.schemas.core import FileValidationResult, ValidationCheck
+
         results = [
             FileValidationResult(
                 file_path="f.md",
@@ -319,6 +328,7 @@ class TestQAValidatorAgent:
 
     def test_quality_score_all_fail(self, agent):
         from reposentinel.schemas.core import FileValidationResult, ValidationCheck
+
         results = [
             FileValidationResult(
                 file_path="f.md",
@@ -348,7 +358,9 @@ class TestQAValidatorAgent:
 
         with (
             patch.object(agent, "_check_links", AsyncMock(return_value=(True, []))),
-            patch.object(agent, "_check_completeness", AsyncMock(return_value=(True, "Coverage 90%"))),
+            patch.object(
+                agent, "_check_completeness", AsyncMock(return_value=(True, "Coverage 90%"))
+            ),
         ):
             output = await agent.execute(context_with_files)
 
@@ -362,7 +374,9 @@ class TestQAValidatorAgent:
     async def test_execute_fail_decision_below_threshold(self, settings, mock_llm):
         """Force a FAIL by setting a very high threshold."""
         settings.quality_threshold = 100  # impossible to pass
-        with patch("reposentinel.services.llm_factory.ChatGoogleGenerativeAI", return_value=mock_llm):
+        with patch(
+            "reposentinel.services.llm_factory.ChatGoogleGenerativeAI", return_value=mock_llm
+        ):
             agent = QAValidatorAgent(settings=settings)
             agent._llm = mock_llm
 
@@ -377,8 +391,12 @@ class TestQAValidatorAgent:
             },
         )
         with (
-            patch.object(agent, "_check_links", AsyncMock(return_value=(False, ["https://dead.com (404)"]))),
-            patch.object(agent, "_check_completeness", AsyncMock(return_value=(False, "Coverage 10%"))),
+            patch.object(
+                agent, "_check_links", AsyncMock(return_value=(False, ["https://dead.com (404)"]))
+            ),
+            patch.object(
+                agent, "_check_completeness", AsyncMock(return_value=(False, "Coverage 10%"))
+            ),
         ):
             output = await agent.execute(ctx)
 

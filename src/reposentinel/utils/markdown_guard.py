@@ -49,7 +49,8 @@ def is_external(url: str) -> bool:
 
 def _html_is_known(html: str, existing_lines: set[str]) -> bool:
     return all(
-        line.strip() in existing_lines or not re.search(r"[<>=]", line) for line in html.splitlines()
+        line.strip() in existing_lines or not re.search(r"[<>=]", line)
+        for line in html.splitlines()
     )
 
 

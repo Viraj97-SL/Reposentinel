@@ -1,0 +1,153 @@
+# Approved lesson folders. Nothing is written outside them except their index files.
+# Adding a folder here is the only way to let the pipeline use it.
+homes:
+- path: 01_Data_Scientist/beginner
+  purpose: Python, pandas, statistics, visualisation, EDA and SQL for new data scientists
+  level: beginner
+  format: notebook
+  numbered: true
+  index_files:
+  - 01_Data_Scientist/README.md
+  progress_section:
+  - 'Track 1: Data Scientist'
+  - Beginner
+- path: 01_Data_Scientist/intermediate
+  purpose: 'Classical machine learning: features, models, evaluation, ensembles and pipelines'
+  level: intermediate
+  format: notebook
+  numbered: true
+  index_files:
+  - 01_Data_Scientist/README.md
+  progress_section:
+  - 'Track 1: Data Scientist'
+  - Intermediate
+- path: 01_Data_Scientist/advanced
+  purpose: Deep learning, NLP, computer vision, time series, experiments, Bayesian and causal methods
+  level: advanced
+  format: notebook
+  numbered: true
+  index_files:
+  - 01_Data_Scientist/README.md
+  progress_section:
+  - 'Track 1: Data Scientist'
+  - Advanced
+- path: 02_ML_Engineer/beginner
+  purpose: Software engineering, Git, Docker, APIs and a first deployed model
+  level: beginner
+  format: notebook
+  numbered: true
+  index_files:
+  - 02_ML_Engineer/README.md
+  progress_section:
+  - 'Track 2: ML Engineer'
+  - Beginner
+- path: 02_ML_Engineer/intermediate
+  purpose: 'MLOps: tracking, data versioning, orchestration, serving, monitoring, data quality and CI/CD'
+  level: intermediate
+  format: notebook
+  numbered: true
+  index_files:
+  - 02_ML_Engineer/README.md
+  progress_section:
+  - 'Track 2: ML Engineer'
+  - Intermediate
+- path: 02_ML_Engineer/advanced
+  purpose: Distributed training, Kubernetes, ML and cloud platforms, feature stores and inference speed
+  level: advanced
+  format: notebook
+  numbered: true
+  index_files:
+  - 02_ML_Engineer/README.md
+  progress_section:
+  - 'Track 2: ML Engineer'
+  - Advanced
+- path: 03_AI_Engineer/beginner
+  purpose: LLM APIs, prompting, chatbots, basic RAG and a first deployed AI app
+  level: beginner
+  format: notebook
+  numbered: true
+  index_files:
+  - 03_AI_Engineer/README.md
+  progress_section:
+  - 'Track 3: AI Engineer'
+  - Beginner
+- path: 03_AI_Engineer/intermediate
+  purpose: Advanced RAG, vector databases, agents, tool use, evaluation and production AI
+  level: intermediate
+  format: notebook
+  numbered: true
+  index_files:
+  - 03_AI_Engineer/README.md
+  progress_section:
+  - 'Track 3: AI Engineer'
+  - Intermediate
+- path: 03_AI_Engineer/advanced
+  purpose: Fine-tuning, multi-agent systems, safety, graph retrieval, advanced evaluation and reasoning models
+  level: advanced
+  format: notebook
+  numbered: true
+  index_files:
+  - 03_AI_Engineer/README.md
+  progress_section:
+  - 'Track 3: AI Engineer'
+  - Advanced
+- path: 04_Foundations/mathematics
+  purpose: Linear algebra, calculus, probability and information theory
+  level: all
+  format: notebook
+  numbered: true
+  index_files:
+  - 04_Foundations/mathematics/README.md
+  progress_section:
+  - Foundations (Recommended for All Tracks)
+  - Mathematics
+- path: 04_Foundations/statistics
+  purpose: Descriptive statistics, distributions, tests, regression and experiment design
+  level: all
+  format: notebook
+  numbered: true
+  index_files:
+  - 04_Foundations/statistics/README.md
+  progress_section:
+  - Foundations (Recommended for All Tracks)
+  - Statistics
+- path: 05_Hands_On_Labs/notebooks
+  purpose: Guided labs that build one working thing from start to finish
+  level: all
+  format: notebook
+  numbered: true
+  index_files:
+  - 05_Hands_On_Labs/README.md
+  progress_section:
+  - Hands-On Labs
+  - Notebooks
+- path: 06_Interview_Prep/ai_engineer
+  purpose: AI Engineer interview questions and coding practice
+  level: all
+  format: notebook
+  numbered: true
+  index_files:
+  - 06_Interview_Prep/ai_engineer/README.md
+  progress_section:
+  - Interview Prep
+  - AI Engineer
+- path: 06_Interview_Prep/ml_engineer
+  purpose: ML Engineer interview questions and coding practice
+  level: all
+  format: notebook
+  numbered: true
+  index_files:
+  - 06_Interview_Prep/ml_engineer/README.md
+  progress_section:
+  - Interview Prep
+  - ML Engineer
+- path: 11_Recent_Topics/paper_digests
+  purpose: Short digests of one recent paper or protocol
+  level: all
+  format: markdown
+  numbered: false
+  index_files:
+  - 11_Recent_Topics/paper_digests/README.md
+  progress_section:
+  - Recent Topics (11_Recent_Topics)
+  - Paper Digests

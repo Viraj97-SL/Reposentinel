@@ -6,6 +6,8 @@ Format: Keep a Changelog. Versioning: SemVer.
 - Spec-driven project kit: CLAUDE.md, slash commands, spec, ADR, threat model, test strategy and PR templates.
 - Failure emails for startup and publishing errors, a Gemini key check, and a GitHub token expiry warning.
 ### Changed
+- CI now also checks formatting, strict typing and leaked secrets.
+- `orchestrator.py` split into smaller modules, with no behaviour change.
 - Default model is `gemini-3.8-flash`; `gemini-2.5-pro` was retired.
 - Monitoring endpoints need `API_AUTH_TOKEN`.
 ### Fixed

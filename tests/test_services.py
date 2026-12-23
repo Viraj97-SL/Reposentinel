@@ -13,6 +13,7 @@ from reposentinel.schemas.core import ApprovalStatus, PipelineStatus
 # StateStore tests
 # ---------------------------------------------------------------------------
 
+
 class TestStateStore:
     """Test StateStore using an in-memory mock psycopg2 connection."""
 
@@ -32,6 +33,7 @@ class TestStateStore:
     def store(self, mock_conn):
         with patch("psycopg2.connect", return_value=mock_conn):
             from reposentinel.services.state_store import StateStore
+
             s = StateStore("postgresql://fake/test")
             s.connect()
             return s
@@ -45,6 +47,7 @@ class TestStateStore:
 
     def test_update_run_status_calls_update(self, store, mock_conn):
         from reposentinel.schemas.core import PipelineStatus
+
         store.update_run_status("run-001", PipelineStatus.ANALYZING, "repo_analyst")
         cursor = mock_conn.cursor.return_value
         sql = cursor.execute.call_args[0][0]
@@ -84,7 +87,9 @@ class TestStateStore:
 
     def test_raw_token_never_reaches_the_database(self, store, mock_conn):
         cursor = mock_conn.cursor.return_value
-        store.store_approval_token("run-1", "raw-secret", datetime.utcnow(), ApprovalStatus.APPROVED)
+        store.store_approval_token(
+            "run-1", "raw-secret", datetime.utcnow(), ApprovalStatus.APPROVED
+        )
         store.consume_approval_token("raw-secret", ApprovalStatus.APPROVED)
         assert "raw-secret" not in str(cursor.execute.call_args_list)
 
@@ -93,7 +98,10 @@ class TestStateStore:
         assert "ghp_a" not in str(mock_conn.cursor.return_value.execute.call_args_list)
 
     def test_get_run_returns_row_as_dict(self, store, mock_conn):
-        mock_conn.cursor.return_value.fetchone.return_value = {"run_id": "run-001", "status": "COMPLETED"}
+        mock_conn.cursor.return_value.fetchone.return_value = {
+            "run_id": "run-001",
+            "status": "COMPLETED",
+        }
         run = store.get_run("run-001")
         assert run == {"run_id": "run-001", "status": "COMPLETED"}
 
@@ -158,7 +166,10 @@ class TestStateStore:
         assert "degraded" in params
 
     def test_get_run_health_returns_row_as_dict(self, store, mock_conn):
-        mock_conn.cursor.return_value.fetchone.return_value = {"run_id": "run-001", "verdict": "healthy"}
+        mock_conn.cursor.return_value.fetchone.return_value = {
+            "run_id": "run-001",
+            "verdict": "healthy",
+        }
         assert store.get_run_health("run-001") == {"run_id": "run-001", "verdict": "healthy"}
 
     def test_get_run_health_returns_none_when_missing(self, store, mock_conn):
@@ -183,6 +194,7 @@ class TestStateStore:
 # GitHubClient tests
 # ---------------------------------------------------------------------------
 
+
 class TestGitHubClient:
     @pytest.fixture()
     def mock_github(self):
@@ -194,6 +206,7 @@ class TestGitHubClient:
     @pytest.fixture()
     def client(self, mock_github):
         from reposentinel.services.github_client import GitHubClient
+
         return GitHubClient("fake-token", "https://github.com/test-owner/test-repo")
 
     def test_repo_name_parsed_correctly(self, client):
@@ -218,6 +231,7 @@ class TestGitHubClient:
 
     def test_get_file_content_returns_none_on_missing(self, client, mock_github):
         from github import UnknownObjectException
+
         mock_repo = MagicMock()
         mock_github.get_repo.return_value = mock_repo
         mock_repo.get_contents.side_effect = UnknownObjectException(404, {}, {})
@@ -257,6 +271,7 @@ class TestGitHubClient:
 
     def test_get_file_last_modified_returns_iso_date(self, client, mock_github):
         from datetime import datetime
+
         mock_repo = MagicMock()
         mock_github.get_repo.return_value = mock_repo
         commit = MagicMock()
@@ -274,6 +289,7 @@ class TestGitHubClient:
 
     def test_get_file_last_modified_returns_none_on_github_error(self, client, mock_github):
         from github import GithubException
+
         mock_repo = MagicMock()
         mock_github.get_repo.return_value = mock_repo
         mock_repo.get_commits.side_effect = GithubException(404, {}, {})
@@ -294,6 +310,7 @@ class TestGitHubClient:
 
     def test_create_or_update_file_creates_when_missing(self, client, mock_github):
         from github import UnknownObjectException
+
         mock_repo = MagicMock()
         mock_github.get_repo.return_value = mock_repo
         mock_repo.get_contents.side_effect = UnknownObjectException(404, {}, {})
@@ -305,6 +322,7 @@ class TestGitHubClient:
 
     def test_search_repositories_returns_items(self, client, mock_github):
         from datetime import datetime
+
         repo = MagicMock()
         repo.full_name = "awesome/repo"
         repo.html_url = "https://github.com/awesome/repo"
@@ -320,6 +338,7 @@ class TestGitHubClient:
 
     def test_search_repositories_returns_empty_on_error(self, client, mock_github):
         from github import GithubException
+
         mock_github.search_repositories.side_effect = GithubException(403, {}, {})
         results = client.search_repositories("deep learning")
         assert results == []
@@ -367,6 +386,7 @@ class TestGitHubClient:
 
     def test_get_repo_tree_raises_on_github_error(self, client, mock_github):
         from github import GithubException
+
         mock_repo = MagicMock()
         mock_github.get_repo.return_value = mock_repo
         mock_repo.get_git_tree.side_effect = GithubException(500, {}, {})
@@ -378,10 +398,12 @@ class TestGitHubClient:
 # EmailGateway tests
 # ---------------------------------------------------------------------------
 
+
 class TestEmailGateway:
     @pytest.fixture()
     def gateway(self, settings, mock_state_store):
         from reposentinel.services.email_gateway import EmailGateway
+
         return EmailGateway(settings=settings, state_store=mock_state_store)
 
     def test_generate_token_is_deterministic_shape(self, gateway):

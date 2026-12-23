@@ -91,7 +91,10 @@ class TestApproval:
         publish.assert_not_called()
 
     def test_post_oversized_body_returns_413(self, client):
-        assert client.post("/approve", data={"token": "a" * 5000, "action": "approve"}).status_code == 413
+        assert (
+            client.post("/approve", data={"token": "a" * 5000, "action": "approve"}).status_code
+            == 413
+        )
 
 
 class TestSecurity:
@@ -125,7 +128,9 @@ class TestSecurity:
     def test_rate_limit_is_per_client(self, client, store, monkeypatch):
         store.list_recent_runs.return_value = []
         monkeypatch.setattr(api_module, "rate_limiter", api_module.RateLimiter(2, 60))
-        codes = [client.get("/health", headers={"x-real-ip": "1.1.1.1"}).status_code for _ in range(3)]
+        codes = [
+            client.get("/health", headers={"x-real-ip": "1.1.1.1"}).status_code for _ in range(3)
+        ]
         assert codes == [200, 200, 429]
         assert client.get("/health", headers={"x-real-ip": "2.2.2.2"}).status_code == 200
 
@@ -133,6 +138,7 @@ class TestSecurity:
         def key(value):
             request = MagicMock(headers={"x-real-ip": value})
             return api_module._client_key(request)
+
         assert key("2001:db8:1:2::1") == key("2001:db8:1:2:ffff::9")
         assert key("x" * 5000) == key("garbage")
 
@@ -200,7 +206,8 @@ class TestMonitoring:
 def test_failed_publish_after_approval_is_reported(monkeypatch, settings):
     monkeypatch.setattr(api_module, "get_settings", lambda: settings)
     monkeypatch.setattr(
-        "reposentinel.agents.orchestrator.Orchestrator", MagicMock(side_effect=RuntimeError("dead PAT"))
+        "reposentinel.agents.orchestrator.Orchestrator",
+        MagicMock(side_effect=RuntimeError("dead PAT")),
     )
     report = MagicMock()
     monkeypatch.setattr(api_module, "report_publish_failure", report)

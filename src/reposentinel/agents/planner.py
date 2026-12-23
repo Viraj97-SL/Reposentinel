@@ -7,6 +7,7 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
 
@@ -178,12 +179,14 @@ class PlannerAgent(BaseAgent):
 
     def _default_plan(self, skip_topics: list[str]) -> dict[str, Any]:
         return {
-            "strategies": [{"type": "balanced", "description": "Cover new topics and refresh stale ones."}],
+            "strategies": [
+                {"type": "balanced", "description": "Cover new topics and refresh stale ones."}
+            ],
             "focus_areas": [],
             "skip_topics": skip_topics,
             "source_weights": {"tavily": 0.4, "arxiv": 0.3, "youtube": 0.15, "github": 0.15},
             "rationale": "Default balanced strategy.",
         }
 
-    def _build_llm(self):
+    def _build_llm(self) -> BaseChatModel:
         return build_chat_llm(self._s, json_mode=True)

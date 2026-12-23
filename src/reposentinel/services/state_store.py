@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from typing import Any
@@ -226,7 +227,7 @@ class StateStore:
         return self._conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)  # type: ignore[union-attr]
 
     @contextmanager
-    def _cursor_tx(self):
+    def _cursor_tx(self) -> Iterator[psycopg2.extensions.cursor]:
         """Yield a cursor; commit on clean exit, roll back on any exception.
 
         Without an explicit rollback, a single failed statement (e.g. a FK
@@ -238,7 +239,7 @@ class StateStore:
         cur = self._cursor()
         try:
             yield cur
-            self._conn.commit()
+            self._conn.commit()  # type: ignore[union-attr]  # _cursor() connected it
         except Exception:
             if self._conn and not self._conn.closed:
                 try:
@@ -285,7 +286,7 @@ class StateStore:
         error_log: str | None = None,
     ) -> None:
         fields = ["status = %s", "current_agent = %s"]
-        values: list = [status.value, current_agent]
+        values: list[str | None] = [status.value, current_agent]
         if status in (PipelineStatus.COMPLETED, PipelineStatus.FAILED, PipelineStatus.REJECTED):
             fields.append("completed_at = NOW()")
         if error_log is not None:
@@ -341,7 +342,15 @@ class StateStore:
         with self._cursor_tx() as cur:
             cur.execute(
                 sql,
-                (run_id, agent_name, input_hash, json.dumps(output), execution_time_ms, total_tokens, cost_usd),
+                (
+                    run_id,
+                    agent_name,
+                    input_hash,
+                    json.dumps(output),
+                    execution_time_ms,
+                    total_tokens,
+                    cost_usd,
+                ),
             )
 
     def get_agent_output(self, run_id: str, agent_name: str) -> dict[str, Any] | None:
@@ -440,7 +449,8 @@ class StateStore:
                 (row["run_id"],),
             )
         log.info("approval_token.consumed", run_id=row["run_id"], status=status.value)
-        return row["run_id"]
+        run_id: str = row["run_id"]
+        return run_id
 
     # ------------------------------------------------------------------
     # Content inventory cache

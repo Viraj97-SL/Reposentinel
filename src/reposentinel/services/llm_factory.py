@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_openai import ChatOpenAI
@@ -109,7 +110,7 @@ def build_chat_llm(
     max_output_tokens: int | None = None,
     temperature: float | None = None,
     json_mode: bool = False,
-):
+) -> BaseChatModel:
     """Build the configured chat model.
 
     Args:
@@ -120,7 +121,9 @@ def build_chat_llm(
         json_mode: ask Gemini for ``application/json`` output. Ignored for
             OpenAI, whose JSON mode cannot return a top-level array.
     """
-    resolved_tokens = max_output_tokens if max_output_tokens is not None else settings.max_tokens_per_call
+    resolved_tokens = (
+        max_output_tokens if max_output_tokens is not None else settings.max_tokens_per_call
+    )
     resolved_temp = temperature if temperature is not None else settings.temperature
 
     if settings.provider == "gemini":

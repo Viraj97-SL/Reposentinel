@@ -40,7 +40,10 @@ class TestBuildChatLlm:
             kwargs = MockLLM.call_args.kwargs
             assert kwargs["model"] == settings.model_name
             assert kwargs["temperature"] == settings.temperature
-            assert kwargs["max_output_tokens"] == settings.max_tokens_per_call + THINKING_HEADROOM_TOKENS
+            assert (
+                kwargs["max_output_tokens"]
+                == settings.max_tokens_per_call + THINKING_HEADROOM_TOKENS
+            )
             assert kwargs["google_api_key"] == settings.gemini_api_key
 
     def test_max_output_tokens_override(self, settings):
@@ -121,7 +124,9 @@ class TestExtractUsage:
 
     def test_unknown_model_gets_zero_cost_not_a_guess(self):
         usage = extract_usage(
-            MagicMock(usage_metadata={"input_tokens": 100, "output_tokens": 50, "total_tokens": 150}),
+            MagicMock(
+                usage_metadata={"input_tokens": 100, "output_tokens": 50, "total_tokens": 150}
+            ),
             "some-future-model-not-in-pricing-table",
         )
         assert usage.total_tokens == 150
@@ -130,7 +135,9 @@ class TestExtractUsage:
 
 class TestEstimateCost:
     def test_known_model_computes_nonzero_cost(self):
-        cost = estimate_cost("gemini-2.5-flash", prompt_tokens=1_000_000, completion_tokens=1_000_000)
+        cost = estimate_cost(
+            "gemini-2.5-flash", prompt_tokens=1_000_000, completion_tokens=1_000_000
+        )
         assert cost == pytest.approx(0.30 + 2.50)
 
     def test_unknown_model_returns_zero(self):

@@ -35,6 +35,7 @@ class TestContentScoutAgent:
 
     def test_get_schema(self, agent):
         from reposentinel.schemas.core import ContentScoutOutput
+
         assert agent.get_schema() is ContentScoutOutput
 
     @pytest.mark.asyncio
@@ -47,6 +48,7 @@ class TestContentScoutAgent:
 
     def test_build_queries_returns_multiple(self, agent, sample_improvement_plan):
         from reposentinel.schemas.core import ImprovementAction
+
         item = ImprovementAction(**sample_improvement_plan[0])
         queries = agent._build_queries(item)
         assert len(queries) >= 2
@@ -107,7 +109,9 @@ class TestContentScoutAgent:
         """Previously silent: no regex match on the response fell straight
         to the 0.5 fallback with no log line and no counter at all.
         """
-        mock_llm.ainvoke.return_value = MagicMock(content="I cannot provide scores for this content.")
+        mock_llm.ainvoke.return_value = MagicMock(
+            content="I cannot provide scores for this content."
+        )
         items = [DiscoveredItem(title="A", url="https://a.com", source="tavily", gap_topic="DL")]
         assert agent._last_parse_failures == 0
         scored = await agent._score_relevance(items)
@@ -126,7 +130,9 @@ class TestContentScoutAgent:
             usage_metadata={"input_tokens": 100, "output_tokens": 10, "total_tokens": 110},
         )
         items = [
-            DiscoveredItem(title=f"item{i}", url=f"https://a.com/{i}", source="tavily", gap_topic="DL")
+            DiscoveredItem(
+                title=f"item{i}", url=f"https://a.com/{i}", source="tavily", gap_topic="DL"
+            )
             for i in range(12)  # batch_size=10 -> forces 2 batches (10 + 2)
         ]
         await agent._score_relevance(items)
@@ -139,7 +145,9 @@ class TestContentScoutAgent:
             DiscoveredItem(title="B", url="https://b.com", source="arxiv", gap_topic="X"),
         ]
         filtered = [
-            DiscoveredItem(title="A", url="https://a.com", source="tavily", gap_topic="X", relevance_score=0.8),
+            DiscoveredItem(
+                title="A", url="https://a.com", source="tavily", gap_topic="X", relevance_score=0.8
+            ),
         ]
         stats = agent._compute_stats(raw, filtered)
         by_source = {s.source: s for s in stats}
@@ -186,15 +194,21 @@ class TestContentScoutAgent:
 
         with (
             patch.object(agent, "_search_tavily", AsyncMock(return_value=[])),
-            patch.object(agent, "_search_arxiv", AsyncMock(return_value=[
-                DiscoveredItem(
-                    title="DL Paper",
-                    url="https://arxiv.org/abs/test",
-                    source="arxiv",
-                    gap_topic="Deep Learning",
-                    relevance_score=0.9,
-                )
-            ])),
+            patch.object(
+                agent,
+                "_search_arxiv",
+                AsyncMock(
+                    return_value=[
+                        DiscoveredItem(
+                            title="DL Paper",
+                            url="https://arxiv.org/abs/test",
+                            source="arxiv",
+                            gap_topic="Deep Learning",
+                            relevance_score=0.9,
+                        )
+                    ]
+                ),
+            ),
             patch.object(agent, "_search_youtube", AsyncMock(return_value=[])),
             patch.object(agent, "_search_github", AsyncMock(return_value=[])),
         ):
