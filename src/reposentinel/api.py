@@ -23,6 +23,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 
 from reposentinel.config.settings import get_settings
 from reposentinel.schemas.core import ApprovalStatus
+from reposentinel.services.key_check import KEY_CHECK_WORKFLOW
 from reposentinel.services.memory_store import MemoryStore
 from reposentinel.services.startup_report import report_publish_failure
 from reposentinel.services.state_store import StateStore
@@ -270,15 +271,22 @@ def record_decision(
 # ---------------------------------------------------------------------------
 
 
+def _is_key_check(run: dict[str, Any]) -> bool:
+    snapshot = run.get("config_snapshot")
+    return isinstance(snapshot, dict) and snapshot.get("workflow") == KEY_CHECK_WORKFLOW
+
+
 @app.get("/health")
 def health(store: Store) -> dict[str, Any]:
     """Public liveness check: DB connectivity and last run status only."""
     try:
-        recent = store.list_recent_runs(limit=1)
+        recent = store.list_recent_runs(limit=10)
     except Exception as exc:
         log.error("api.health_db_unreachable", error=str(exc))
         raise HTTPException(status_code=503, detail="Database unreachable") from exc
-    return {"status": "ok", "last_run_status": recent[0]["status"] if recent else "no_runs"}
+    # A key check that passed on Wednesday must not hide a run that failed on Sunday.
+    runs = [r for r in recent if not _is_key_check(r)]
+    return {"status": "ok", "last_run_status": runs[0]["status"] if runs else "no_runs"}
 
 
 @app.get("/metrics", dependencies=_protected)

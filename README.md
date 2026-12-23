@@ -276,6 +276,7 @@ All settings are loaded from environment variables (or a `.env` file locally). C
 
 ```bash
 # Pipeline
+RUN_MODE=auto                # Wednesday: only check that every key works; other days: full run
 GLOBAL_TIMEOUT_MINUTES=45
 MAX_RETRIES=2
 QUALITY_THRESHOLD=75         # 0–100, files scoring below this trigger a retry
@@ -284,6 +285,8 @@ QUALITY_THRESHOLD=75         # 0–100, files scoring below this trigger a retry
 GITHUB_REPO_URL=https://github.com/your-org/your-learning-repo
 TARGET_BRANCH=main
 GITHUB_PAT=github_pat_...    # Fine-grained, target repo only: Contents + Pull requests (read/write)
+GITHUB_APP_ID=               # Better than a token, which expires: a GitHub App on the target repo only
+GITHUB_APP_PRIVATE_KEY=      # Used instead of GITHUB_PAT when both are set
 
 # Content search
 TAVILY_API_KEY=tvly-...
@@ -367,7 +370,7 @@ poetry run bandit -r src/ -ll
 poetry run pytest tests/ --cov=src/reposentinel --cov-fail-under=85
 ```
 
-There is currently no scheduled canary job checking external credentials (GitHub PAT, Tavily/YouTube/Gemini keys) ahead of the Sunday cron run — this was deliberately deferred. `services/preflight.py`'s `check_github_auth()` still fails the run immediately and loudly if the GitHub PAT is invalid, rather than surfacing as a stack trace three pipeline stages deep.
+Every Wednesday the job only checks the credentials: that GitHub would accept a branch and a pull request, that Gemini answers, that Tavily has credits left, and that YouTube, email and the database work. It emails only about problems. The Railway schedule must be `0 8 * * 0,3` for this to start.
 
 ---
 

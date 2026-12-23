@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from typing import Literal
+from urllib.parse import unquote, urlsplit
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_MIN_SECRET_LENGTH = 8
 
 
 class Settings(BaseSettings):
@@ -16,7 +19,8 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # Pipeline
+    # Pipeline. "auto" only checks the keys on a Wednesday, and runs on other days.
+    run_mode: Literal["auto", "run", "check"] = "auto"
     global_timeout_minutes: int = 45
     max_retries: int = 2
     quality_threshold: int = 75
@@ -29,6 +33,9 @@ class Settings(BaseSettings):
     github_repo_url: str = "https://github.com/yourusername/your-learning-repo"
     target_branch: str = "main"
     github_pat: str = Field(default="", repr=False)
+    # A GitHub App replaces the token, which expires (ADR-0003). Set both or neither.
+    github_app_id: str = ""
+    github_app_private_key: str = Field(default="", repr=False)
 
     # Search
     tavily_api_key: str = Field(default="", repr=False)
@@ -73,13 +80,27 @@ class Settings(BaseSettings):
         """Every configured credential, for exact-match log redaction."""
         return [
             self.github_pat,
+            self.github_app_private_key,
             self.tavily_api_key,
             self.youtube_api_key,
             self.smtp_password,
             self.gemini_api_key,
             self.openai_api_key,
             self.api_auth_token,
+            *self._database_passwords(),
         ]
+
+    def _database_passwords(self) -> set[str]:
+        """As written in the URL and decoded. Short ones are ordinary words in logs."""
+        try:
+            password = urlsplit(self.database_url).password or ""
+        except ValueError:
+            return set()
+        return {p for p in (password, unquote(password)) if len(p) > _MIN_SECRET_LENGTH}
+
+    @property
+    def uses_github_app(self) -> bool:
+        return bool(self.github_app_id and self.github_app_private_key)
 
     @property
     def github_repo_name(self) -> str:

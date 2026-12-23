@@ -159,6 +159,14 @@ class TestMonitoring:
         store.list_recent_runs.return_value = [{"status": "COMPLETED"}]
         assert client.get("/health").json() == {"status": "ok", "last_run_status": "COMPLETED"}
 
+    def test_health_skips_key_checks(self, client, store):
+        """SPEC-002: Wednesday's check must not hide Sunday's failure."""
+        store.list_recent_runs.return_value = [
+            {"status": "COMPLETED", "config_snapshot": {"workflow": "key-check"}},
+            {"status": "FAILED", "config_snapshot": {"model": "x"}},
+        ]
+        assert client.get("/health").json()["last_run_status"] == "FAILED"
+
     def test_health_no_runs(self, client, store):
         store.list_recent_runs.return_value = []
         assert client.get("/health").json()["last_run_status"] == "no_runs"

@@ -17,7 +17,7 @@ import asyncio
 import sys
 import traceback
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
 from reposentinel.agents.content_scout import ContentScoutAgent
 from reposentinel.agents.lesson_run import LessonRuns
@@ -34,7 +34,8 @@ from reposentinel.config.settings import get_settings
 from reposentinel.schemas.core import PipelineStatus
 from reposentinel.schemas.pipeline_state import PipelineState
 from reposentinel.services.email_gateway import EmailGateway
-from reposentinel.services.github_client import GitHubClient
+from reposentinel.services.github_client import connect
+from reposentinel.services.key_check import run_key_check
 from reposentinel.services.memory_store import MemoryStore
 from reposentinel.services.ml_scorer import MLScorer
 from reposentinel.services.preflight import (
@@ -55,6 +56,8 @@ from reposentinel.utils.redact import register_secrets
 
 log = get_logger(__name__)
 
+_WEDNESDAY = 2
+
 
 # ---------------------------------------------------------------------------
 # Orchestrator
@@ -74,7 +77,7 @@ class Orchestrator(PipelineGraph, PublishResume, LessonRuns):
             )
         self._store = StateStore(self._s.database_url)
         self._memory = MemoryStore(self._s.database_url)
-        self._gh = GitHubClient(self._s.github_pat, self._s.github_repo_url)
+        self._gh = connect(self._s)
         check_github_auth(self._gh)
         self._email = EmailGateway(self._s, self._store)
         self._ml_scorer = MLScorer(self._store)
@@ -203,11 +206,18 @@ class Orchestrator(PipelineGraph, PublishResume, LessonRuns):
 # ---------------------------------------------------------------------------
 
 
+def is_check_day(run_mode: str, now: datetime) -> bool:
+    """Wednesday starts only check the keys (SPEC-002, FR-1)."""
+    return run_mode == "check" or (run_mode == "auto" and now.weekday() == _WEDNESDAY)
+
+
 def main() -> int:
     """Run once; the exit code tells the scheduler whether it worked."""
     configure_logging()
     settings = get_settings()
     register_secrets(settings.secret_values())
+    if is_check_day(settings.run_mode, datetime.now(UTC)):
+        return 0 if run_key_check(settings) else 1
     try:
         orchestrator = Orchestrator()
         check_llm(settings)

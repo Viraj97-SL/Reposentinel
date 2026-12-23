@@ -62,8 +62,10 @@ def validate_settings(settings: Settings) -> PreflightReport:
     errors: list[str] = []
     warnings: list[str] = []
 
-    if not settings.github_pat:
-        errors.append("github_pat is empty — publishing will fail")
+    if bool(settings.github_app_id) != bool(settings.github_app_private_key):
+        errors.append("only one of github_app_id and github_app_private_key is set")
+    elif not settings.github_pat and not settings.uses_github_app:
+        errors.append("github_pat is empty and no GitHub App is set up — publishing will fail")
     if settings.github_repo_url == _PLACEHOLDER_REPO_URL:
         errors.append("github_repo_url is still the placeholder default")
     if settings.provider == "gemini" and not settings.gemini_api_key:
@@ -114,9 +116,10 @@ def check_github_auth(gh_client: GitHubClient) -> None:
     except GithubException as exc:
         raise RuntimeError(
             "Refusing to start — GitHub authentication failed "
-            f"({exc.status}): {exc.data}. The GITHUB_PAT is very likely "
+            f"({exc.status}): {exc.data}. With a GITHUB_PAT, it is very likely "
             "expired, revoked, or rotated without updating the deployment's "
-            "env var — generate a new PAT and update it."
+            "env var — generate a new PAT and update it. With a GitHub App, check that "
+            "it is installed on the repository and that its private key is current."
         ) from exc
 
 

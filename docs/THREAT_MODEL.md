@@ -2,7 +2,7 @@
 Covers the current pipeline and the SPEC-001 changes. "Built" means in the working tree and tested, not yet deployed.
 
 ## Assets
-GitHub token, Gemini, Tavily and YouTube keys, SMTP and database credentials, the integrity of the public learning repo, model budget, maintainer email address.
+GitHub App private key or token, Gemini, Tavily and YouTube keys, SMTP and database credentials, the integrity of the public learning repo, model budget, maintainer email address.
 
 ## Trust boundaries
 Internet to API; API and pipeline to Postgres; pipeline to Gemini; pipeline to web sources (untrusted); pipeline to GitHub; draft PR to GitHub Actions (untrusted code, new in SPEC-001).

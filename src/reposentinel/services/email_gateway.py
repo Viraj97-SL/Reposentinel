@@ -195,8 +195,8 @@ class EmailGateway:
             return False
         return True
 
-    def send_warning(self, title: str, lines: list[str]) -> None:
-        """Advance notice of something that will break a future run."""
+    def send_warning(self, title: str, lines: list[str]) -> bool:
+        """Advance notice of something that will break a future run. False if not sent."""
         items = "".join(f"<li>{escape(redact(line))}</li>" for line in lines)
         try:
             self._send_html(
@@ -204,6 +204,8 @@ class EmailGateway:
             )
         except Exception as exc:
             log.error("email_gateway.warning_notify_failed", error=str(exc))
+            return False
+        return True
 
     def send_degraded_notification(self, run_id: str, health: RunHealth) -> None:
         """Notify the repo owner that a run finished DEGRADED -- i.e. it
