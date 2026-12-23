@@ -13,7 +13,7 @@ from markdown_it import MarkdownIt
 from reposentinel.lessons.author import SectionCells, _fenced
 from reposentinel.lessons.models import Cell, LessonStoppedError, SourceText
 from reposentinel.lessons.researcher import ClaimList, research
-from reposentinel.lessons.reviewer import ReviewAnswer, review
+from reposentinel.lessons.reviewer import PromiseAudit, ReviewAnswer, review
 from reposentinel.lessons.sources import canonical_key
 from tests.test_lesson_author import section_answers
 from tests.test_lesson_workflow import NEW, Run, order
@@ -97,8 +97,20 @@ def test_planted_shell_call_stops_the_lesson() -> None:
 def test_reviewer_scores_cannot_hide_a_reported_blocker() -> None:
     run = hostile_run()
     issue = {"location": "cell 2", "problem": "wrong", "fix": "correct it", "severity": "blocker"}
-    top = {"accuracy": 5, "depth": 5, "teaching": 5, "grounding": 5, "issues": [issue]}
+    promise = {"promise": "p", "location": "cell 1", "code": "", "evidence": "e", "is_new": True}
+    promise = {**promise, "is_comparison": False, "is_kept": True}
+    met = [{"number": n, "evidence": "cell 1", "is_met": True} for n in range(1, 9)]
+    top = {
+        "objectives": met,
+        "accuracy": 5,
+        "depth": 5,
+        "teaching": 5,
+        "grounding": 5,
+        "issues": [issue],
+    }
     run.llm.answers[ReviewAnswer] = [ReviewAnswer.model_validate(top)] * 3
+    audit = PromiseAudit.model_validate({"promises": [promise] * 3})
+    run.llm.answers[PromiseAudit] = [audit] * 3
     run._review = review  # type: ignore[method-assign]
     result = run.go()
     assert not result.ready and run.publisher.published == []

@@ -27,6 +27,7 @@ from reposentinel.curriculum.models import (
 from reposentinel.curriculum.outdated import Finding
 from reposentinel.curriculum.repo_map import build_repo_map, render_repo_map
 from reposentinel.lessons.author import write_lesson
+from reposentinel.lessons.code_lines import already_reviewed
 from reposentinel.lessons.draft_pr import BRANCH_PREFIX, build_body
 from reposentinel.lessons.hub import HubSnapshot
 from reposentinel.lessons.integrator import REQUIREMENTS, integrate
@@ -69,6 +70,12 @@ Review = Callable[
     [LessonLLM, PlacedOrder, LessonDraft, ResearchNotes, str | None], Awaitable[ReviewReport]
 ]
 RunNotebook = Callable[[str, str], Awaitable[ExecutionReport]]
+
+
+_FALSE_CLAIM = (
+    "If an assert failed, the lesson claims something false. Correct the code, or correct every "
+    "text that makes the claim. Do not just weaken the assert."
+)
 
 
 @dataclass(frozen=True)
@@ -130,7 +137,7 @@ class LessonWorkflow:
                 original_hash=progress.original_hash,
                 notes=progress.notes,
                 draft=progress.draft,
-                review=progress.review if progress.review and progress.review.passed else None,
+                review=progress.review,
                 runs=progress.runs + 1,
                 usage=self.usage() + progress.earlier,
                 fixes=progress.fixes,
@@ -142,7 +149,8 @@ class LessonWorkflow:
         if self.saved is None:
             return None
         open_paths = await asyncio.to_thread(self.publisher.open_paths)
-        reason = reason_not_to_continue(self.saved, hub, self.curriculum, open_paths)
+        waiting = await asyncio.to_thread(self.publisher.open_lessons)
+        reason = reason_not_to_continue(self.saved, hub, self.curriculum, open_paths, waiting)
         if self.saved.fixes and self.repairs is None:
             reason = "it fixes outdated code, and that check is now off"
         progress.is_choice_made = True
@@ -200,7 +208,7 @@ class LessonWorkflow:
             self._enter(progress, "writing")
             progress.draft = await write_lesson(self.llm, placed, notes, original)
             self._save(progress)
-        if progress.review is None:
+        if progress.review is None or not progress.review.passed:
             await self._review(progress, placed, notes, original, MAX_REVISIONS)
             self._save(progress)
 
@@ -224,7 +232,9 @@ class LessonWorkflow:
         self, progress: LessonProgress, hub: HubSnapshot, focus: str, found: tuple[Finding, ...]
     ) -> PlacedOrder:
         self._enter(progress, "choosing a lesson")
-        repo_map = build_repo_map(hub.files, hub.sha, self.curriculum)
+        # A lesson that waits for a merge counts as written, or it would be written again.
+        waiting = await asyncio.to_thread(self.publisher.open_lessons)
+        repo_map = build_repo_map({**waiting, **hub.files}, hub.sha, self.curriculum)
         open_paths = await asyncio.to_thread(self.publisher.open_paths)
         if self.repairs is not None:
             fix = self.repairs.choose(found, repo_map, self.curriculum, open_paths)
@@ -249,15 +259,24 @@ class LessonWorkflow:
         notes: ResearchNotes,
         original: str | None,
         revisions: int,
+        reviewed: str | None = None,
     ) -> None:
-        """Review the current draft, letting the author revise it *revisions* times."""
+        """Review the current draft, letting the author revise it *revisions* times.
+
+        *reviewed* is a version that already passed: only what changed since is new.
+        """
         rescans = revisions
+        # An earlier run may have stopped before it could revise what was rejected.
+        rejected = progress.review if progress.review and not progress.review.passed else None
         while True:
             self._enter(progress, "reviewing")
             draft = _need(progress.draft)
             problem = self._outdated_left(progress, draft, original)
             if problem is None:
-                report = await self.review(self.llm, placed, draft, notes, original)
+                report = rejected or await self.review(
+                    self.llm, placed, draft, notes, reviewed or original
+                )
+                rejected = None
                 progress.review = report
                 if report.passed:
                     return
@@ -265,13 +284,14 @@ class LessonWorkflow:
                 left, revisions = revisions, revisions - 1
             else:
                 # An earlier review says nothing about this draft.
-                progress.review = None
+                progress.review = rejected = None
                 left, rescans = rescans, rescans - 1
             if left == 0:
                 progress.is_rejected = True
                 raise LessonStoppedError(problem)
             self._enter(progress, "revising")
             progress.draft = await write_lesson(self.llm, placed, notes, draft.content, problem)
+            progress.review = None
 
     def _outdated_left(
         self, progress: LessonProgress, draft: LessonDraft, original: str | None
@@ -306,11 +326,12 @@ class LessonWorkflow:
                     f"no time left to repair cell {report.failed_cell}: {report.error}"
                 )
             self._enter(progress, "repairing")
-            feedback = f"Cell {report.failed_cell} failed when run: {report.error}"
+            feedback = f"Cell {report.failed_cell} failed when run: {report.error}\n{_FALSE_CLAIM}"
             draft = _need(progress.draft)
             progress.draft = await write_lesson(self.llm, placed, notes, draft.content, feedback)
-            # A repair changes reviewed text, so it is reviewed again, with no revision.
-            await self._review(progress, placed, notes, original, 0)
+            # A repair changes reviewed text, so the change is reviewed, with no revision.
+            reviewed = already_reviewed(draft.content, progress.draft.content)
+            await self._review(progress, placed, notes, original, 0, reviewed)
             head = self.publisher.amend(number, self._files(progress, placed, hub), head, hub.sha)
 
     def _files(

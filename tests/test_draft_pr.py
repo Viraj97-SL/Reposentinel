@@ -196,6 +196,32 @@ def test_open_paths_only_counts_our_prs() -> None:
     assert opened == frozenset({"a.md", "old.md"})
 
 
+def test_lessons_waiting_in_our_prs_are_read_from_their_branch() -> None:
+    """FR-4: only new lessons of the bot; not index files, and not other people's PRs."""
+    repo = _repo()
+    ours, human = _pr(), _pr(head=Stub(ref="feature", sha="x", repo=Stub(full_name="o/hub")))
+    ours.get_files.return_value = human.get_files.return_value = [
+        Stub(filename=LESSON, status="added"),
+        Stub(filename="PROGRESS.md", status="modified"),
+        Stub(filename="docs/x.md", status="added"),
+    ]
+    repo.get_pulls.return_value = [ours, human]
+    repo.get_contents.return_value = Stub(encoding="base64", decoded_content=b"{}")
+    waiting = DraftPR(repo, "master", load_curriculum()).open_lessons()
+    assert waiting == {LESSON: "{}"}
+    repo.get_contents.assert_called_once_with(LESSON, ref="head1")
+
+
+@pytest.mark.parametrize(
+    "found", [Stub(encoding="none"), Stub(encoding="base64", decoded_content=b"\xff"), []]
+)
+def test_a_waiting_lesson_that_cannot_be_read_still_counts(found: Any) -> None:
+    repo, pr = _repo(), _pr()
+    pr.get_files.return_value = [Stub(filename=LESSON, status="added")]
+    repo.get_pulls.return_value, repo.get_contents.return_value = [pr], found
+    assert DraftPR(repo, "master", load_curriculum()).open_lessons() == {LESSON: None}
+
+
 def test_amend_is_a_fast_forward_commit() -> None:
     """AC-9: a repair is a new commit on the same branch, never forced."""
     repo = _repo()
@@ -289,7 +315,7 @@ def test_github_errors_become_lesson_stopped() -> None:
     repo.get_pull.side_effect = GithubException(500)
     repo.get_pulls.side_effect = GithubException(500)
     publisher = DraftPR(repo, "master", load_curriculum())
-    for call in (lambda: publisher.head_sha(1), publisher.open_paths):
+    for call in (lambda: publisher.head_sha(1), publisher.open_paths, publisher.open_lessons):
         with pytest.raises(LessonStoppedError):
             call()
 

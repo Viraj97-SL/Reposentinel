@@ -39,6 +39,9 @@ class WorkOrders(Frozen):
 _SYSTEM = """You plan lessons for a data science, ML and AI engineering curriculum.
 Propose work orders only for real gaps: subjects a working practitioner needs and no lesson teaches.
 Ask for depth: objectives must require explanation, working code and exercises, not link lists.
+A lesson is one notebook that runs offline on a CPU in 5 minutes, without a server, cluster, GPU,
+account or key. Every objective must be fully doable there. Never ask to use a tool that needs
+more; ask for the idea behind it instead ("build a job queue", not "use Celery with Redis").
 In "rationale", say why the lessons in "closest_lessons" do not already cover the subject.
 Prefer deepen over create whenever a lesson on the subject exists.
 For deepen, "target_path" is an existing lesson inside an approved home.

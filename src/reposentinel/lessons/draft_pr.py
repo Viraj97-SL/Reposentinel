@@ -79,6 +79,29 @@ class DraftPR:
                         paths.add(file.previous_filename)
         return frozenset(paths)
 
+    def open_lessons(self) -> dict[str, str | None]:
+        """New lessons that wait in open bot PRs; ``None`` for one that cannot be read."""
+        waiting: dict[str, str | None] = {}
+        with _github("read the lessons in open pull requests"):
+            for pr in self._repo.get_pulls(state="open"):
+                if not self._is_ours(pr):
+                    continue
+                for file in pr.get_files():
+                    is_lesson = is_approved_path(file.filename, self._curriculum)
+                    if file.status == "added" and is_lesson:
+                        waiting[file.filename] = self._read(file.filename, pr.head.sha)
+        return waiting
+
+    def _read(self, path: str, ref: str) -> str | None:
+        found = self._repo.get_contents(path, ref=ref)
+        # GitHub sends no content for a file over 1 MB.
+        if isinstance(found, list) or found.encoding != "base64":
+            return None
+        try:
+            return found.decoded_content.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+
     def publish(
         self, files: Mapping[str, str], base_sha: str, title: str, body: str, branch: str
     ) -> int:

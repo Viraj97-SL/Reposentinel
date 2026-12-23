@@ -97,3 +97,20 @@ async def test_prompt_names_every_field_of_the_answer():
     await client(model).ask("rules", "u", Answer, 50)
     system = model.prompts[0][0].content
     assert system.startswith("rules") and '"value"' in system and '"integer"' in system
+
+
+async def test_broken_json_is_explained_to_the_model():
+    """Live run 6 stopped after two broken answers, and was only told 'no JSON object'."""
+    model = FakeModel(reply('{"value": 1 2}'), reply('{"value": 2}'))
+    assert (await client(model).ask("s", "u", Answer, 100)).value == 2
+    assert "char 12" in str(model.prompts[1])
+
+
+async def test_a_line_break_inside_a_string_is_accepted():
+    """Seen live: Gemini writes code with real line breaks into its JSON strings."""
+
+    class Code(BaseModel):
+        source: str
+
+    model = FakeModel(reply('{"source": "a = 1\n\tb = 2"}'))
+    assert (await client(model).ask("s", "u", Code, 100)).source == "a = 1\n\tb = 2"

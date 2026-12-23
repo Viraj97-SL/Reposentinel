@@ -50,14 +50,18 @@ def parse_json_object(raw: str) -> dict[str, Any]:
     start, end = raw.find("{"), raw.rfind("}")
     if 0 <= start < end:
         candidates.append(raw[start : end + 1])
+    problem = "it is another kind of value"
     for candidate in candidates:
         try:
-            data = json.loads(candidate.strip())
-        except json.JSONDecodeError:
+            # Models put real line breaks into strings, which strict JSON forbids.
+            data = json.loads(candidate.strip(), strict=False)
+        except json.JSONDecodeError as exc:
+            # The position only: the text itself is untrusted.
+            problem = str(exc)
             continue
         if isinstance(data, dict):
             return data
-    raise ValueError("response contained no JSON object")
+    raise ValueError(f"response contained no JSON object ({problem})")
 
 
 def strip_outer_fence(text: str) -> str:

@@ -114,6 +114,20 @@ def test_bad_cell_targets_stop_the_lesson(edits: list[tuple[Any, int]]) -> None:
         apply_cell_edits(_demo(), plan)
 
 
+def test_the_overview_can_be_corrected_under_the_same_title() -> None:
+    """FR-11: the overview holds the promises, so a revision must be able to change it."""
+    fixed = CellEdit(action="replace", index=1, cells=(_md("# Demo\n\nWhat it really does."),))
+    sources = [cell.source for cell in read_cells(apply_cell_edits(_demo(), [fixed]))]
+    assert sources[1] == "# Demo\n\nWhat it really does." and sources[2] == "Explain."
+
+
+@pytest.mark.parametrize("cell", [_md("# Other\n\nx"), _md("Demo"), _md("## Demo")])
+def test_the_title_itself_stays(cell: Cell) -> None:
+    """AC-8."""
+    with pytest.raises(LessonStoppedError, match="title"):
+        apply_cell_edits(_demo(), [CellEdit(action="replace", index=1, cells=(cell,))])
+
+
 @pytest.mark.parametrize("bad", ["not json", "[]", '{"cells": 3}', '{"cells": [1]}'])
 def test_unreadable_notebook_stops(bad: str) -> None:
     """NFR-3: a broken file is a clear failure."""

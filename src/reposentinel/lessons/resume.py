@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 
 from pydantic import AwareDatetime, Field
@@ -27,7 +28,7 @@ class SavedLesson(Frozen):
     original_hash: str | None = None
     notes: ResearchNotes | None = None
     draft: LessonDraft | None = None
-    # Only a review that passed is saved.
+    # One that failed is kept too: the next run revises the draft, and does not just ask again.
     review: ReviewReport | None = None
     runs: int = 1
     usage: LLMUsage = LLMUsage()
@@ -46,13 +47,20 @@ def content_hash(text: str | None) -> str | None:
 
 
 def reason_not_to_continue(
-    saved: SavedLesson, hub: HubSnapshot, curriculum: Curriculum, open_paths: frozenset[str]
+    saved: SavedLesson,
+    hub: HubSnapshot,
+    curriculum: Curriculum,
+    open_paths: frozenset[str],
+    waiting: Mapping[str, str | None],
 ) -> str | None:
-    """Why *saved* no longer fits the repository, or None if it still does."""
+    """Why *saved* no longer fits the repository, or None if it still does.
+
+    *waiting* holds the lessons in open pull requests: they counted when it was placed.
+    """
     if saved.original_hash != content_hash(hub.files.get(saved.placed.path)):
         return "the lesson's file changed since"
     try:
-        repo_map = build_repo_map(hub.files, hub.sha, curriculum)
+        repo_map = build_repo_map({**waiting, **hub.files}, hub.sha, curriculum)
         now = place(saved.placed.order, repo_map, curriculum, open_paths)
     except PlacementError as exc:
         return str(exc)

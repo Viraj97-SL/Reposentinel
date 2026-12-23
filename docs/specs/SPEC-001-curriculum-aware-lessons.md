@@ -50,7 +50,7 @@ Causes in the code:
 | FR-8 | `deepen` MUST edit chosen cells or sections and leave the rest byte-for-byte unchanged | P0 |
 | FR-9 | Notebooks MUST run in an isolated environment without secrets; errors go back to the author, at most 2 repairs | P0 |
 | FR-10 | A notebook that cannot fully run MUST be labelled "not fully tested", with the reason. This includes code replaced by mock output or never called | P0 |
-| FR-11 | A separate reviewer, given the lesson, notes and rubric but not the author's reasoning, MUST pass it before review is requested; at most 1 revision | P0 |
+| FR-11 | A separate reviewer, given the lesson, notes and rubric but not the author's reasoning, MUST pass it before review is requested; at most 1 revision. Code MUST reject a lesson with an objective it does not meet, a promise its code does not keep, or a comparison whose result no assert checks | P0 |
 | FR-12 | The integrator MUST update the relevant index files in the same PR, using code | P0 |
 | FR-13 | The system MUST open a draft PR, mark it ready only when checks pass, and email the link. Merging is the approval | P0 |
 | FR-14 | A feature flag MUST select the old or new workflow | P1 |
@@ -75,6 +75,8 @@ Causes in the code:
 - AC-17 (NFR-5): Given a run reaches its token limit, When the next model call is due, Then the call is not made and the run stops cleanly.
 - AC-18 (NFR-1): Given a run reaches 45 minutes, When a step is still going, Then the run stops, is recorded as FAILED and is emailed.
 - AC-19 (NFR-4): Given a finished run, When its record is read, Then work order, sources, review scores, run result and cost are all present.
+- AC-20 (FR-11): Given a lesson that misses an objective or claims what its code does not do, or an exercise whose solution lacks a name it asks for, When reviewed, Then it is rejected, whatever its scores.
+- AC-21 (FR-11): Given a lesson that compares approaches, When no assert in its code checks the result, Then it is rejected. The notebook run then fails if the claim is false.
 
 ## 7. Non-functional requirements
 | ID | Category | Requirement |
@@ -129,7 +131,7 @@ Rollback: set `WORKFLOW_VERSION=v1` on Railway. Database changes only add tables
 | FR-6 | AC-6 | `test_researcher.py` | Built |
 | FR-7, FR-8 | AC-7, AC-8 | `test_lesson_author.py` | Built |
 | FR-9, FR-10 | AC-9, AC-10 | `test_notebook_runner.py` | Built |
-| FR-11 | AC-11 | `test_reviewer.py`, planted errors | Built; live check open |
+| FR-11 | AC-11, AC-20, AC-21 | `test_reviewer.py`, planted errors | Built; live check open |
 | FR-12 | AC-12 | `test_integrator.py` | Built |
 | FR-13, FR-14 | AC-13, AC-14 | `test_lesson_workflow.py`, `test_lesson_run.py` | Built |
 | NFR-1, NFR-4 | AC-18, AC-19 | `test_lesson_workflow.py`, M3 live runs | Built; live runs open |

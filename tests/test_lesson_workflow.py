@@ -13,6 +13,7 @@ from reposentinel.curriculum.coverage import CoverageAnswer
 from reposentinel.curriculum.homes import load_curriculum
 from reposentinel.curriculum.models import Operation, WorkOrder
 from reposentinel.lessons.author import CellEditPlan, Outline, SectionCells
+from reposentinel.lessons.code_lines import already_reviewed
 from reposentinel.lessons.hub import HubSnapshot
 from reposentinel.lessons.llm import RunLimitError
 from reposentinel.lessons.models import (
@@ -93,10 +94,14 @@ class FakePublisher:
         self.amended: list[tuple[dict[str, str], str]] = []
         self.ready: list[str | None] = []
         self.failed: list[str] = []
+        self.waiting: dict[str, str | None] = {}
         self.failed_bodies: list[str | None] = []
 
     def open_paths(self) -> frozenset[str]:
-        return frozenset()
+        return frozenset(self.waiting)
+
+    def open_lessons(self) -> dict[str, str | None]:
+        return self.waiting
 
     def publish(self, files, base_sha, title, body, branch) -> int:
         self.published.append((files, base_sha, title, body, branch))
@@ -136,6 +141,7 @@ class Run:
         self.llm = ScriptedLLM(proposal or order())
         self.publisher = FakePublisher()
         self.reviews, self.runs = list(reviews), list(runs)
+        self.compared: list[tuple[str, str | None]] = []
         self.heads: list[str] = []
         self.steps: list[str] = []
         self.research = research or self._research
@@ -148,6 +154,7 @@ class Run:
         return notes()
 
     async def _review(self, llm, placed, draft, found, original):
+        self.compared.append((draft.content, original))
         return self.reviews.pop(0)
 
     async def _notebook(self, head: str, path: str) -> ExecutionReport:
@@ -193,6 +200,29 @@ def test_new_lesson_becomes_one_ready_pull_request():
     assert run.publisher.failed == [] and run.publisher.amended == []
 
 
+def test_a_topic_waiting_in_an_open_pull_request_is_not_written_again():
+    """FR-4: live run 3 wrote the lesson of run 2 again, because it was not merged yet."""
+    run = Run()
+    title = Cell(kind="markdown", source="# Retrieval from Scratch\n\nBM25 by hand.")
+    path = "03_AI_Engineer/intermediate/02_bm25_ranking.ipynb"
+    run.publisher.waiting = {path: build_notebook([title], path)}
+    run.llm.answers[WorkOrders] *= 2
+    result = run.go()
+    assert not result.ready and run.publisher.published == []
+    assert "open pull request" in str(result.error)
+    assert "02_bm25_ranking" in run.llm.prompts[0]
+
+
+def test_a_new_lesson_does_not_take_the_number_of_a_waiting_one():
+    run = Run()
+    title = Cell(kind="markdown", source="# Prompt Caching\n\nCosts.")
+    path = "03_AI_Engineer/intermediate/02_prompt_caching.ipynb"
+    run.publisher.waiting = {path: build_notebook([title], path)}
+    result = run.go()
+    assert result.ready and result.placed is not None
+    assert result.placed.path == NEW.replace("02_", "03_")
+
+
 def test_deepen_changes_only_the_named_cell_of_the_real_lesson():
     """AC-8."""
     run = Run(order(operation=Operation.DEEPEN, target_path=RAG, title="Advanced RAG"))
@@ -231,8 +261,17 @@ def test_failed_run_is_repaired_reviewed_again_and_rerun():
     run = Run(runs=(FAIL, PASS), reviews=(GOOD, GOOD))
     assert run.go().ready
     assert any("NameError: x" in prompt for prompt in run.llm.prompts)
+    assert any("Do not just weaken the assert" in prompt for prompt in run.llm.prompts)
     assert run.heads == ["head-1", "head-2"]
     assert run.publisher.amended[0][1] == "head-1" and run.reviews == []
+
+
+def test_a_repair_is_reviewed_against_the_version_that_passed():
+    """FR-11: only what the repair changed is audited again, as it gets no revision."""
+    run = Run(runs=(FAIL, PASS), reviews=(GOOD, GOOD))
+    assert run.go().ready
+    (first, original), (_, base) = run.compared
+    assert original is None and base == first
 
 
 def test_two_failed_repairs_leave_a_draft_with_the_reason():
@@ -376,3 +415,14 @@ def test_no_repair_is_started_without_time_to_finish_it():
     run = Run(runs=(FAIL,))
     result = run.go(timeout=300)
     assert run.publisher.amended == [] and "no time left to repair cell 3" in str(result.error)
+
+
+@pytest.mark.parametrize(
+    ("after", "is_full"), [("x = 1", True), ("x = 2\nassert small < big", False)]
+)
+def test_a_repair_that_drops_an_assert_is_reviewed_in_full(after: str, is_full: bool) -> None:
+    """AC-21: deleting the failing check must not hide the claim it checked."""
+    before = build_notebook([Cell(kind="code", source="x = 1\nassert small < big")], NEW)
+    assert already_reviewed(before, build_notebook([Cell(kind="code", source=after)], NEW)) == (
+        None if is_full else before
+    )

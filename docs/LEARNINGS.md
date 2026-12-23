@@ -33,6 +33,14 @@ Newest first. Recurring learnings get promoted to rules in CLAUDE.md.
 - Action taken: tests for both; two live runs are required before v2 becomes the default
 - Tags: #testing #llm #security
 
+## 2026-12-23: A model reviewer gave 5/5 to lessons that were wrong
+- Context: SPEC-001, the first supervised live runs
+- What happened: lessons promised Celery but used lists, listed methods they did not handle, and taught a "compaction" that used 12 times more tokens than none. All scored 5/5 and their notebooks ran without errors
+- Root cause: a model reads what code intends, not what it does, and a notebook that runs proves nothing about its claims
+- Lesson: ask for evidence that code can check (a quoted line, an assert, a name), and measure the reviewer on real lessons as well as on short planted errors
+- Action taken: AC-20 and AC-21; report in `docs/evals/reports/2026-12-23-reviewer.md`
+- Tags: #llm #testing
+
 <!-- Entry template
 ## YYYY-MM-DD: <short title>
 - Context: what I was doing (SPEC/task)

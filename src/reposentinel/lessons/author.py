@@ -59,6 +59,12 @@ Depth is required:
 - Show common mistakes and how to spot them, and state the trade-offs.
 - Exercises are graded from easy to hard, each with the expected result.
 - Use current library APIs.
+- Promise only what the code does. Call a simulation a simulation, and say what the real system
+  adds. Claim no guarantee, such as "no data loss" or "concurrent", that the code does not have.
+- Measure every side of a comparison in the same way, on exactly what that side uses. End the cell
+  with an assert for each result the lesson claims, such as which side is smaller and by how much
+  at least, so that a false claim makes the notebook fail. Never assert an exact running time.
+- Compute every score from the output. If a number has to be assumed, say in the text that it is.
 - State no fact beyond the research notes. If the notes do not say it, leave it out.
 
 Code rules:
@@ -199,6 +205,7 @@ class _Writer:
             code = "\n".join(c.source for c in cells if c.kind == "code")
             task = (
                 "Write the cells for only these sections. Start each with a '## ' heading. "
+                "Only the section called Exercises holds exercises. "
                 "Code runs top to bottom in one kernel, so reuse names already defined."
             )
             user = "\n\n".join(
@@ -262,7 +269,8 @@ class _Writer:
         )
         ask = (
             f"{task}\nAnswer with cell edits. 'index' is the number shown. Use 'replace' or "
-            "'insert_after', target each index once, and never replace the badge or title cell."
+            "'insert_after', target each index once, and never replace the badge cell. To correct "
+            "the overview, replace its cell and keep the '# ' title line exactly as it is."
         )
         user = f"{ask}\n\n{untrusted('current lesson', numbered)}\n\n{self.brief}"
         plan = await self.llm.ask(_SYSTEM, user, CellEditPlan, _ANSWER_TOKENS)

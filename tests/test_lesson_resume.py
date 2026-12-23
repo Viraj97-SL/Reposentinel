@@ -11,15 +11,19 @@ from unittest.mock import AsyncMock, MagicMock
 from reposentinel.curriculum.coverage import CoverageAnswer
 from reposentinel.curriculum.models import Operation
 from reposentinel.lessons.author import CellEditPlan
-from reposentinel.lessons.models import LessonStoppedError
+from reposentinel.lessons.models import Cell, LessonStoppedError
+from reposentinel.lessons.notebook_edit import build_notebook
 from reposentinel.lessons.resume import CONTINUE_WITHIN, SavedLesson
 from reposentinel.schemas.core import LLMUsage
 from tests.test_lesson_run import runs
-from tests.test_lesson_workflow import BAD, FAIL, NEW, PASS, RAG, Run, order
+from tests.test_lesson_workflow import BAD, FAIL, GOOD, NEW, PASS, RAG, Run, order
 
 
-def failed_at_publishing(**changes: Any) -> tuple[Run, SavedLesson]:
+def failed_at_publishing(
+    waiting: dict[str, str | None] | None = None, **changes: Any
+) -> tuple[Run, SavedLesson]:
     first = Run(order(**changes)) if changes else Run()
+    first.publisher.waiting = waiting or {}
 
     def refuse(*args: Any) -> int:
         raise LessonStoppedError("GitHub is down")
@@ -157,7 +161,21 @@ def test_an_outage_while_revising_keeps_the_work() -> None:
     result = first.go()
     assert result.step == "revising" and not result.is_rejected
     saved = first.saves[-1]
-    assert saved is not None and saved.draft is not None and saved.review is None
+    assert saved is not None and saved.draft is not None and saved.review == BAD
+
+
+def test_a_rejected_draft_is_revised_and_not_simply_reviewed_again() -> None:
+    """FR-11: live run 7 passed the draft that run 6 had rejected, by asking once more."""
+    first = Run(reviews=(BAD,))
+    first.llm.answers[CellEditPlan] = []
+    first.go()
+    saved = first.saves[-1]
+    assert saved is not None and saved.review == BAD
+    run = second_run(SavedLesson.model_validate_json(saved.model_dump_json()))
+    run.reviews = [GOOD]
+    assert run.go().ready and run.reviews == []
+    assert "wrong idf" in run.llm.prompts[0]
+    assert saved.draft is not None and run.compared[0][0] != saved.draft.content
 
 
 def test_an_outage_before_continuing_keeps_the_saved_lesson() -> None:
@@ -252,3 +270,16 @@ def test_old_research_is_not_continued() -> None:
     assert asyncio.run(made.run_lesson())
     made._lesson_plan.assert_awaited_once()
     assert made._lesson_workflow.call_args.args[4] is None
+
+
+def test_a_lesson_numbered_after_a_waiting_one_can_be_continued() -> None:
+    """It was dropped, because the check did not count the lesson in the open pull request."""
+    path = "03_AI_Engineer/intermediate/02_prompt_caching.ipynb"
+    cell = Cell(kind="markdown", source="# Prompt Caching\n\nCosts.")
+    waiting: dict[str, str | None] = {path: build_notebook([cell], path)}
+    _, saved = failed_at_publishing(waiting)
+    assert saved.placed.path.endswith("/03_retrieval_from_scratch.ipynb")
+    run = second_run(saved)
+    run.publisher.waiting = waiting
+    result = run.go()
+    assert result.ready and result.runs == 2
