@@ -19,7 +19,7 @@ from reposentinel.lessons.resume import SavedLesson
 from reposentinel.lessons.sources import WebSourceFinder
 from reposentinel.services.email_gateway import EmailGateway
 from tests.test_lesson_run import runs
-from tests.test_lesson_workflow import RAG, Run
+from tests.test_lesson_workflow import BAD, FAIL, GOOD, RAG, Run
 
 TODAY = date(2026, 12, 23)
 RULES = load_rules()
@@ -184,6 +184,36 @@ def test_a_continued_fix_is_still_checked() -> None:
     result = second.go()
     assert result.ready and result.fixes == saved.fixes
     assert "## Outdated code fixed" in second.publisher.published[0][3]
+    assert result.outdated  # The email still lists what was found.
+
+
+def test_a_saved_fix_is_dropped_when_the_check_is_switched_off() -> None:
+    """Nothing could then tell whether its draft still holds the old code."""
+    first = broken_run(replace_cell(3, "x = 2"))
+    first._review = AsyncMock(side_effect=RuntimeError("down"))  # type: ignore[method-assign]
+    first.go()
+    saved = first.saves[-1]
+    assert saved is not None and saved.fixes and saved.draft is not None
+    second = broken_run()
+    second.saved, second.repairs = saved, None
+    result = second.go()
+    assert result.fixes == () and result.runs == 1
+    assert all(RAG not in files for files, *_ in second.publisher.published)
+
+
+def test_a_missed_fix_does_not_use_up_the_revision() -> None:
+    run = broken_run(replace_cell(3, "x = 2"), replace_cell(2, FIXED), replace_cell(3, "x = 3"))
+    run.reviews = [BAD, GOOD]
+    assert run.go().ready
+
+
+def test_a_repair_that_brings_the_old_code_back_is_not_pushed() -> None:
+    run = broken_run(replace_cell(2, FIXED), replace_cell(2, OLD))
+    run.runs = [FAIL]
+    result = run.go()
+    assert run.publisher.amended == [] and "outdated code is left" in run.publisher.failed[0]
+    # The body must not show the review of the earlier draft.
+    assert result.review is None and run.publisher.failed_bodies == [None]
 
 
 def test_the_attempt_is_stored_and_the_email_lists_the_findings() -> None:

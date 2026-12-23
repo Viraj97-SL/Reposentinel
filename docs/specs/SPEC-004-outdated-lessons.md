@@ -134,6 +134,9 @@ Decision: A. It reuses `read_cells`, `split_magics` and the AST walk in `lessons
 - The reviewer rejects a narrow fix because of an old weakness elsewhere in the lesson: the lesson stops, and FR-10 moves on.
 - A lesson with more findings than one edit can handle: the order names them all. FR-7 stops a partial fix.
 - A rule is wrong: remove it and close the PR.
+- Known limit: on a Markdown lesson, old code in a fence that is no longer marked as Python is not seen. The reviewer and the person merging are the check.
+- Known limit: `%%` cells are not scanned. No lesson has one with an import today.
+- The check is switched off while a repair is waiting to continue: the saved repair is dropped.
 
 ## 11. Assumptions
 - Fixing a lesson that fails is worth more than one new lesson that week.
@@ -159,9 +162,8 @@ Rollback: turn the flag off. No schema is removed, and a bad fix is undone by cl
 ## 14. Traceability
 | Requirement | Acceptance criteria | Tests | Status |
 |---|---|---|---|
-| FR-1 to FR-5 | AC-1 to AC-5 | `test_outdated_rules.py`, `test_outdated_scan.py` | Built |
+| FR-1 to FR-5, FR-8 | AC-1 to AC-5, AC-9 | `test_outdated_rules.py`, `test_outdated_scan.py` | Built |
 | FR-5 to FR-7, FR-9, FR-11, FR-15 | AC-6 to AC-8, AC-10, AC-12, AC-16 | `test_lesson_repairs.py` | Built |
-| FR-8 | AC-9 | `test_outdated_scan.py` | Built |
 | FR-10 | AC-11 | `test_lesson_repairs.py`, `test_lesson_storage.py` | Built |
 | FR-12, FR-13 | AC-13, AC-14 | `test_lesson_repairs.py` | Built |
 | FR-14 | AC-15 | `test_lesson_repairs.py`, `test_researcher.py` | Built |

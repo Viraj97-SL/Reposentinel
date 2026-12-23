@@ -24,6 +24,7 @@ from reposentinel.curriculum.models import (
     PlacedOrder,
     PlacementError,
 )
+from reposentinel.curriculum.outdated import Finding
 from reposentinel.curriculum.repo_map import build_repo_map, render_repo_map
 from reposentinel.lessons.author import write_lesson
 from reposentinel.lessons.draft_pr import BRANCH_PREFIX, build_body
@@ -142,6 +143,8 @@ class LessonWorkflow:
             return None
         open_paths = await asyncio.to_thread(self.publisher.open_paths)
         reason = reason_not_to_continue(self.saved, hub, self.curriculum, open_paths)
+        if self.saved.fixes and self.repairs is None:
+            reason = "it fixes outdated code, and that check is now off"
         progress.is_choice_made = True
         if reason:
             log.warning("lesson.saved_lesson_dropped", reason=reason)
@@ -173,7 +176,13 @@ class LessonWorkflow:
         """Writes to GitHub are never put in a thread: a timeout would leave them running."""
         self._enter(progress, "reading the repository")
         hub = await asyncio.to_thread(self.snapshot)
-        placed = await self._restore(progress, hub) or await self._choose(progress, hub, focus)
+        found: tuple[Finding, ...] = ()
+        if self.repairs is not None:
+            found = await asyncio.to_thread(self.repairs.inspect, hub)
+            progress.outdated = self.repairs.report(found)
+        placed = await self._restore(progress, hub) or await self._choose(
+            progress, hub, focus, found
+        )
         original = None
         if placed.order.operation is Operation.DEEPEN:
             original = hub.files.get(placed.path)
@@ -211,13 +220,13 @@ class LessonWorkflow:
         self.publisher.mark_ready(number, self._body(progress))
         progress.ready = True
 
-    async def _choose(self, progress: LessonProgress, hub: HubSnapshot, focus: str) -> PlacedOrder:
+    async def _choose(
+        self, progress: LessonProgress, hub: HubSnapshot, focus: str, found: tuple[Finding, ...]
+    ) -> PlacedOrder:
         self._enter(progress, "choosing a lesson")
         repo_map = build_repo_map(hub.files, hub.sha, self.curriculum)
         open_paths = await asyncio.to_thread(self.publisher.open_paths)
         if self.repairs is not None:
-            found = await asyncio.to_thread(self.repairs.inspect, hub)
-            progress.outdated = self.repairs.report(found)
             fix = self.repairs.choose(found, repo_map, self.curriculum, open_paths)
             if fix is not None:
                 progress.placed, progress.fixes = fix
@@ -242,6 +251,7 @@ class LessonWorkflow:
         revisions: int,
     ) -> None:
         """Review the current draft, letting the author revise it *revisions* times."""
+        rescans = revisions
         while True:
             self._enter(progress, "reviewing")
             draft = _need(progress.draft)
@@ -252,10 +262,14 @@ class LessonWorkflow:
                 if report.passed:
                     return
                 problem = f"the reviewer rejected the lesson: {_issues(report)}"
-            if revisions == 0:
+                left, revisions = revisions, revisions - 1
+            else:
+                # An earlier review says nothing about this draft.
+                progress.review = None
+                left, rescans = rescans, rescans - 1
+            if left == 0:
                 progress.is_rejected = True
                 raise LessonStoppedError(problem)
-            revisions -= 1
             self._enter(progress, "revising")
             progress.draft = await write_lesson(self.llm, placed, notes, draft.content, problem)
 
