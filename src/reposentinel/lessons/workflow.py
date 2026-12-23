@@ -40,6 +40,12 @@ from reposentinel.lessons.models import (
 )
 from reposentinel.lessons.notebook_edit import read_cells
 from reposentinel.lessons.packages import required_packages
+from reposentinel.lessons.resume import (
+    MAX_RUNS,
+    SavedLesson,
+    content_hash,
+    reason_not_to_continue,
+)
 from reposentinel.schemas.core import LLMUsage
 from reposentinel.utils.content_safety import slugify
 from reposentinel.utils.logging import get_logger
@@ -97,6 +103,14 @@ class LessonProgress:
     published: set[str] = field(default_factory=set)
     new_packages: tuple[str, ...] = ()
     error: str | None = None
+    original_hash: str | None = None
+    # The reviewer turned the lesson down, so continuing it is pointless.
+    is_rejected: bool = False
+    # Whether the saved lesson, if any, was continued or dropped.
+    is_choice_made: bool = False
+    # 2 when this run continues an earlier one, which used *earlier*.
+    runs: int = 1
+    earlier: LLMUsage = field(default_factory=LLMUsage)
 
 
 @dataclass(frozen=True)
@@ -112,6 +126,9 @@ class LessonWorkflow:
     run_notebook: RunNotebook
     on_step: Callable[[str], None] = field(default=lambda step: None)
     clock: Callable[[], float] = time.monotonic
+    # Stores the finished steps, or removes them when there is nothing to continue.
+    save: Callable[[SavedLesson | None], None] = field(default=lambda saved: None)
+    saved: SavedLesson | None = None
 
     async def run(self, focus: str, timeout: float) -> LessonProgress:
         """Make one lesson. Never raises for a stopped lesson: read ``error``."""
@@ -129,7 +146,52 @@ class LessonWorkflow:
         if progress.error:
             log.error("lesson.stopped", step=progress.step, error=progress.error)
             self._flag_pr(progress)
+            self._keep_for_next_run(progress)
         return progress
+
+    def _keep_for_next_run(self, progress: LessonProgress) -> None:
+        if progress.pr_number is not None:
+            return
+        if progress.is_rejected:
+            self.save(None)
+        elif self.saved is not None and not progress.is_choice_made:
+            # It failed before the saved lesson was looked at, so that still waits.
+            self.save(self.saved)
+        else:
+            # Once more, now with everything the failed step cost.
+            self._save(progress)
+
+    def _save(self, progress: LessonProgress) -> None:
+        if progress.placed is None or progress.runs >= MAX_RUNS:
+            return
+        self.save(
+            SavedLesson(
+                placed=progress.placed,
+                original_hash=progress.original_hash,
+                notes=progress.notes,
+                draft=progress.draft,
+                review=progress.review if progress.review and progress.review.passed else None,
+                runs=progress.runs + 1,
+                usage=self.usage() + progress.earlier,
+            )
+        )
+
+    async def _restore(self, progress: LessonProgress, hub: HubSnapshot) -> PlacedOrder | None:
+        """Continue the saved lesson, unless the repository has moved on."""
+        if self.saved is None:
+            return None
+        open_paths = await asyncio.to_thread(self.publisher.open_paths)
+        reason = reason_not_to_continue(self.saved, hub, self.curriculum, open_paths)
+        progress.is_choice_made = True
+        if reason:
+            log.warning("lesson.saved_lesson_dropped", reason=reason)
+            return None
+        saved = self.saved
+        log.info("lesson.continued", path=saved.placed.path)
+        progress.placed, progress.notes = saved.placed, saved.notes
+        progress.draft, progress.review = saved.draft, saved.review
+        progress.runs, progress.earlier = saved.runs, saved.usage
+        return saved.placed
 
     def _flag_pr(self, progress: LessonProgress) -> None:
         if progress.pr_number is None or progress.error is None:
@@ -150,18 +212,27 @@ class LessonWorkflow:
         """Writes to GitHub are never put in a thread: a timeout would leave them running."""
         self._enter(progress, "reading the repository")
         hub = await asyncio.to_thread(self.snapshot)
-        placed = await self._choose(progress, hub, focus)
+        placed = await self._restore(progress, hub) or await self._choose(progress, hub, focus)
         original = None
         if placed.order.operation is Operation.DEEPEN:
             original = hub.files.get(placed.path)
             if original is None:
                 raise LessonStoppedError(f"{placed.path} could not be read")
 
-        self._enter(progress, "researching")
-        notes = progress.notes = await self.research(self.llm, placed)
-        self._enter(progress, "writing")
-        progress.draft = await write_lesson(self.llm, placed, notes, original)
-        await self._review(progress, placed, notes, original, MAX_REVISIONS)
+        progress.original_hash = content_hash(hub.files.get(placed.path))
+        self._save(progress)
+        if progress.notes is None:
+            self._enter(progress, "researching")
+            progress.notes = await self.research(self.llm, placed)
+            self._save(progress)
+        notes = progress.notes
+        if progress.draft is None:
+            self._enter(progress, "writing")
+            progress.draft = await write_lesson(self.llm, placed, notes, original)
+            self._save(progress)
+        if progress.review is None:
+            await self._review(progress, placed, notes, original, MAX_REVISIONS)
+            self._save(progress)
 
         self._enter(progress, "opening the pull request")
         number = progress.pr_number = self.publisher.publish(
@@ -171,6 +242,8 @@ class LessonWorkflow:
             self._body(progress),
             _branch(placed),
         )
+        # From here the pull request holds the work.
+        self.save(None)
         if placed.format is LessonFormat.NOTEBOOK:
             await self._run_and_repair(progress, placed, notes, original, hub, deadline)
         self._enter(progress, "asking for review")
@@ -186,7 +259,7 @@ class LessonWorkflow:
         orders = await propose(
             self.llm, text, repo_map, self.curriculum, focus, trends, 1, open_paths
         )
-        progress.placed = orders[0]
+        # Only once it is checked: a saved lesson skips this step in the next run.
         progress.placed = await redirect_if_covered(
             self.llm, orders[0], repo_map, self.curriculum, open_paths
         )
@@ -208,6 +281,7 @@ class LessonWorkflow:
             if report.passed:
                 return
             if revisions == 0:
+                progress.is_rejected = True
                 raise LessonStoppedError(f"the reviewer rejected the lesson: {_issues(report)}")
             revisions -= 1
             self._enter(progress, "revising")
@@ -275,7 +349,7 @@ class LessonWorkflow:
             _need(progress.notes),
             _need(progress.review),
             progress.execution,
-            self.usage(),
+            self.usage() + progress.earlier,
             draft.untested_notes,
             progress.new_packages,
         )

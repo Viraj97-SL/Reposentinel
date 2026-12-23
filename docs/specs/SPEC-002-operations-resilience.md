@@ -47,7 +47,7 @@ Expired or rejected keys stopped the pipeline for weeks, and were only noticed o
 ## 8. Interfaces and data
 - Railway schedule changes from `0 8 * * 0` to `0 8 * * 0,3`. Wednesday runs only the checks.
 - App credentials: app ID and private key (the installation is looked up), stored on Railway.
-- Saved progress: Postgres, 90 days.
+- Saved progress: Postgres. Used for 15 days, so that research is still current, and removed with its run after 90.
 
 ## 9. Edge cases and failure modes
 - SMTP is what failed: the job exits with an error, so Railway shows the failure.
@@ -69,5 +69,5 @@ After SPEC-001 M1. Remove the App credentials to return to the personal token; r
 |---|---|---|---|
 | FR-1, FR-2 | AC-1, AC-2 | `test_key_check.py` | Built |
 | FR-3 | AC-3, AC-4 | `test_github_app_auth.py` | Built |
-| FR-4 | AC-5 | `test_lesson_resume.py` | Planned |
+| FR-4 | AC-5 | `test_lesson_resume.py`, `test_lesson_storage.py` | Built |
 | NFR-1, NFR-2 | AC-6, AC-7 | `test_key_check.py` | Built |

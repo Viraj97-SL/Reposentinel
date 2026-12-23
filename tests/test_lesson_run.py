@@ -28,6 +28,7 @@ def runs(workflow: Any) -> Any:
     made: Any = Runs.__new__(Runs)
     made._s = Settings(_env_file=None, github_repo_url="https://github.com/o/hub")
     made._store, made._memory, made._gh, made._email = (MagicMock() for _ in range(4))
+    made._store.take_lesson_progress.return_value = None
     made._prepare_connections = MagicMock()
     made._update_status = MagicMock()
     made._lesson_plan = AsyncMock(return_value=({"focus_areas": ["agents"]}, 40))
@@ -112,6 +113,8 @@ async def test_real_services_are_joined_correctly() -> None:
     read.assert_called_once_with(made._gh.repo, made._s.target_branch)
     research.assert_awaited_once_with("llm", finder.return_value, "placed")
     assert wait.await_args is not None and wait.await_args.args[1:4] == ("sha", "a.ipynb", 99.0)
+    workflow.save(None)
+    made._store.save_lesson_progress.assert_called_once_with("run", None)
     workflow.on_step("writing")
     made._update_status.assert_called_with("run", PipelineStatus.SYNTHESIZING, "writing")
 

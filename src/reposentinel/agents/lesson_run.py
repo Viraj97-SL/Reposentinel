@@ -18,6 +18,7 @@ from reposentinel.lessons.hub import read_hub
 from reposentinel.lessons.llm import BudgetedLLM, LessonLLM
 from reposentinel.lessons.models import ExecutionReport, ResearchNotes
 from reposentinel.lessons.researcher import research
+from reposentinel.lessons.resume import SavedLesson
 from reposentinel.lessons.reviewer import review
 from reposentinel.lessons.runner import wait_for_run
 from reposentinel.lessons.sources import SourceFinder, WebSourceFinder
@@ -80,18 +81,26 @@ class LessonRuns(AnalysisNodes):
         bind_run_context(run_id)
         deadline = time.monotonic() + self._s.global_timeout_minutes * 60
         llm = BudgetedLLM(self._s, self._s.lesson_token_limit, deadline)
+        saved: SavedLesson | None = None
+        is_started = False
         try:
             self._prepare_connections(run_id, self._lesson_config())
-            plan, planner_tokens = await asyncio.wait_for(
-                self._lesson_plan(run_id), deadline - time.monotonic()
-            )
-            llm.usage = llm.usage + LLMUsage(total_tokens=planner_tokens)
-            workflow = self._lesson_workflow(run_id, llm, plan, deadline)
+            saved = self._saved_lesson()
+            plan: dict[str, Any] = {}
+            if saved is None:
+                plan, planner_tokens = await asyncio.wait_for(
+                    self._lesson_plan(run_id), deadline - time.monotonic()
+                )
+                llm.usage = llm.usage + LLMUsage(total_tokens=planner_tokens)
+            workflow = self._lesson_workflow(run_id, llm, plan, deadline, saved)
             left = max(deadline - time.monotonic(), 1.0)
+            is_started = True
             progress = await workflow.run(json.dumps(plan), left)
             return self._finish_lesson(run_id, progress, llm.usage)
         except Exception as exc:
             log.exception("lesson_run.failed")
+            if saved is not None and not is_started:
+                self._save_lesson(run_id, saved)
             error = f"{type(exc).__name__}: {exc}"
             self._update_status(run_id, PipelineStatus.FAILED, error_log=error)
             self._email.send_failure_notification(run_id, error)
@@ -100,6 +109,25 @@ class LessonRuns(AnalysisNodes):
             self._store.close()
             self._memory.close()
             clear_run_context()
+
+    def _saved_lesson(self) -> SavedLesson | None:
+        """A lesson that an earlier run could not finish. A problem here costs only time."""
+        try:
+            found = self._store.take_lesson_progress()
+            saved = SavedLesson.model_validate(found) if found else None
+        except Exception as exc:
+            log.warning("lesson_run.saved_lesson_unusable", error=str(exc)[:300])
+            return None
+        if saved is not None and saved.is_too_old:
+            log.warning("lesson_run.saved_lesson_too_old", saved_at=saved.saved_at.isoformat())
+            return None
+        return saved
+
+    def _save_lesson(self, run_id: str, saved: SavedLesson | None) -> None:
+        try:
+            self._store.save_lesson_progress(run_id, saved.model_dump_json() if saved else None)
+        except Exception as exc:
+            log.warning("lesson_run.save_steps_failed", error=str(exc)[:300])
 
     def _lesson_config(self) -> dict[str, Any]:
         return {
@@ -140,7 +168,12 @@ class LessonRuns(AnalysisNodes):
         return plan, int(update.get("total_tokens", 0))
 
     def _lesson_workflow(
-        self, run_id: str, llm: BudgetedLLM, plan: dict[str, Any], deadline: float
+        self,
+        run_id: str,
+        llm: BudgetedLLM,
+        plan: dict[str, Any],
+        deadline: float,
+        saved: SavedLesson | None = None,
     ) -> LessonWorkflow:
         repo, branch = self._gh.repo, self._s.target_branch
         curriculum = load_curriculum()
@@ -162,6 +195,8 @@ class LessonRuns(AnalysisNodes):
             review=review,
             publisher=DraftPR(repo, branch, curriculum),
             run_notebook=run_notebook,
+            save=lambda steps: self._save_lesson(run_id, steps),
+            saved=saved,
             on_step=lambda step: self._update_status(
                 run_id, _STATUS.get(step, PipelineStatus.ANALYZING), step
             ),

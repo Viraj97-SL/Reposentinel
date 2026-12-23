@@ -8,6 +8,7 @@ from collections.abc import Iterator
 
 import pytest
 
+from reposentinel.schemas.core import PipelineStatus
 from reposentinel.services.state_store import StateStore
 
 URL = os.environ.get("TEST_DATABASE_URL", "")
@@ -55,3 +56,50 @@ def test_lesson_record_is_complete_and_goes_with_its_run(store: StateStore) -> N
     assert ready["review_json"] and ready["execution_json"] and ready["cost_usd"] == 0.5
     assert stopped["error"] == "no sources" and stopped["work_order_json"] is None
     assert left["n"] == 0
+
+
+def failed_run(store: StateStore, saved: str) -> str:
+    run_id = str(uuid.uuid4())
+    store.create_run(run_id, {"workflow": "v2"})
+    store.save_lesson_progress(run_id, saved)
+    store.update_run_status(run_id, PipelineStatus.FAILED)
+    return run_id
+
+
+def test_saved_steps_are_replaced_and_used_once(store: StateStore) -> None:
+    """SPEC-002 AC-5."""
+    store.take_lesson_progress()
+    failed_run(store, '{"step": 1}')
+    newest = failed_run(store, '{"step": 0}')
+    store.save_lesson_progress(newest, '{"step": 2}')
+    assert store.take_lesson_progress() == {"step": 2}
+    assert store.take_lesson_progress() is None
+
+
+def test_removed_or_completed_steps_are_not_offered(store: StateStore) -> None:
+    store.take_lesson_progress()
+    done = failed_run(store, '{"step": 3}')
+    store.update_run_status(done, PipelineStatus.COMPLETED)
+    with store._cursor_tx() as cur:
+        cur.execute(
+            "UPDATE lesson_progress SET updated_at = NOW() - INTERVAL '4 hours' WHERE run_id = %s",
+            (done,),
+        )
+    assert store.take_lesson_progress() is None
+    store.save_lesson_progress(failed_run(store, '{"step": 4}'), None)
+    assert store.take_lesson_progress() is None
+
+
+def test_a_run_that_is_still_working_keeps_its_lesson(store: StateStore) -> None:
+    """Two overlapping runs must not publish the same lesson."""
+    store.take_lesson_progress()
+    run_id = str(uuid.uuid4())
+    store.create_run(run_id, {"workflow": "v2"})
+    store.save_lesson_progress(run_id, '{"step": 5}')
+    assert store.take_lesson_progress() is None
+    with store._cursor_tx() as cur:
+        cur.execute(
+            "UPDATE lesson_progress SET updated_at = NOW() - INTERVAL '4 hours' WHERE run_id = %s",
+            (run_id,),
+        )
+    assert store.take_lesson_progress() == {"step": 5}

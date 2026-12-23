@@ -29,8 +29,10 @@ _RUN_ID_CHILD_TABLES = (
     "run_metrics",
     "run_health",
     "lesson_runs",
+    "lesson_progress",
 )
 
+_RUN_SURELY_OVER_HOURS = 3
 _CONNECT_ATTEMPTS = 4
 _CONNECT_TIMEOUT_SECONDS = 10
 # Notice a dropped connection within a minute: a run can wait on GitHub for a long time.
@@ -189,6 +191,13 @@ CREATE TABLE IF NOT EXISTS lesson_runs (
     cost_usd        DOUBLE PRECISION DEFAULT 0,
     error           TEXT,
     created_at      TIMESTAMP   DEFAULT NOW()
+);
+
+-- Finished steps of a lesson that has no pull request yet. Goes with its run.
+CREATE TABLE IF NOT EXISTS lesson_progress (
+    run_id     VARCHAR(36) PRIMARY KEY REFERENCES pipeline_runs(run_id) ON DELETE CASCADE,
+    saved_json JSONB       NOT NULL,
+    updated_at TIMESTAMP   DEFAULT NOW()
 );
 """
 
@@ -418,6 +427,36 @@ class StateStore:
                     redact(record["error"]) if record.get("error") else None,
                 ),
             )
+
+    def save_lesson_progress(self, run_id: str, saved_json: str | None) -> None:
+        """Replace the saved steps of this run, or remove them when *saved_json* is None."""
+        with self._cursor_tx() as cur:
+            if saved_json is None:
+                cur.execute("DELETE FROM lesson_progress WHERE run_id = %s", (run_id,))
+                return
+            cur.execute(
+                """INSERT INTO lesson_progress (run_id, saved_json) VALUES (%s, %s)
+                   ON CONFLICT (run_id) DO UPDATE
+                   SET saved_json = EXCLUDED.saved_json, updated_at = NOW()""",
+                (run_id, saved_json),
+            )
+
+    def take_lesson_progress(self) -> dict[str, Any] | None:
+        """The newest lesson saved by a run that has ended. Removes them all, so none is
+        used twice. A run that crashed never says so, hence the time limit."""
+        with self._cursor_tx() as cur:
+            cur.execute(
+                """DELETE FROM lesson_progress AS p USING pipeline_runs AS r
+                   WHERE r.run_id = p.run_id
+                     AND (r.status = 'FAILED'
+                          OR (r.status <> 'COMPLETED'
+                              AND p.updated_at < NOW() - make_interval(hours => %s)))
+                   RETURNING p.saved_json, p.updated_at""",
+                (_RUN_SURELY_OVER_HOURS,),
+            )
+            rows = cur.fetchall()
+        newest = max(rows, key=lambda row: row["updated_at"], default=None)
+        return dict(newest["saved_json"]) if newest else None
 
     # ------------------------------------------------------------------
     # Approval tokens
