@@ -1,7 +1,7 @@
 # PLAN-001: Curriculum-aware lesson workflow
 | Field | Value |
 |---|---|
-| Status | In Review |
+| Status | Approved |
 | Spec | SPEC-001 (Approved 2026-12-23) |
 | Decisions | ADR-0001, ADR-0002 (Accepted 2026-12-23) |
 
@@ -29,20 +29,20 @@ The reviewer can send a lesson back once. A failed notebook run goes back to the
 Each is under half a day, starts with failing tests and ends with the CLAUDE.md checks.
 
 ### M0: foundation
-- [ ] T0.1 Format 36 files, as a formatting-only change
-- [ ] T0.2 Fix 70 strict-typing errors
-- [ ] T0.3 Split `orchestrator.py` (782 lines), no behaviour change
-- [ ] T0.4 CI: add format, strict typing, gitleaks and a Postgres service
+- [x] T0.1 Format 36 files, as a formatting-only change
+- [x] T0.2 Fix 70 strict-typing errors
+- [x] T0.3 Split `orchestrator.py` (782 lines), no behaviour change
+- [x] T0.4 CI: add format, strict typing and gitleaks (the Postgres service comes with T2.9)
 
 ### M1: right folder, no duplicates
-- [ ] T1.1 Models and `curriculum.yaml` with homes and index files (FR-3)
+- [x] T1.1 Models and `curriculum.yaml` with homes and index files (FR-3)
 - [ ] T1.2 Repo map from notebooks and Markdown (FR-1, AC-1)
 - [ ] T1.3 Placement: approved homes, numbering, duplicate check (FR-3 to FR-5, AC-3 to AC-5)
 - [ ] T1.4 Architect with checked work orders (FR-2, AC-2)
 - [ ] T1.5 Golden set of 30 placement cases, and a baseline report
 
 ### M2: complete, tested lessons
-- [ ] T2.1 Hard token and time limits (NFR-1, NFR-5, AC-17, AC-18)
+- [x] T2.1 Hard token and time limits (NFR-1, NFR-5, AC-17, AC-18)
 - [ ] T2.2 Researcher: full text, saved notes, 3-source minimum (FR-6, AC-6)
 - [ ] T2.3 Notebook contract check and safe cell edits (FR-7, FR-8, AC-7, AC-8)
 - [ ] T2.4 Author for create and deepen (FR-7, FR-8)

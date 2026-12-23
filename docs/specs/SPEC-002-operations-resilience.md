@@ -1,7 +1,7 @@
 # SPEC-002: Operations resilience
 | Field | Value |
 |---|---|
-| Status | In Review |
+| Status | Approved |
 | Owner | Viraj |
 | Created / Updated | 2026-12-23 |
 | Related | ADR-0003 (GitHub App, written with the plan) |
