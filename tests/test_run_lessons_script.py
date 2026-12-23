@@ -301,3 +301,20 @@ def test_real_kernel_wrapper(
     kernel.close()
     assert "GITHUB_TOKEN" not in seen["env"]
     assert seen["resources"]["metadata"]["path"] == str(tmp_path)
+
+
+def test_object_left_half_built_by_a_skipped_call_is_not_used() -> None:
+    """AC-10: seen live: a skipped ``store.add()`` made the next line fail on an empty store."""
+    gate = script.KeyGate()
+    gate.split("from openai import OpenAI\nclient = OpenAI()")
+    source = (
+        "class Store:\n"
+        "    def __init__(self):\n        self.items = []\n"
+        "    def add(self, text):\n"
+        "        self.items.append(client.embeddings.create(input=text))\n"
+        "store = Store()\nstore.add('a')\nprint(store.items[0])\nprint('still runs')"
+    )
+    code, reason = gate.split(source)
+    assert code is not None and reason is not None
+    assert "store = Store()" in code and "still runs" in code
+    assert "store.add('a')" not in code and "store.items[0]" not in code
