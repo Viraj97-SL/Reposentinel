@@ -77,6 +77,7 @@ Causes in the code:
 - AC-19 (NFR-4): Given a finished run, When its record is read, Then work order, sources, review scores, run result and cost are all present.
 - AC-20 (FR-11): Given a lesson that misses an objective or claims what its code does not do, or an exercise whose solution lacks a name it asks for, When reviewed, Then it is rejected, whatever its scores.
 - AC-21 (FR-11): Given a lesson that compares approaches, When no assert in its code checks the result, Then it is rejected. The notebook run then fails if the claim is false.
+- AC-22 (FR-8): Given an edit that may not be applied, such as a changed title, When it is refused, Then the reason goes back to the model once, and a second refused edit stops the lesson.
 
 ## 7. Non-functional requirements
 | ID | Category | Requirement |

@@ -10,10 +10,11 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from typing import TypeVar
 from urllib.parse import urlsplit
 
-from pydantic import Field
+from pydantic import BaseModel, Field
 
 from reposentinel.curriculum.models import Frozen, LessonFormat, Operation, PlacedOrder
 from reposentinel.lessons.contract import (
@@ -42,7 +43,12 @@ from reposentinel.lessons.notebook_edit import (
 from reposentinel.lessons.packages import required_packages
 from reposentinel.lessons.reader_safety import code_fences, python_blocks
 from reposentinel.utils.content_safety import extract_urls, sanitise_markdown
+from reposentinel.utils.logging import get_logger
 from reposentinel.utils.untrusted import untrusted
+
+log = get_logger(__name__)
+
+Plan = TypeVar("Plan", bound=BaseModel)
 
 _OUTLINE_TOKENS = 3_000
 _ANSWER_TOKENS = 8_000
@@ -273,12 +279,15 @@ class _Writer:
             "the overview, replace its cell and keep the '# ' title line exactly as it is."
         )
         user = f"{ask}\n\n{untrusted('current lesson', numbered)}\n\n{self.brief}"
-        plan = await self.llm.ask(_SYSTEM, user, CellEditPlan, _ANSWER_TOKENS)
-        edits = [
-            e.model_copy(update={"cells": tuple(self.links.cell(c) for c in e.cells)})
-            for e in plan.edits
-        ]
-        return apply_cell_edits(content, edits)
+
+        def apply(plan: CellEditPlan) -> str:
+            edits = [
+                e.model_copy(update={"cells": tuple(self.links.cell(c) for c in e.cells)})
+                for e in plan.edits
+            ]
+            return apply_cell_edits(content, edits)
+
+        return await self._applied(user, CellEditPlan, apply)
 
     async def _edit_page(self, content: str, task: str) -> str:
         headings = "\n".join(line for _, line in markdown_headings(content))
@@ -287,13 +296,27 @@ class _Writer:
             "A section includes its subsections. Never replace the title."
         )
         shown = untrusted("headings", headings) + "\n\n" + untrusted("current page", content)
-        plan = await self.llm.ask(
-            _SYSTEM, f"{ask}\n\n{shown}\n\n{self.brief}", SectionEditPlan, _ANSWER_TOKENS
-        )
-        edits = [
-            e.model_copy(update={"markdown": self.links.markdown(e.markdown)}) for e in plan.edits
-        ]
-        return apply_section_edits(content, edits)
+
+        def apply(plan: SectionEditPlan) -> str:
+            edits = [
+                e.model_copy(update={"markdown": self.links.markdown(e.markdown)})
+                for e in plan.edits
+            ]
+            return apply_section_edits(content, edits)
+
+        return await self._applied(f"{ask}\n\n{shown}\n\n{self.brief}", SectionEditPlan, apply)
+
+    async def _applied(self, user: str, schema: type[Plan], apply: Callable[[Plan], str]) -> str:
+        """Ask for edits and apply them. Edits that are refused go back to the model once."""
+        plan = await self.llm.ask(_SYSTEM, user, schema, _ANSWER_TOKENS)
+        try:
+            return apply(plan)
+        except LessonStoppedError as exc:
+            log.warning("author.edit_refused", error=str(exc))
+            refused = untrusted("refused", str(exc))
+        # Nothing was applied, so all edits are needed again.
+        retry = f"{user}\n\nYour last edits were refused. Answer with all edits again.\n{refused}"
+        return apply(await self.llm.ask(_SYSTEM, retry, schema, _ANSWER_TOKENS))
 
     def violations(self, content: str) -> list[ContractViolation]:
         """What this draft breaks, ignoring what untouched parts already broke."""
