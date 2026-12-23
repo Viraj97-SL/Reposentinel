@@ -16,7 +16,8 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # Pipeline
+    # Pipeline. "auto" only checks the keys on a Wednesday, and runs on other days.
+    run_mode: Literal["auto", "run", "check"] = "auto"
     global_timeout_minutes: int = 45
     max_retries: int = 2
     quality_threshold: int = 75
