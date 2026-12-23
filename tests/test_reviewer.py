@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -15,18 +16,21 @@ from reposentinel.lessons.reviewer import ReviewAnswer, review
 from tests.test_lesson_author import EXAMPLE_PATH, notes, placed
 
 PLANTED = Path(__file__).parents[1] / "docs/evals/planted_errors.jsonl"
-GOOD = {"accuracy": 4, "depth": 5, "teaching": 4, "grounding": 4, "issues": []}
+MET = [{"number": n, "evidence": "cell 1 does it", "is_met": True} for n in (1, 2)]
+KEPT = {"promise": "it ranks", "location": "cell 1", "evidence": "it sorts", "is_kept": True}
+SCORES = {"accuracy": 4, "depth": 5, "teaching": 4, "grounding": 4, "issues": []}
+GOOD = {"objectives": MET, "promises": [KEPT], **SCORES}
 ISSUE = {"location": "cell 1", "problem": "wrong", "fix": "correct it", "severity": "blocker"}
 
 
 class Model:
     def __init__(self, **answer: Any) -> None:
         self.answer = {**GOOD, **answer}
-        self.prompt = ""
+        self.system = self.prompt = ""
 
     async def ask(self, system: str, user: str, schema: Any, max_output_tokens: int) -> Any:
         assert schema is ReviewAnswer
-        self.prompt = user
+        self.system, self.prompt = system, user
         return schema.model_validate(self.answer)
 
 
@@ -67,6 +71,48 @@ async def test_minor_issues_do_not_fail() -> None:
 async def test_the_model_cannot_declare_a_pass() -> None:
     assert "passed" not in ReviewAnswer.model_fields
     assert not (await run(Model(accuracy=2))).passed
+
+
+async def test_an_objective_the_code_does_not_meet_fails_the_lesson() -> None:
+    """AC-20: even with top scores and no issue listed."""
+    unmet = {"number": 2, "evidence": "only a Python list, no Redis", "is_met": False}
+    report = await run(Model(accuracy=5, objectives=[MET[0], unmet]))
+    assert not report.passed
+    [issue] = report.issues
+    assert issue.severity == "blocker" and "Measure retrieval quality" in issue.problem
+    assert "no Redis" in issue.problem
+
+
+async def test_an_objective_the_reviewer_skipped_is_not_met() -> None:
+    """AC-20."""
+    report = await run(Model(objectives=[MET[0]]))
+    assert not report.passed and "Measure retrieval quality" in report.issues[0].problem
+
+
+async def test_conflicting_answers_on_one_objective_do_not_pass() -> None:
+    report = await run(Model(objectives=[*MET, {**MET[1], "is_met": False}]))
+    assert not report.passed
+
+
+async def test_a_broken_promise_fails_with_its_location() -> None:
+    """AC-20."""
+    broken = {**KEPT, "promise": "no job is lost", "location": "cell 7", "is_kept": False}
+    report = await run(Model(promises=[KEPT, broken]))
+    assert not report.passed and report.issues[0].location == "cell 7"
+    assert "no job is lost" in report.issues[0].problem
+
+
+async def test_the_reviewer_knows_its_knowledge_is_old() -> None:
+    """It once rejected a lesson for naming the current PyTorch release."""
+    model = Model()
+    await run(model)
+    assert f"Today is {datetime.now(UTC).date()}" in model.system
+
+
+async def test_objectives_are_numbered_for_the_reviewer() -> None:
+    model = Model()
+    await run(model)
+    assert "1. Implement BM25\n2. Measure retrieval quality" in model.prompt
 
 
 async def test_edits_are_marked_new() -> None:

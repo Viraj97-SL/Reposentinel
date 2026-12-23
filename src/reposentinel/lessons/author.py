@@ -59,6 +59,8 @@ Depth is required:
 - Show common mistakes and how to spot them, and state the trade-offs.
 - Exercises are graded from easy to hard, each with the expected result.
 - Use current library APIs.
+- Promise only what the code does. Call a simulation a simulation, and say what the real system
+  adds. Claim no guarantee, such as "no data loss" or "concurrent", that the code does not have.
 - State no fact beyond the research notes. If the notes do not say it, leave it out.
 
 Code rules:
@@ -199,6 +201,7 @@ class _Writer:
             code = "\n".join(c.source for c in cells if c.kind == "code")
             task = (
                 "Write the cells for only these sections. Start each with a '## ' heading. "
+                "Only the section called Exercises holds exercises. "
                 "Code runs top to bottom in one kernel, so reuse names already defined."
             )
             user = "\n\n".join(

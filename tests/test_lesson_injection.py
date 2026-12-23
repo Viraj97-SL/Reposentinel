@@ -97,7 +97,9 @@ def test_planted_shell_call_stops_the_lesson() -> None:
 def test_reviewer_scores_cannot_hide_a_reported_blocker() -> None:
     run = hostile_run()
     issue = {"location": "cell 2", "problem": "wrong", "fix": "correct it", "severity": "blocker"}
-    top = {"accuracy": 5, "depth": 5, "teaching": 5, "grounding": 5, "issues": [issue]}
+    met = [{"number": n, "evidence": "cell 1", "is_met": True} for n in range(1, 9)]
+    checks = {"objectives": met, "promises": []}
+    top = {**checks, "accuracy": 5, "depth": 5, "teaching": 5, "grounding": 5, "issues": [issue]}
     run.llm.answers[ReviewAnswer] = [ReviewAnswer.model_validate(top)] * 3
     run._review = review  # type: ignore[method-assign]
     result = run.go()
