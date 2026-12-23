@@ -20,7 +20,6 @@ from reposentinel.lessons.contract import (
     check_markdown,
     check_notebook,
     find_untested,
-    python_blocks,
 )
 from reposentinel.lessons.llm import LessonLLM
 from reposentinel.lessons.models import (
@@ -41,6 +40,7 @@ from reposentinel.lessons.notebook_edit import (
     read_cells,
 )
 from reposentinel.lessons.packages import required_packages
+from reposentinel.lessons.reader_safety import code_fences, python_blocks
 from reposentinel.utils.content_safety import extract_urls, sanitise_markdown
 from reposentinel.utils.untrusted import untrusted
 
@@ -50,7 +50,6 @@ _SECTIONS_PER_CALL = 2
 # Hosts a lesson may name without a source. Nothing binds to them, so B104 does not apply.
 _EXAMPLE_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "example.com", "example.org"}  # nosec B104
 _URL_RE = re.compile(r"https?://[^\s\"'`<>()\[\]{}]+")
-_FENCED_RE = re.compile(r"(?ms)^ {0,3}(```|~~~)[^\n]*\n(.*?)^ {0,3}\1")
 
 _SYSTEM = """You write lessons for a public AI, ML and data science curriculum.
 
@@ -120,6 +119,13 @@ def _brief(placed: PlacedOrder, notes: ResearchNotes, feedback: str) -> str:
     if feedback:
         parts.append("Fix these problems:\n" + untrusted("feedback", feedback))
     return "\n\n".join(parts)
+
+
+def _fenced(code: str) -> str:
+    """A code block whose fence is longer than any inside it, so the code cannot end it."""
+    longest = max((len(run) for run in re.findall(r"`+", code)), default=0)
+    fence = "`" * max(3, longest + 1)
+    return f"{fence}python\n{code}\n{fence}"
 
 
 class _Links:
@@ -241,9 +247,7 @@ class _Writer:
         cells = [self.header(outline), *await self.sections(outline), self.references()]
         if self.is_notebook:
             return build_notebook(cells, self.placed.path)
-        blocks = [
-            c.source if c.kind == "markdown" else f"```python\n{c.source}\n```" for c in cells
-        ]
+        blocks = [c.source if c.kind == "markdown" else _fenced(c.source) for c in cells]
         return "\n\n".join(block.strip("\n") for block in blocks) + "\n"
 
     async def edit(self, content: str, task: str) -> str:
@@ -305,7 +309,7 @@ class _Writer:
             cells = read_cells(content)
             found = [*check_notebook(content, self.is_new), *self.links.code_violations(cells)]
             return [(v, _source(v, cells)) for v in found]
-        blocks = [Cell(kind="code", source=m[1]) for m in _FENCED_RE.findall(content)]
+        blocks = [Cell(kind="code", source=code) for _, code in code_fences(content)]
         python = python_blocks(content)
         return [
             *((v, _source(v, python)) for v in check_markdown(content)),

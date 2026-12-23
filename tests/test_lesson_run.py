@@ -30,7 +30,7 @@ def runs(workflow: Any) -> Any:
     made._store, made._memory, made._gh, made._email = (MagicMock() for _ in range(4))
     made._prepare_connections = MagicMock()
     made._update_status = MagicMock()
-    made._lesson_plan = AsyncMock(return_value={"focus_areas": ["agents"]})
+    made._lesson_plan = AsyncMock(return_value=({"focus_areas": ["agents"]}, 40))
     if workflow is not None:
         made._lesson_workflow = MagicMock(return_value=workflow)
     return made
@@ -120,8 +120,10 @@ async def test_plan_comes_from_memory_and_the_planner() -> None:
     made = runs(None)
     del made._lesson_plan
     made._node_load_memory = AsyncMock(return_value={"prior_knowledge": {"runs": 3}})
-    made._node_plan = AsyncMock(return_value={"run_plan": {"focus_areas": ["x"]}})
-    assert await made._lesson_plan("run") == {"focus_areas": ["x"]}
+    made._node_plan = AsyncMock(
+        return_value={"run_plan": {"focus_areas": ["x"]}, "total_tokens": 7}
+    )
+    assert await made._lesson_plan("run") == ({"focus_areas": ["x"]}, 7)
     assert made._node_plan.await_args.args[0]["prior_knowledge"] == {"runs": 3}
 
 
@@ -153,3 +155,13 @@ def test_the_flag_chooses_the_workflow(version: str, used: str, unused: str) -> 
         assert orchestrator_module.main() == 0
     getattr(made, used).assert_awaited_once()
     getattr(made, unused).assert_not_awaited()
+
+
+async def test_missing_planner_is_recorded() -> None:
+    """NFR-3: the lesson goes on, but not silently."""
+    made = runs(None)
+    del made._lesson_plan
+    made._node_load_memory = AsyncMock(return_value={})
+    made._node_plan = AsyncMock(return_value={"run_plan": {}})
+    assert await made._lesson_plan("run") == ({}, 0)
+    assert made._store.log_event.call_args.args[1] == "planner_unavailable"

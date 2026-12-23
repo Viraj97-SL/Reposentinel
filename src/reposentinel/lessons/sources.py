@@ -41,7 +41,7 @@ _HTTP_TIMEOUT_SECONDS = 30
 _ARXIV_DELAY_SECONDS = 3.0
 _ARXIV_API = "https://export.arxiv.org/api/query"
 _ARXIV_HOSTS = {"arxiv.org", "export.arxiv.org", "www.arxiv.org"}
-_ARXIV_ID_RE = re.compile(r"arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5})")
+_ARXIV_PATH_RE = re.compile(r"/(?:abs|pdf|html)/(\d{4}\.\d{4,5})")
 _ATOM = {"a": "http://www.w3.org/2005/Atom"}
 _STOPWORDS = {"and", "or", "the", "a", "an", "of", "for", "in", "to", "with", "using", "how"}
 
@@ -119,10 +119,17 @@ def kind_of(url: str) -> SourceKind:
     return "docs" if host.startswith("docs.") else "article"
 
 
+def _arxiv_id(url: str) -> str | None:
+    """The paper's number, if arXiv itself serves *url*. Any page can hold such text."""
+    parts = urlsplit(url)
+    found = _ARXIV_PATH_RE.match(parts.path) if parts.hostname in _ARXIV_HOSTS else None
+    return found[1] if found else None
+
+
 def canonical_key(url: str) -> str:
     """One key per page: ignores scheme, ``www.``, query, fragment and arXiv version."""
-    if paper := _ARXIV_ID_RE.search(url):
-        return f"arxiv:{paper[1]}"
+    if paper := _arxiv_id(url):
+        return f"arxiv:{paper}"
     parts = urlsplit(url)
     return (parts.hostname or "").removeprefix("www.") + parts.path.rstrip("/")
 
@@ -217,12 +224,12 @@ class WebSourceFinder:
 
     async def _with_full_text(self, http: httpx.AsyncClient, source: SourceText) -> SourceText:
         """arXiv has an HTML version of most recent papers; otherwise keep what we have."""
-        paper = _ARXIV_ID_RE.search(source.url)
+        paper = _arxiv_id(source.url)
         if not paper:
             return source
         await self._sleep(_ARXIV_DELAY_SECONDS)
         try:
-            page = await _get(http, f"https://arxiv.org/html/{paper[1]}")
+            page = await _get(http, f"https://arxiv.org/html/{paper}")
         except (httpx.HTTPError, LessonStoppedError) as exc:
             log.info("sources.no_full_text", url=source.url, error=str(exc)[:200])
             return source
@@ -261,8 +268,8 @@ def _papers(feed: str) -> list[SourceText]:
             entry.findtext(f"a:{name}", "", _ATOM)
             for name in ("id", "title", "summary", "published")
         )
-        if paper := _ARXIV_ID_RE.search(url):
-            address = f"https://arxiv.org/abs/{paper[1]}"
+        if paper := _arxiv_id(url):
+            address = f"https://arxiv.org/abs/{paper}"
             papers.append(_source(address, title, summary, published or None, "paper"))
     return papers
 

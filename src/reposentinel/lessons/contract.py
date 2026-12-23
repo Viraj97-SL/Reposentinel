@@ -24,7 +24,8 @@ from reposentinel.lessons.notebook_edit import (
     split_magics,
     string_value,
 )
-from reposentinel.lessons.reader_safety import risky_fences, risky_uses
+from reposentinel.lessons.packages import unknown_packages
+from reposentinel.lessons.reader_safety import hidden_text, python_blocks, risky_fences, risky_uses
 
 _MIN_CODE_LINES = 130
 _MIN_DESCRIPTION_WORDS = 30
@@ -46,7 +47,7 @@ _PLACEHOLDER_RE = re.compile(
 )
 _BANNED = re.compile(
     r"os\.(?:system|popen|exec\w*|spawn\w*|posix_spawn\w*)|subprocess(?:\..*)?|pty\.spawn"
-    r"|(?:builtins\.)?(?:eval|exec|__import__)|get_ipython|importlib\.import_module"
+    r"|(?:(?:__)?builtins(?:__)?\.)?(?:eval|exec|compile|__import__)|get_ipython|importlib\.import_module"
     r"|asyncio\.create_subprocess_\w+"
 )
 _NETWORK = {"urllib", "requests", "httpx", "aiohttp", "urllib3", "socket", "http"}
@@ -214,6 +215,8 @@ def _safety(cells: Sequence[Cell]) -> Iterator[ContractViolation]:
         for i, cell in enumerate(cells)
         if _KEY_RE.search(cell.source)
     ]
+    problems += hidden_text(cells)
+    problems += unknown_packages(cells)
     for index, rule, detail in dict.fromkeys(problems):
         yield ContractViolation(rule=rule, detail=f"cell {index}: {detail}")
 
@@ -287,12 +290,6 @@ def check_notebook(content: str, is_new: bool) -> tuple[ContractViolation, ...]:
     return (*_violations(found), *_safety(cells))
 
 
-def python_blocks(content: str) -> list[Cell]:
-    """The Python fences of a page, numbered as ``check_markdown`` reports them."""
-    blocks = re.findall(r"(?ms)^ {0,3}```(?:python|py)\b[^\n]*\n(.*?)^ {0,3}```", content)
-    return [Cell(kind="code", source=block) for block in blocks]
-
-
 def check_markdown(content: str) -> tuple[ContractViolation, ...]:
     """Rules for a Markdown lesson: shape, closed fences and safe Python examples."""
     headings = markdown_headings(content)
@@ -308,6 +305,8 @@ def check_markdown(content: str) -> tuple[ContractViolation, ...]:
     if _KEY_RE.search(content):
         found.append(("secret", "a value that looks like a real key is in the text"))
     found += risky_fences(content)
+    page = [Cell(kind="markdown", source=content)]
+    found += [(rule, detail) for _, rule, detail in hidden_text(page)]
     cells = python_blocks(content)
     # Fragments need not parse in a page that is only read.
     return (*_violations(found), *(v for v in _safety(cells) if v.rule not in ("syntax", "secret")))

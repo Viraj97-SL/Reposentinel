@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-_TAG_RE = re.compile(r"(?i)<(/?\s*untrusted)")
+_TAG_RE = re.compile(r"(?i)<(\s*/?\s*untrusted)")
 # Variation selectors are not "format" characters but can carry hidden text.
 _HIDDEN_RANGES = ((0xFE00, 0xFE0F), (0xE0000, 0xE01EF))
 

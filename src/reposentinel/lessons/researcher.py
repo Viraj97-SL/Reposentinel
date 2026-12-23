@@ -20,6 +20,7 @@ log = get_logger(__name__)
 _SEARCH_LIMIT = 10
 _MAX_SOURCES = 6
 _MIN_SOURCES = 3
+_MIN_CITED_SOURCES = 2
 _MIN_READABLE_CHARS = 500
 _PROMPT_CHARS_PER_SOURCE = 15_000
 _MIN_CLAIMS = 5
@@ -62,10 +63,13 @@ async def research(llm: LessonLLM, finder: SourceFinder, placed: PlacedOrder) ->
     answer = await llm.ask(_SYSTEM, user, ClaimList, _MAX_OUTPUT_TOKENS)
     claims = tuple(claim for claim in answer.claims if _is_supported(claim, sources))
     log.info("researcher.claims", given=len(answer.claims), supported=len(claims))
+    used = len({claim.source_url for claim in claims})
     if len(claims) < _MIN_CLAIMS:
         raise LessonStoppedError(
             f"only {len(claims)} of {len(answer.claims)} claims could be found in their source"
         )
+    if used < _MIN_CITED_SOURCES:
+        raise LessonStoppedError("every claim comes from the same source")
     return ResearchNotes(sources=sources, claims=claims[:_MAX_CLAIMS])
 
 

@@ -201,7 +201,7 @@ def test_amend_is_a_fast_forward_commit() -> None:
     repo = _repo()
     repo.get_pull.return_value = _pr()
     repo.get_git_ref.return_value.object.sha = "head1"
-    DraftPR(repo, "master", load_curriculum()).amend(7, {LESSON: "{}"}, "head1")
+    DraftPR(repo, "master", load_curriculum()).amend(7, {LESSON: "{}"}, "head1", "base1")
     repo.get_git_ref.assert_called_once_with(f"heads/{BRANCH}")
     assert repo.create_git_commit.call_args.args[2][0].sha == "head1"
     repo.get_git_ref.return_value.edit.assert_called_once_with("new-commit", force=False)
@@ -221,7 +221,7 @@ def test_changes_refused_for_prs_that_are_not_ours(pr: MagicMock) -> None:
     repo.get_pull.return_value = pr
     publisher = DraftPR(repo, "master", load_curriculum())
     with pytest.raises(LessonStoppedError):
-        publisher.amend(7, {LESSON: "{}"}, "head1")
+        publisher.amend(7, {LESSON: "{}"}, "head1", "base1")
     with pytest.raises(LessonStoppedError):
         publisher.mark_ready(7)
     pr.mark_ready_for_review.assert_not_called()
@@ -233,7 +233,7 @@ def test_amend_stops_when_someone_else_pushed() -> None:
     repo.get_pull.return_value = _pr()
     repo.get_git_ref.return_value.object.sha = "human-commit"
     with pytest.raises(LessonStoppedError, match="changed by someone else"):
-        DraftPR(repo, "master", load_curriculum()).amend(7, {LESSON: "{}"}, "head1")
+        DraftPR(repo, "master", load_curriculum()).amend(7, {LESSON: "{}"}, "head1", "base1")
     repo.create_git_commit.assert_not_called()
     repo.get_git_ref.return_value.edit.assert_not_called()
 
@@ -241,7 +241,7 @@ def test_amend_stops_when_someone_else_pushed() -> None:
 def test_amend_refuses_a_forbidden_path() -> None:
     """AC-5: repairs obey the same path rule."""
     with pytest.raises(LessonStoppedError, match="not allowed"):
-        DraftPR(_repo(), "master", load_curriculum()).amend(7, {"docs/x.md": "y"}, "head1")
+        DraftPR(_repo(), "master", load_curriculum()).amend(7, {"docs/x.md": "y"}, "head1", "base1")
 
 
 def test_mark_ready_and_head_sha() -> None:
@@ -354,3 +354,15 @@ def test_body_neutralises_untrusted_text() -> None:
     for line in body.splitlines():
         outside = "".join(line.split("`")[::2])
         assert "<img" not in outside and "](" not in outside and "fixes" not in outside
+
+
+def test_amend_stops_if_the_base_changed_a_file() -> None:
+    """SPEC-001 section 9: a repair never overwrites newer work."""
+    repo = _repo(head="base2")
+    repo.get_pull.return_value = _pr()
+    repo.get_git_ref.return_value.object.sha = "head1"
+    repo.get_contents.side_effect = lambda path, ref: Stub(sha=ref)
+    publisher = DraftPR(repo, "master", load_curriculum())
+    with pytest.raises(LessonStoppedError, match="changed on master"):
+        publisher.amend(7, {LESSON: "{}"}, "head1", "base1")
+    repo.create_git_commit.assert_not_called()

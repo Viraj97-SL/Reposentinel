@@ -103,14 +103,20 @@ class DraftPR:
         log.info("draft_pr.opened", number=pr.number, branch=branch, files=len(files))
         return pr.number
 
-    def amend(self, pr_number: int, files: Mapping[str, str], expected_head: str) -> str:
+    def amend(
+        self, pr_number: int, files: Mapping[str, str], expected_head: str, base_sha: str
+    ) -> str:
         """Add a commit to the PR's branch, fast-forward only. Returns its SHA.
 
-        Stops if the branch is not at *expected_head*: a person has pushed to it.
+        Stops if the branch is not at *expected_head* (a person has pushed to it), or if
+        the base branch changed one of *files* after *base_sha*, which they are based on.
         """
         self._check_paths(files)
         pr = self._our_pr(pr_number)
         with _github("update the branch"):
+            base = self._repo.get_branch(self._base).commit.sha
+            if base != base_sha:
+                self._check_unchanged(files, base_sha, base)
             ref = self._repo.get_git_ref(f"heads/{pr.head.ref}")
             if ref.object.sha != expected_head:
                 raise LessonStoppedError(f"PR #{pr_number} was changed by someone else")

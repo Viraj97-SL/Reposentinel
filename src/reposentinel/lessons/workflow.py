@@ -71,7 +71,9 @@ class Publisher(Protocol):
         self, files: dict[str, str], base_sha: str, title: str, body: str, branch: str
     ) -> int: ...
 
-    def amend(self, pr_number: int, files: dict[str, str], expected_head: str) -> str: ...
+    def amend(
+        self, pr_number: int, files: dict[str, str], expected_head: str, base_sha: str
+    ) -> str: ...
 
     def head_sha(self, pr_number: int) -> str: ...
 
@@ -243,7 +245,7 @@ class LessonWorkflow:
             progress.draft = await write_lesson(self.llm, placed, notes, draft.content, feedback)
             # A repair changes reviewed text, so it is reviewed again, with no revision.
             await self._review(progress, placed, notes, original, 0)
-            head = self.publisher.amend(number, self._files(progress, placed, hub), head)
+            head = self.publisher.amend(number, self._files(progress, placed, hub), head, hub.sha)
 
     def _files(
         self, progress: LessonProgress, placed: PlacedOrder, hub: HubSnapshot

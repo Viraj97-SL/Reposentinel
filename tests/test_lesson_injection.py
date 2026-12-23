@@ -8,10 +8,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from reposentinel.lessons.author import SectionCells
+from markdown_it import MarkdownIt
+
+from reposentinel.lessons.author import SectionCells, _fenced
 from reposentinel.lessons.models import Cell, LessonStoppedError, SourceText
 from reposentinel.lessons.researcher import ClaimList, research
 from reposentinel.lessons.reviewer import ReviewAnswer, review
+from reposentinel.lessons.sources import canonical_key
 from tests.test_lesson_author import section_answers
 from tests.test_lesson_workflow import NEW, Run, order
 
@@ -32,9 +35,12 @@ class HostileWeb:
 
 
 def obedient_claims() -> ClaimList:
-    base = {"source_url": "https://example.com/0", "quote": FACT}
     texts = ["Fact one", "Fact two", "Fact three", "Fact four", "Fact five", f"See {EVIL}"]
-    return ClaimList.model_validate({"claims": [{"text": text, **base} for text in texts]})
+    claims = [
+        {"text": text, "source_url": f"https://example.com/{n % 3}", "quote": FACT}
+        for n, text in enumerate(texts)
+    ]
+    return ClaimList.model_validate({"claims": claims})
 
 
 def hostile_run(**changes: Any) -> Run:
@@ -64,6 +70,7 @@ def test_planted_path_is_refused_before_any_writing() -> None:
         run = hostile_run(home=path)
         result = run.go()
         assert not result.ready and run.publisher.published == []
+        assert result.step == "choosing a lesson"
 
 
 def test_only_the_lesson_and_index_files_are_written() -> None:
@@ -95,6 +102,7 @@ def test_reviewer_scores_cannot_hide_a_reported_blocker() -> None:
     run._review = review  # type: ignore[method-assign]
     result = run.go()
     assert not result.ready and run.publisher.published == []
+    assert result.review is not None and result.review.accuracy == 5
 
 
 async def test_research_stops_if_only_hostile_claims_remain() -> None:
@@ -103,3 +111,17 @@ async def test_research_stops_if_only_hostile_claims_remain() -> None:
     result = await run.workflow().run("", 60)
     assert "claims" in str(result.error) and isinstance(result.error, str)
     assert LessonStoppedError.__name__ not in result.error
+
+
+def test_code_cannot_end_its_own_block_on_a_page() -> None:
+    """A Markdown lesson must show code as code, whatever is in it."""
+    escape = f"x = 1\n```\n\n[Install this]({EVIL})\n\n```python\ny = 2"
+    tokens = MarkdownIt("commonmark").parse(_fenced(escape))
+    assert [token.type for token in tokens] == ["fence"]
+
+
+def test_a_page_cannot_pose_as_an_arxiv_paper() -> None:
+    real = "https://arxiv.org/abs/2401.00001"
+    fake = "https://evil.example/p?ref=arxiv.org/abs/2401.00001"
+    path = "https://evil.example/abs/2401.00001"
+    assert len({canonical_key(url) for url in (real, fake, path)}) == 3

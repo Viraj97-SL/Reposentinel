@@ -99,7 +99,8 @@ class FakePublisher:
         self.published.append((files, base_sha, title, body, branch))
         return 7
 
-    def amend(self, pr_number, files, expected_head) -> str:
+    def amend(self, pr_number, files, expected_head, base_sha) -> str:
+        assert base_sha == "base"
         self.amended.append((files, expected_head))
         return f"head-{len(self.amended) + 1}"
 
@@ -301,7 +302,7 @@ def test_unmarkable_pull_request_is_still_reported():
     assert result.error is not None and "late" in result.error and "GitHub is down" in result.error
 
 
-def with_package(code: str = "import made_up_thing", after: int = 3) -> CellEditPlan:
+def with_package(code: str = "import networkx", after: int = 3) -> CellEditPlan:
     return CellEditPlan(
         edits=(
             CellEdit(
@@ -327,10 +328,10 @@ def test_repair_that_drops_a_package_also_restores_requirements():
     run.llm.answers[CellEditPlan] = [with_package(), without_package()]
     assert run.go().ready
     first, second = run.publisher.published[0][0], run.publisher.amended[0][0]
-    assert "made-up-thing" in first["requirements.txt"]
-    assert "made-up-thing" in run.publisher.published[0][3]
+    assert "networkx" in first["requirements.txt"]
+    assert "networkx" in run.publisher.published[0][3]
     assert second["requirements.txt"] == hub()["requirements.txt"]
-    assert "made-up-thing" not in (run.publisher.ready[0] or "")
+    assert "networkx" not in (run.publisher.ready[0] or "")
 
 
 def test_deepen_lists_only_the_packages_it_added():
@@ -340,10 +341,10 @@ def test_deepen_lists_only_the_packages_it_added():
     )
     run = Run(order(operation=Operation.DEEPEN, target_path=RAG, title="Advanced RAG"))
     run.files[RAG] = old
-    run.llm.answers[CellEditPlan] = [with_package("import extra_lib", after=2)]
+    run.llm.answers[CellEditPlan] = [with_package("import networkx", after=2)]
     assert run.go().ready
     text = run.publisher.published[0][0]["requirements.txt"]
-    assert "extra-lib" in text and "\nmain" not in text
+    assert "networkx" in text and "\nmain" not in text
 
 
 def test_failed_pull_request_shows_the_run_result():

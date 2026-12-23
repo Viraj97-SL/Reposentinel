@@ -82,7 +82,10 @@ class LessonRuns(AnalysisNodes):
         llm = BudgetedLLM(self._s, self._s.lesson_token_limit, deadline)
         try:
             self._prepare_connections(run_id, self._lesson_config())
-            plan = await self._lesson_plan(run_id)
+            plan, planner_tokens = await asyncio.wait_for(
+                self._lesson_plan(run_id), deadline - time.monotonic()
+            )
+            llm.usage = llm.usage + LLMUsage(total_tokens=planner_tokens)
             workflow = self._lesson_workflow(run_id, llm, plan, deadline)
             left = max(deadline - time.monotonic(), 1.0)
             progress = await workflow.run(json.dumps(plan), left)
@@ -108,7 +111,8 @@ class LessonRuns(AnalysisNodes):
             "started_at": datetime.now(UTC).isoformat(),
         }
 
-    async def _lesson_plan(self, run_id: str) -> dict[str, Any]:
+    async def _lesson_plan(self, run_id: str) -> tuple[dict[str, Any], int]:
+        """The planner's focus and the tokens it used. A lesson is possible without it."""
         state: PipelineState = {
             "run_id": run_id,
             "repo_url": self._s.github_repo_url,
@@ -130,7 +134,10 @@ class LessonRuns(AnalysisNodes):
         }
         state = {**state, **await self._node_load_memory(state)}
         update = await self._node_plan(state)
-        return update.get("run_plan") or {}
+        plan = update.get("run_plan") or {}
+        if not plan:
+            self._store.log_event(run_id, "planner_unavailable", {})
+        return plan, int(update.get("total_tokens", 0))
 
     def _lesson_workflow(
         self, run_id: str, llm: BudgetedLLM, plan: dict[str, Any], deadline: float
