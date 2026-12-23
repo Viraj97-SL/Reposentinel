@@ -1,0 +1,12 @@
+# comment kept
+markdown_extensions:
+  - pymdownx.emoji:
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+
+nav:
+  - Home: README.md
+  - Recent Topics:
+      - Paper Digests:
+          - Index: 11_Recent_Topics/paper_digests/README.md
+          - MCP: 11_Recent_Topics/paper_digests/mcp.md
+  - Changelog: CHANGELOG.md
