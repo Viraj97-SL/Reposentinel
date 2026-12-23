@@ -83,6 +83,8 @@ class LessonRuns(AnalysisNodes):
         bind_run_context(run_id)
         deadline = time.monotonic() + self._s.global_timeout_minutes * 60
         llm = BudgetedLLM(self._s, self._s.lesson_token_limit, deadline)
+        saved: SavedLesson | None = None
+        is_started = False
         try:
             self._prepare_connections(run_id, self._lesson_config())
             saved = self._saved_lesson()
@@ -94,10 +96,13 @@ class LessonRuns(AnalysisNodes):
                 llm.usage = llm.usage + LLMUsage(total_tokens=planner_tokens)
             workflow = self._lesson_workflow(run_id, llm, plan, deadline, saved)
             left = max(deadline - time.monotonic(), 1.0)
+            is_started = True
             progress = await workflow.run(json.dumps(plan), left)
             return self._finish_lesson(run_id, progress, llm.usage)
         except Exception as exc:
             log.exception("lesson_run.failed")
+            if saved is not None and not is_started:
+                self._save_lesson(run_id, saved)
             error = f"{type(exc).__name__}: {exc}"
             self._update_status(run_id, PipelineStatus.FAILED, error_log=error)
             self._email.send_failure_notification(run_id, error)

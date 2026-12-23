@@ -32,6 +32,7 @@ _RUN_ID_CHILD_TABLES = (
     "lesson_progress",
 )
 
+_RUN_SURELY_OVER_HOURS = 3
 _CONNECT_ATTEMPTS = 4
 _CONNECT_TIMEOUT_SECONDS = 10
 # Notice a dropped connection within a minute: a run can wait on GitHub for a long time.
@@ -441,13 +442,17 @@ class StateStore:
             )
 
     def take_lesson_progress(self, max_age_days: int) -> dict[str, Any] | None:
-        """The newest saved lesson. All saved lessons are removed, so none is used twice."""
+        """The newest lesson saved by a run that has ended. Removes them all, so none is
+        used twice. A run that crashed never says so, hence the time limit."""
         with self._cursor_tx() as cur:
             cur.execute(
-                """DELETE FROM lesson_progress
-                   RETURNING saved_json, updated_at,
-                             updated_at > NOW() - make_interval(days => %s) AS is_recent""",
-                (max_age_days,),
+                """DELETE FROM lesson_progress AS p USING pipeline_runs AS r
+                   WHERE r.run_id = p.run_id
+                     AND (r.status = 'FAILED'
+                          OR p.updated_at < NOW() - make_interval(hours => %s))
+                   RETURNING p.saved_json, p.updated_at,
+                             p.updated_at > NOW() - make_interval(days => %s) AS is_recent""",
+                (_RUN_SURELY_OVER_HOURS, max_age_days),
             )
             rows = [row for row in cur.fetchall() if row["is_recent"]]
         newest = max(rows, key=lambda row: row["updated_at"], default=None)

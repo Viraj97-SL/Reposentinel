@@ -104,6 +104,10 @@ class LessonProgress:
     new_packages: tuple[str, ...] = ()
     error: str | None = None
     original_hash: str | None = None
+    # The reviewer turned the lesson down, so continuing it is pointless.
+    is_rejected: bool = False
+    # Whether the saved lesson, if any, was continued or dropped.
+    is_choice_made: bool = False
     # 2 when this run continues an earlier one, which used *earlier*.
     runs: int = 1
     earlier: LLMUsage = field(default_factory=LLMUsage)
@@ -142,10 +146,20 @@ class LessonWorkflow:
         if progress.error:
             log.error("lesson.stopped", step=progress.step, error=progress.error)
             self._flag_pr(progress)
-        rejected = progress.review is not None and not progress.review.passed
-        if progress.pr_number is not None or rejected:
-            self.save(None)
+            self._keep_for_next_run(progress)
         return progress
+
+    def _keep_for_next_run(self, progress: LessonProgress) -> None:
+        if progress.pr_number is not None:
+            return
+        if progress.is_rejected:
+            self.save(None)
+        elif self.saved is not None and not progress.is_choice_made:
+            # It failed before the saved lesson was looked at, so that still waits.
+            self.save(self.saved)
+        else:
+            # Once more, now with everything the failed step cost.
+            self._save(progress)
 
     def _save(self, progress: LessonProgress) -> None:
         if progress.placed is None or progress.runs >= MAX_RUNS:
@@ -168,6 +182,7 @@ class LessonWorkflow:
             return None
         open_paths = await asyncio.to_thread(self.publisher.open_paths)
         reason = reason_not_to_continue(self.saved, hub, self.curriculum, open_paths)
+        progress.is_choice_made = True
         if reason:
             log.warning("lesson.saved_lesson_dropped", reason=reason)
             return None
@@ -227,6 +242,8 @@ class LessonWorkflow:
             self._body(progress),
             _branch(placed),
         )
+        # From here the pull request holds the work.
+        self.save(None)
         if placed.format is LessonFormat.NOTEBOOK:
             await self._run_and_repair(progress, placed, notes, original, hub, deadline)
         self._enter(progress, "asking for review")
@@ -264,6 +281,7 @@ class LessonWorkflow:
             if report.passed:
                 return
             if revisions == 0:
+                progress.is_rejected = True
                 raise LessonStoppedError(f"the reviewer rejected the lesson: {_issues(report)}")
             revisions -= 1
             self._enter(progress, "revising")

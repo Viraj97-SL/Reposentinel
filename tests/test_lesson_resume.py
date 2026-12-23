@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 from reposentinel.curriculum.models import Operation
+from reposentinel.lessons.author import CellEditPlan
 from reposentinel.lessons.models import LessonStoppedError
 from reposentinel.lessons.resume import SavedLesson
 from tests.test_lesson_run import runs
-from tests.test_lesson_workflow import BAD, FAIL, NEW, RAG, Run, order
+from tests.test_lesson_workflow import BAD, FAIL, NEW, PASS, RAG, Run, order
 
 
 def failed_at_publishing(**changes: Any) -> tuple[Run, SavedLesson]:
@@ -144,3 +145,44 @@ def test_unreadable_saved_lesson_is_ignored() -> None:
     made = runs(Run().workflow())
     made._store.take_lesson_progress.return_value = {"placed": "from an older version"}
     assert asyncio.run(made.run_lesson())
+
+
+def test_an_outage_while_revising_keeps_the_work() -> None:
+    first = Run(reviews=(BAD,))
+    first.llm.answers[CellEditPlan] = []
+    result = first.go()
+    assert result.step == "revising" and not result.is_rejected
+    saved = first.saves[-1]
+    assert saved is not None and saved.draft is not None and saved.review is None
+
+
+def test_an_outage_before_continuing_keeps_the_saved_lesson() -> None:
+    """GitHub was down when publishing, and is still down a week later."""
+    _, saved = failed_at_publishing()
+    run = second_run(saved)
+    run.publisher.open_paths = lambda: (_ for _ in ()).throw(LessonStoppedError("down"))  # type: ignore[method-assign]
+    assert not run.go().ready
+    assert run.saves == [saved]
+
+
+def test_nothing_is_left_to_continue_while_the_notebook_runs() -> None:
+    """A crash in that wait must not lead to a second pull request."""
+    run = Run()
+    seen: list[SavedLesson | None] = []
+
+    async def notebook(head: str, path: str) -> Any:
+        seen.append(run.saves[-1])
+        return PASS
+
+    run._notebook = notebook  # type: ignore[method-assign]
+    assert run.go().ready and seen == [None]
+
+
+def test_setup_failure_puts_the_saved_lesson_back() -> None:
+    _, saved = failed_at_publishing()
+    made = runs(None)
+    made._store.take_lesson_progress.return_value = saved.model_dump(mode="json")
+    made._lesson_workflow = MagicMock(side_effect=RuntimeError("bad setting"))
+    assert not asyncio.run(made.run_lesson())
+    stored = made._store.save_lesson_progress.call_args.args[1]
+    assert SavedLesson.model_validate_json(stored) == saved

@@ -11,7 +11,7 @@ Three separate changes, each its own pull request, in order of value.
 ## Tasks
 - [x] T1 Midweek key check (FR-1, FR-2, NFR-1, NFR-2): `services/key_check.py`, `RUN_MODE`, then the Railway schedule
 - [x] T2 GitHub App sign-in with the personal token as fallback (FR-3): `services/github_client.py`, `settings`, `preflight`
-- [x] T3 Continue a lesson after a failure (FR-4): saved progress in Postgres, kept 90 days
+- [x] T3 Continue a lesson after a failure (FR-4): saved progress in Postgres, used for 15 days
 
 ## Data and API changes
 - `RUN_MODE`: `auto` (default: checks on Wednesday, a full run on other days), `run` or `check`.

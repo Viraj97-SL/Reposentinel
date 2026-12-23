@@ -47,7 +47,7 @@ Expired or rejected keys stopped the pipeline for weeks, and were only noticed o
 ## 8. Interfaces and data
 - Railway schedule changes from `0 8 * * 0` to `0 8 * * 0,3`. Wednesday runs only the checks.
 - App credentials: app ID and private key (the installation is looked up), stored on Railway.
-- Saved progress: Postgres, 90 days.
+- Saved progress: Postgres. Used for 15 days, so that research is still current, and removed with its run after 90.
 
 ## 9. Edge cases and failure modes
 - SMTP is what failed: the job exits with an error, so Railway shows the failure.
