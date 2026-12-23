@@ -9,7 +9,7 @@ from pydantic import Field
 
 from reposentinel.curriculum.models import Frozen, LessonFormat, PlacedOrder
 from reposentinel.curriculum.outdated import KEEP_THE_REST
-from reposentinel.lessons.code_lines import LessonCode
+from reposentinel.lessons.code_lines import LessonCode, missing_exercise_names
 from reposentinel.lessons.llm import LessonLLM
 from reposentinel.lessons.models import (
     LessonDraft,
@@ -165,6 +165,8 @@ async def review(
         schema = PromiseAudit if is_notebook and original is None else FewPromises
         audit = await llm.ask(_AUDIT, untrusted("lesson", lesson), schema, _MAX_AUDIT_TOKENS)
         broken = tuple(_broken(audit.promises, code, is_edit=original is not None))
+    if is_notebook:
+        broken += tuple(_unsolved(draft.content, original))
     return _decide(answer, (*_unmet(answer, objectives), *broken))
 
 
@@ -201,6 +203,16 @@ def _broken(
             fix=fix,
             # An edit is not refused for what it left alone.
             severity="minor" if is_edit and not check.is_new else "blocker",
+        )
+
+
+def _unsolved(content: str, original: str | None) -> Iterator[ReviewIssue]:
+    if names := missing_exercise_names(content, original):
+        yield ReviewIssue(
+            location="Exercises",
+            problem=f"the exercises ask for names that no code has: {', '.join(names)}",
+            fix="make each solution do exactly what its exercise asks, or change the exercise",
+            severity="blocker",
         )
 
 

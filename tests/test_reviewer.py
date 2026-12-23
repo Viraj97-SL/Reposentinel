@@ -186,6 +186,32 @@ async def test_a_comparison_must_assert_its_result() -> None:
     assert (await run(Model(promises=[asserted] * 3), lesson)).passed
 
 
+def exercise(ask: str, *code: str) -> str:
+    text = [Cell(kind="markdown", source=f"## Exercises\n\n{ask}")]
+    parts = [Cell(kind="code", source="x = 1"), *text]
+    return build_notebook([*parts, *(Cell(kind="code", source=c) for c in code)], EXAMPLE_PATH)
+
+
+async def test_an_exercise_solution_must_have_the_names_it_asks_for() -> None:
+    """AC-20: live run 5 asked for a class, and its solution was a function without it."""
+    ask = "Build `SafeDispatcher` with `max_calls` and `run(job)`. Answer `GET` or `True`."
+    report = await run(Model(), exercise(ask, "def run_all(job, max_calls): ..."))
+    assert not report.passed and "SafeDispatcher" in report.issues[0].problem
+    assert "max_calls" not in report.issues[0].problem
+    solved = "class SafeDispatcher:\n    def go(self, max_calls): ..."
+    assert (await run(Model(), exercise(ask, solved))).passed
+
+
+async def test_an_exercise_left_to_the_reader_needs_no_names() -> None:
+    assert (await run(Model(), exercise("Write `my_function` yourself."))).passed
+
+
+async def test_an_edit_is_not_blamed_for_an_old_exercise() -> None:
+    old = exercise("Write `my_function`.", "y = 2")
+    new = exercise("Write `my_function`.", "y = 2", "z = 3")
+    assert (await run(Model(promises=[]), new, old)).passed
+
+
 async def test_nothing_in_a_new_lesson_counts_as_old() -> None:
     broken = {**KEPT, "is_kept": False, "is_new": False}
     assert not (await run(Model(promises=[KEPT, KEPT, broken]))).passed
