@@ -19,6 +19,7 @@ from reposentinel.lessons.author import (
     write_lesson,
 )
 from reposentinel.lessons.contract import check_notebook
+from reposentinel.lessons.llm import RunLimitError
 from reposentinel.lessons.models import (
     Cell,
     CellEdit,
@@ -437,6 +438,58 @@ async def test_repair_edits_the_draft_and_sends_feedback() -> None:
     draft = await write_lesson(llm, placed(), notes(), existing, "cell 5: NameError: idf")
     assert '<untrusted name="feedback">\ncell 5: NameError: idf' in llm.calls[0][1]
     assert read_cells(draft.content)[3:] == read_cells(existing)[3:]
+
+
+def _title_edit(source: str) -> CellEditPlan:
+    cell = Cell(kind="markdown", source=source)
+    return CellEditPlan(edits=(CellEdit(action="replace", index=1, cells=(cell,)),))
+
+
+async def test_a_refused_cell_edit_goes_back_to_the_model_once() -> None:
+    """AC-22: the model learns why its edit was refused, and the protected title stays."""
+    old = _old_notebook()
+    llm = FakeLLM(_title_edit("# New title"), _title_edit("# Old lesson\nA better overview."))
+    draft = await write_lesson(llm, placed(Operation.DEEPEN), notes(), old)
+    assert '<untrusted name="refused">\ncell 1 holds the badge or title' in llm.calls[1][1]
+    assert "[cell 2] (code)\n!ls" in llm.calls[1][1]
+    assert read_cells(draft.content)[1].source == "# Old lesson\nA better overview."
+
+
+async def test_a_second_refused_cell_edit_stops_the_lesson() -> None:
+    """AC-22: there is one retry, and the title is never replaced."""
+    llm = FakeLLM(_title_edit("# New title"), _title_edit("# Another title"))
+    with pytest.raises(LessonStoppedError, match="badge or title"):
+        await write_lesson(llm, placed(Operation.DEEPEN), notes(), _old_notebook())
+    assert len(llm.calls) == 2
+
+
+async def test_a_refused_section_edit_goes_back_to_the_model_once() -> None:
+    """AC-22: Markdown pages get the same retry."""
+    llm = FakeLLM(outline(), *section_answers())
+    page = (await write_lesson(llm, placed(markdown=True), notes(), None)).content
+    plans = [
+        SectionEditPlan(edits=(SectionEdit(action="insert_after", heading=h, markdown="More."),))
+        for h in ("## Missing", "## References")
+    ]
+    llm = FakeLLM(*plans)
+    draft = await write_lesson(llm, placed(Operation.DEEPEN, True), notes(), page)
+    assert "no section is headed" in llm.calls[1][1]
+    assert draft.content.endswith("More.\n")
+
+
+@pytest.mark.parametrize("error", [RunLimitError("time limit"), LessonStoppedError("call failed")])
+async def test_a_failed_model_call_is_not_repeated(error: LessonStoppedError) -> None:
+    """AC-17: only a refused edit is asked for again, never a call that failed."""
+
+    class Failing(FakeLLM):
+        async def ask(self, system: str, user: str, schema: type[T], max_output_tokens: int) -> T:
+            self.calls.append((system, user, schema, max_output_tokens))
+            raise error
+
+    llm = Failing()
+    with pytest.raises(type(error), match=str(error)):
+        await write_lesson(llm, placed(Operation.DEEPEN), notes(), _old_notebook())
+    assert len(llm.calls) == 1
 
 
 async def test_deepen_without_the_file_stops() -> None:
