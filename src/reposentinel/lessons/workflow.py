@@ -71,6 +71,12 @@ Review = Callable[
 RunNotebook = Callable[[str, str], Awaitable[ExecutionReport]]
 
 
+_FALSE_CLAIM = (
+    "If an assert failed, the lesson claims something false. Correct the code, or correct every "
+    "text that makes the claim. Do not just weaken the assert."
+)
+
+
 @dataclass(frozen=True)
 class LessonWorkflow:
     llm: LessonLLM
@@ -142,7 +148,8 @@ class LessonWorkflow:
         if self.saved is None:
             return None
         open_paths = await asyncio.to_thread(self.publisher.open_paths)
-        reason = reason_not_to_continue(self.saved, hub, self.curriculum, open_paths)
+        waiting = await asyncio.to_thread(self.publisher.open_lessons)
+        reason = reason_not_to_continue(self.saved, hub, self.curriculum, open_paths, waiting)
         if self.saved.fixes and self.repairs is None:
             reason = "it fixes outdated code, and that check is now off"
         progress.is_choice_made = True
@@ -251,15 +258,19 @@ class LessonWorkflow:
         notes: ResearchNotes,
         original: str | None,
         revisions: int,
+        reviewed: str | None = None,
     ) -> None:
-        """Review the current draft, letting the author revise it *revisions* times."""
+        """Review the current draft, letting the author revise it *revisions* times.
+
+        *reviewed* is a version that already passed: only what changed since is new.
+        """
         rescans = revisions
         while True:
             self._enter(progress, "reviewing")
             draft = _need(progress.draft)
             problem = self._outdated_left(progress, draft, original)
             if problem is None:
-                report = await self.review(self.llm, placed, draft, notes, original)
+                report = await self.review(self.llm, placed, draft, notes, reviewed or original)
                 progress.review = report
                 if report.passed:
                     return
@@ -308,11 +319,11 @@ class LessonWorkflow:
                     f"no time left to repair cell {report.failed_cell}: {report.error}"
                 )
             self._enter(progress, "repairing")
-            feedback = f"Cell {report.failed_cell} failed when run: {report.error}"
+            feedback = f"Cell {report.failed_cell} failed when run: {report.error}\n{_FALSE_CLAIM}"
             draft = _need(progress.draft)
             progress.draft = await write_lesson(self.llm, placed, notes, draft.content, feedback)
-            # A repair changes reviewed text, so it is reviewed again, with no revision.
-            await self._review(progress, placed, notes, original, 0)
+            # A repair changes reviewed text, so the change is reviewed, with no revision.
+            await self._review(progress, placed, notes, original, 0, draft.content)
             head = self.publisher.amend(number, self._files(progress, placed, hub), head, hub.sha)
 
     def _files(

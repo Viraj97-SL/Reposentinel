@@ -11,15 +11,19 @@ from unittest.mock import AsyncMock, MagicMock
 from reposentinel.curriculum.coverage import CoverageAnswer
 from reposentinel.curriculum.models import Operation
 from reposentinel.lessons.author import CellEditPlan
-from reposentinel.lessons.models import LessonStoppedError
+from reposentinel.lessons.models import Cell, LessonStoppedError
+from reposentinel.lessons.notebook_edit import build_notebook
 from reposentinel.lessons.resume import CONTINUE_WITHIN, SavedLesson
 from reposentinel.schemas.core import LLMUsage
 from tests.test_lesson_run import runs
 from tests.test_lesson_workflow import BAD, FAIL, NEW, PASS, RAG, Run, order
 
 
-def failed_at_publishing(**changes: Any) -> tuple[Run, SavedLesson]:
+def failed_at_publishing(
+    waiting: dict[str, str | None] | None = None, **changes: Any
+) -> tuple[Run, SavedLesson]:
     first = Run(order(**changes)) if changes else Run()
+    first.publisher.waiting = waiting or {}
 
     def refuse(*args: Any) -> int:
         raise LessonStoppedError("GitHub is down")
@@ -252,3 +256,16 @@ def test_old_research_is_not_continued() -> None:
     assert asyncio.run(made.run_lesson())
     made._lesson_plan.assert_awaited_once()
     assert made._lesson_workflow.call_args.args[4] is None
+
+
+def test_a_lesson_numbered_after_a_waiting_one_can_be_continued() -> None:
+    """It was dropped, because the check did not count the lesson in the open pull request."""
+    path = "03_AI_Engineer/intermediate/02_prompt_caching.ipynb"
+    cell = Cell(kind="markdown", source="# Prompt Caching\n\nCosts.")
+    waiting: dict[str, str | None] = {path: build_notebook([cell], path)}
+    _, saved = failed_at_publishing(waiting)
+    assert saved.placed.path.endswith("/03_retrieval_from_scratch.ipynb")
+    run = second_run(saved)
+    run.publisher.waiting = waiting
+    result = run.go()
+    assert result.ready and result.runs == 2

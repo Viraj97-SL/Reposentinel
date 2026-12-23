@@ -140,6 +140,7 @@ class Run:
         self.llm = ScriptedLLM(proposal or order())
         self.publisher = FakePublisher()
         self.reviews, self.runs = list(reviews), list(runs)
+        self.compared: list[tuple[str, str | None]] = []
         self.heads: list[str] = []
         self.steps: list[str] = []
         self.research = research or self._research
@@ -152,6 +153,7 @@ class Run:
         return notes()
 
     async def _review(self, llm, placed, draft, found, original):
+        self.compared.append((draft.content, original))
         return self.reviews.pop(0)
 
     async def _notebook(self, head: str, path: str) -> ExecutionReport:
@@ -258,8 +260,17 @@ def test_failed_run_is_repaired_reviewed_again_and_rerun():
     run = Run(runs=(FAIL, PASS), reviews=(GOOD, GOOD))
     assert run.go().ready
     assert any("NameError: x" in prompt for prompt in run.llm.prompts)
+    assert any("Do not just weaken the assert" in prompt for prompt in run.llm.prompts)
     assert run.heads == ["head-1", "head-2"]
     assert run.publisher.amended[0][1] == "head-1" and run.reviews == []
+
+
+def test_a_repair_is_reviewed_against_the_version_that_passed():
+    """FR-11: only what the repair changed is audited again, as it gets no revision."""
+    run = Run(runs=(FAIL, PASS), reviews=(GOOD, GOOD))
+    assert run.go().ready
+    (first, original), (_, base) = run.compared
+    assert original is None and base == first
 
 
 def test_two_failed_repairs_leave_a_draft_with_the_reason():

@@ -26,7 +26,7 @@ KEPT = {
     "evidence": "it sorts",
     "is_new": True,
 }
-KEPT = {**KEPT, "is_kept": True}
+KEPT = {**KEPT, "is_comparison": False, "is_kept": True}
 SCORES = {"accuracy": 4, "depth": 5, "teaching": 4, "grounding": 4, "issues": []}
 GOOD = {"objectives": MET, **SCORES}
 ISSUE = {"location": "cell 1", "problem": "wrong", "fix": "correct it", "severity": "blocker"}
@@ -136,6 +136,54 @@ async def test_a_promise_needs_code_that_is_in_the_lesson(code: str) -> None:
 
 async def test_quoted_code_may_differ_in_spacing() -> None:
     assert (await run(Model(promises=[{**KEPT, "code": "x=1 "}] * 3))).passed
+
+
+@pytest.mark.parametrize(
+    "code", ["# acks the job", "acks the job", "Send it.", "s", "send(job)  # not there"]
+)
+async def test_words_about_code_do_not_keep_a_promise(code: str) -> None:
+    """AC-20: a comment, a docstring or a stray letter is not code that does something."""
+    lesson = cells('def push(job):\n    """Send it."""\n    # acks the job\n    queue.append(job)')
+    report = await run(Model(promises=[{**KEPT, "code": code}] * 3), lesson)
+    assert not report.passed
+
+
+@pytest.mark.parametrize(
+    "code",
+    ["queue.append(job)  # last", 'print("\u26a0 retry")', "queue.append(job)\nx = 1", "x = 1"],
+)
+async def test_real_code_is_found_despite_comments_and_hidden_characters(code: str) -> None:
+    """The reviewer sees the lesson without hidden characters, so the check must too."""
+    lesson = cells('queue.append(job)  # last\nx = 1  # one\nprint("\u26a0\ufe0f retry")', "%pip x")
+    assert (await run(Model(promises=[{**KEPT, "code": code}] * 3), lesson)).passed
+
+
+async def test_a_page_cannot_quote_its_own_promise_as_code() -> None:
+    """AC-20: only fenced code counts in a Markdown lesson."""
+    page = "# T\n\nIt retries every job.\n\n```python\nretry(job, times=3)\n```\n"
+    order = placed(markdown=True)
+    for code, passed in (("It retries every job.", False), ("retry(job, times=3)", True)):
+        model = Model(promises=[{**KEPT, "code": code}])
+        report = await review(model, order, draft(page, markdown=True), notes())
+        assert report.passed is passed
+
+
+async def test_a_page_without_code_has_no_code_promises_to_check() -> None:
+    model = Model(promises=[{**KEPT, "code": ""}])
+    page = draft("# T\n\nA digest of a paper.", markdown=True)
+    assert (await review(model, placed(markdown=True), page, notes())).passed
+    assert model.audited == ""
+
+
+async def test_a_comparison_must_assert_its_result() -> None:
+    """AC-21: live run 4 taught a compaction that used 12 times more tokens than none at all."""
+    lesson = cells("print(max(small), max(big))\nassert max(small) < max(big)")
+    claim = {**KEPT, "promise": "compaction saves tokens", "is_comparison": True}
+    printed = {**claim, "code": "print(max(small), max(big))"}
+    report = await run(Model(promises=[printed] * 3), lesson)
+    assert not report.passed and "assert" in report.issues[0].fix
+    asserted = {**claim, "code": "assert max(small) < max(big)"}
+    assert (await run(Model(promises=[asserted] * 3), lesson)).passed
 
 
 async def test_nothing_in_a_new_lesson_counts_as_old() -> None:
