@@ -254,7 +254,12 @@ class _CellError(Exception):
 
 @pytest.mark.parametrize(
     "raised,expected",
-    [(_TimeoutError, "CellTimedOut"), (_DeadError, "CellError"), (_CellError, "CellError"), (None, None)],
+    [
+        (_TimeoutError, "CellTimedOut"),
+        (_DeadError, "CellError"),
+        (_CellError, "CellError"),
+        (None, None),
+    ],
 )
 def test_real_kernel_wrapper(
     monkeypatch: pytest.MonkeyPatch,
