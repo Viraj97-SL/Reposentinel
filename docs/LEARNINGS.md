@@ -25,6 +25,14 @@ Newest first. Recurring learnings get promoted to rules in CLAUDE.md.
 - Action taken: startup checks, failure emails and regression tests added
 - Tags: #infra #llm
 
+## 2026-12-23: Reviews found what fakes could not
+- Context: SPEC-001, joining the lesson workflow
+- What happened: 900 tests passed while the model was never told the shape of its answer, and code blocks with unusual fences skipped every safety check
+- Root cause: fake models answer correctly whatever they are asked, and the fence check used a pattern instead of a Markdown parser
+- Lesson: test the prompt as well as the answer, and use a real parser for anything that decides safety
+- Action taken: tests for both; two live runs are required before v2 becomes the default
+- Tags: #testing #llm #security
+
 <!-- Entry template
 ## YYYY-MM-DD: <short title>
 - Context: what I was doing (SPEC/task)

@@ -276,6 +276,7 @@ All settings are loaded from environment variables (or a `.env` file locally). C
 
 ```bash
 # Pipeline
+RUN_MODE=auto                # Wednesday: only check that every key works; other days: full run
 GLOBAL_TIMEOUT_MINUTES=45
 MAX_RETRIES=2
 QUALITY_THRESHOLD=75         # 0–100, files scoring below this trigger a retry

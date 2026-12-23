@@ -22,6 +22,8 @@ from reposentinel.schemas.core import (
 @pytest.fixture()
 def settings() -> Settings:
     return Settings(
+        # Not "auto", or tests of a run would only check the keys on Wednesdays.
+        run_mode="run",
         github_repo_url="https://github.com/test-owner/test-repo",
         target_branch="main",
         github_pat="ghp_fake_token",

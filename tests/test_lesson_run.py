@@ -145,7 +145,7 @@ def test_the_flag_chooses_the_workflow(version: str, used: str, unused: str) -> 
     """FR-14, AC-14: v1 stays the default until the live runs have passed."""
     assert Settings(_env_file=None).workflow_version == "v1"
     made = MagicMock(run=AsyncMock(return_value=True), run_lesson=AsyncMock(return_value=True))
-    settings = Settings(_env_file=None, workflow_version=version)
+    settings = Settings(_env_file=None, run_mode="run", workflow_version=version)
     with (
         patch.object(orchestrator_module, "get_settings", return_value=settings),
         patch.object(orchestrator_module, "configure_logging"),
