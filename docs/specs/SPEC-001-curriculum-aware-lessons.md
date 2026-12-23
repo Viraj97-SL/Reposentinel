@@ -1,10 +1,10 @@
 # SPEC-001: Curriculum-aware lesson workflow
 | Field | Value |
 |---|---|
-| Status | In Review |
+| Status | Approved |
 | Owner | Viraj |
 | Created / Updated | 2026-12-23 |
-| Related | ADR-0001, ADR-0002, PLAN-001 (written after approval) |
+| Related | ADR-0001, ADR-0002, PLAN-001 |
 
 ## 1. Problem
 The pipeline does not understand the repository it maintains. Evidence from all 16 bot PRs:
@@ -106,7 +106,7 @@ Causes in the code:
 - Reviewing on GitHub is acceptable in place of the email approve button.
 - 400,000 tokens is enough for one lesson. This is an estimate, to be checked on the first live runs. At 2027 prices it is roughly $1 if about 15% is output.
 
-## 11. Open questions
+## 11. Open questions (both answered yes on 2026-12-23)
 1. Is a public draft PR acceptable before you have reviewed the lesson? (Recommended: yes, ADR-0002)
 2. Should the current uncommitted reliability and security work be merged first as its own PR? (Recommended: yes)
 

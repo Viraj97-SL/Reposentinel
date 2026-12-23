@@ -1,5 +1,5 @@
 # ADR-0002: Run notebooks in GitHub Actions on a draft PR
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-23
 - Deciders: Viraj
 - Related: SPEC-001 (FR-9, FR-10, FR-13)

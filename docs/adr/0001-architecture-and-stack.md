@@ -1,5 +1,5 @@
 # ADR-0001: Explicit LangGraph workflow, with placement decided by code
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-23
 - Deciders: Viraj
 - Related: SPEC-001
