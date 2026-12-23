@@ -77,7 +77,9 @@ class BudgetedLLM:
                     problem = str(exc)
             log.warning("lesson_llm.bad_answer", schema=schema.__name__, attempt=attempt)
             prompt = [*prompt[:2], HumanMessage(content=f"Your last answer failed: {problem}")]
-        raise LessonStoppedError(f"no usable {schema.__name__} after {_ATTEMPTS} attempts: {problem}")
+        raise LessonStoppedError(
+            f"no usable {schema.__name__} after {_ATTEMPTS} attempts: {problem}"
+        )
 
     def _check_limits(self, prompt_chars: int, max_output_tokens: int) -> None:
         if self._clock() >= self._deadline:
