@@ -132,15 +132,15 @@ class DraftPR:
             if pr.draft:
                 pr.mark_ready_for_review()
 
-    def mark_failed(self, pr_number: int, reason: str) -> None:
-        """Keep the PR a draft and record why in its body."""
+    def mark_failed(self, pr_number: int, reason: str, body: str | None = None) -> None:
+        """Keep the PR a draft and record why, below *body* or the current text."""
         pr = self._our_pr(pr_number)
         block = (
             f"{_FAIL_START}\n## Failed\n\n{_code(reason, 2000)}\n\n"
             f"This PR stays a draft. Do not merge it as it is.\n{_FAIL_END}"
         )
         with _github("mark the pull request failed"):
-            kept = _FAILURE_BLOCK.sub("", pr.body or "").rstrip()
+            kept = _FAILURE_BLOCK.sub("", redact(body) if body else pr.body or "").rstrip()
             pr.edit(body=f"{kept}\n\n{block}".lstrip())
             if not pr.draft:
                 pr.convert_to_draft()
@@ -218,17 +218,31 @@ def build_body(
     report: ExecutionReport | None,
     usage: LLMUsage,
     untested_notes: Sequence[str] = (),
+    new_packages: Sequence[str] = (),
 ) -> str:
-    """The PR description: why, sources, scores, run result and cost."""
+    """The PR description: why, sources, scores, run result, new packages and cost."""
     sections = (
         _why(placed),
         _sources(notes),
         _scores(review),
         _run_result(report, untested_notes, placed.format),
+        _packages(new_packages),
         f"## Cost\n\n{usage.total_tokens:,} tokens, about ${usage.cost_usd:.2f}",
         "Opened by RepoSentinel. A person reviews and merges; nothing merges by itself.",
     )
-    return redact("\n\n".join(sections))
+    return redact("\n\n".join(section for section in sections if section))
+
+
+def _packages(names: Sequence[str]) -> str:
+    if not names:
+        return ""
+    lines = [
+        "## New packages: check each one before merging",
+        "",
+        "Readers will install these. Make sure each is the real project on PyPI.",
+        "",
+    ]
+    return "\n".join([*lines, *(f"- {_code(name)}" for name in names)])
 
 
 def _why(placed: PlacedOrder) -> str:

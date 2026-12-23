@@ -52,6 +52,7 @@ def _run(conclusion: str = "success", status: str = "completed", **kw: Any) -> M
     run = MagicMock()
     run.id, run.status, run.conclusion = 1, status, conclusion
     run.path, run.event = runner.WORKFLOW_PATH, "pull_request"
+    run.head_repository.full_name = "o/hub"
     run.head_sha, run.html_url = SHA, "https://github.com/o/hub/actions/runs/1"
     artifact = Stub(
         id=1,
@@ -82,6 +83,7 @@ async def _wait(
     runs: list[Any], payload: bytes = b"", deadline: float = 3600, seen: list[Any] | None = None
 ) -> ExecutionReport:
     repo = MagicMock()
+    repo.full_name = "o/hub"
     repo.get_workflow_runs.return_value = runs
     repo.requester.requestJson.return_value = (302, {"location": STORE}, "")
 
@@ -234,7 +236,7 @@ async def test_repeated_api_errors_stop_the_lesson() -> None:
 )
 async def test_bad_download_redirect_stops(answer: tuple[int, dict[str, str], str]) -> None:
     """NFR-2: the artifact is only fetched from an https redirect."""
-    repo = MagicMock()
+    repo = MagicMock(full_name="o/hub")
     repo.get_workflow_runs.return_value = [_run()]
     repo.requester.requestJson.return_value = answer
     clock = Clock()
@@ -270,7 +272,7 @@ async def test_real_pygithub_requester_does_not_leak_the_token() -> None:
     Requester.injectConnectionClasses(Connection, Connection)  # type: ignore[arg-type]
     try:
         requester = Github(auth=Auth.Token("test-token"), retry=None).requester
-        repo = MagicMock(requester=requester)
+        repo = MagicMock(requester=requester, full_name="o/hub")
         repo.get_workflow_runs.return_value = [_run()]
         clock = Clock()
         report = await runner.wait_for_run(
@@ -282,3 +284,26 @@ async def test_real_pygithub_requester_does_not_leak_the_token() -> None:
     assert [host for host, _ in sent] == ["api.github.com"]
     assert "test-token" in sent[0][1]["Authorization"]
     assert "authorization" not in stored[0].headers
+
+
+@pytest.mark.parametrize("conclusion", ["success", "failure"])
+async def test_extra_entry_cannot_hide_a_failure(conclusion: str) -> None:
+    """NFR-2: a forged pass for our notebook beside a dummy failure is refused."""
+    dummy = _result(path="dummy.ipynb", outcome="failed", failed_cell=0)
+    report = await _wait([_run(conclusion)], _zip([_result(), dummy]))
+    assert report.outcome is RunOutcome.FAILED and report.failed_cell is None
+
+
+async def test_run_from_a_fork_is_ignored() -> None:
+    """NFR-2: an outsider's pull request at the same commit cannot fail our lesson."""
+    fork = _run("action_required")
+    fork.id, fork.head_repository.full_name = 99, "evil/hub"
+    report = await _wait([_run(), fork], _zip([_result()]))
+    assert report.outcome is RunOutcome.PASSED
+
+
+async def test_package_that_does_not_install_fails_the_lesson() -> None:
+    """NFR-2: a made-up package name never reaches readers."""
+    result = _result(packages={"numpy": "2.0.0", "made-up": "not installed"})
+    report = await _wait([_run()], _zip([result]))
+    assert report.outcome is RunOutcome.FAILED and "made-up" in str(report.error)

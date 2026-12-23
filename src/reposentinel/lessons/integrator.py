@@ -30,7 +30,7 @@ _PACKAGE_RE = re.compile(
     r"(?P<extras>\[[A-Za-z0-9,._-]+\])?"
     r"(?P<spec>(?:(?:==|>=|<=|~=|!=|<|>)[0-9][A-Za-z0-9.*+!-]*,?)*)(?<!,)"
 )
-_REQUIREMENTS = "requirements.txt"
+REQUIREMENTS = "requirements.txt"
 _REQUIREMENTS_HEADER = "# Added for lessons"
 _MKDOCS = ".mkdocs/mkdocs.yml"
 _PROGRESS = "PROGRESS.md"
@@ -115,7 +115,7 @@ def integrate(placed: PlacedOrder, draft: LessonDraft, files: Mapping[str, str])
             apply(_MKDOCS, _add_to_nav(files[_MKDOCS], placed))
     apply(_CHANGELOG, _add_to_changelog(_require(files, _CHANGELOG), placed))
     if draft.packages:
-        apply(_REQUIREMENTS, _add_packages(_require(files, _REQUIREMENTS), draft.packages))
+        apply(REQUIREMENTS, _add_packages(_require(files, REQUIREMENTS), draft.packages))
     return changes
 
 

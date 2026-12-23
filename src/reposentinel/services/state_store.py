@@ -33,6 +33,13 @@ _RUN_ID_CHILD_TABLES = (
 
 _CONNECT_ATTEMPTS = 4
 _CONNECT_TIMEOUT_SECONDS = 10
+# Notice a dropped connection within a minute: a run can wait on GitHub for a long time.
+_KEEPALIVE = {
+    "keepalives": 1,
+    "keepalives_idle": 30,
+    "keepalives_interval": 10,
+    "keepalives_count": 3,
+}
 
 
 def connect_with_retry(database_url: str) -> psycopg2.extensions.connection:
@@ -42,7 +49,9 @@ def connect_with_retry(database_url: str) -> psycopg2.extensions.connection:
     """
     for attempt in range(1, _CONNECT_ATTEMPTS + 1):
         try:
-            return psycopg2.connect(database_url, connect_timeout=_CONNECT_TIMEOUT_SECONDS)
+            return psycopg2.connect(
+                database_url, connect_timeout=_CONNECT_TIMEOUT_SECONDS, **_KEEPALIVE
+            )
         except psycopg2.OperationalError as exc:
             if attempt == _CONNECT_ATTEMPTS:
                 raise

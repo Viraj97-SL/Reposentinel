@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -27,7 +28,7 @@ from reposentinel.curriculum.repo_map import build_repo_map, render_repo_map
 from reposentinel.lessons.author import write_lesson
 from reposentinel.lessons.draft_pr import BRANCH_PREFIX, build_body
 from reposentinel.lessons.hub import HubSnapshot
-from reposentinel.lessons.integrator import integrate
+from reposentinel.lessons.integrator import REQUIREMENTS, integrate
 from reposentinel.lessons.llm import LessonLLM
 from reposentinel.lessons.models import (
     ExecutionReport,
@@ -37,6 +38,8 @@ from reposentinel.lessons.models import (
     ReviewReport,
     RunOutcome,
 )
+from reposentinel.lessons.notebook_edit import read_cells
+from reposentinel.lessons.packages import required_packages
 from reposentinel.schemas.core import LLMUsage
 from reposentinel.utils.content_safety import slugify
 from reposentinel.utils.logging import get_logger
@@ -47,6 +50,8 @@ T = TypeVar("T")
 
 MAX_REPAIRS = 2
 MAX_REVISIONS = 1
+# A repair needs a model call, a review and another notebook run.
+MIN_REPAIR_SECONDS = 600
 REPO_MAP_CHARS = 60_000
 _RUNNABLE = {RunOutcome.PASSED, RunOutcome.NOT_FULLY_TESTED}
 
@@ -72,7 +77,7 @@ class Publisher(Protocol):
 
     def mark_ready(self, pr_number: int, body: str | None = None) -> None: ...
 
-    def mark_failed(self, pr_number: int, reason: str) -> None: ...
+    def mark_failed(self, pr_number: int, reason: str, body: str | None = None) -> None: ...
 
 
 @dataclass
@@ -87,6 +92,8 @@ class LessonProgress:
     execution: ExecutionReport | None = None
     pr_number: int | None = None
     ready: bool = False
+    published: set[str] = field(default_factory=set)
+    new_packages: tuple[str, ...] = ()
     error: str | None = None
 
 
@@ -102,12 +109,14 @@ class LessonWorkflow:
     publisher: Publisher
     run_notebook: RunNotebook
     on_step: Callable[[str], None] = field(default=lambda step: None)
+    clock: Callable[[], float] = time.monotonic
 
     async def run(self, focus: str, timeout: float) -> LessonProgress:
         """Make one lesson. Never raises for a stopped lesson: read ``error``."""
         progress = LessonProgress()
+        deadline = self.clock() + timeout
         try:
-            await asyncio.wait_for(self._steps(progress, focus), timeout)
+            await asyncio.wait_for(self._steps(progress, focus, deadline), timeout)
         except TimeoutError:
             progress.error = f"the run reached its time limit while {progress.step}"
         except (LessonStoppedError, PlacementError) as exc:
@@ -125,7 +134,8 @@ class LessonWorkflow:
             return
         progress.ready = False
         try:
-            self.publisher.mark_failed(progress.pr_number, progress.error)
+            body = self._body(progress) if progress.review else None
+            self.publisher.mark_failed(progress.pr_number, progress.error, body)
         except LessonStoppedError as exc:
             progress.error += f"; the PR could not be marked as failed: {exc}"
 
@@ -134,7 +144,8 @@ class LessonWorkflow:
         log.info("lesson.step", step=step)
         self.on_step(step)
 
-    async def _steps(self, progress: LessonProgress, focus: str) -> None:
+    async def _steps(self, progress: LessonProgress, focus: str, deadline: float) -> None:
+        """Writes to GitHub are never put in a thread: a timeout would leave them running."""
         self._enter(progress, "reading the repository")
         hub = await asyncio.to_thread(self.snapshot)
         placed = await self._choose(progress, hub, focus)
@@ -151,18 +162,17 @@ class LessonWorkflow:
         await self._review(progress, placed, notes, original, MAX_REVISIONS)
 
         self._enter(progress, "opening the pull request")
-        # Not in a thread: a timeout there could leave a PR that the run never recorded.
         number = progress.pr_number = self.publisher.publish(
-            self._files(placed, _need(progress.draft), hub),
+            self._files(progress, placed, hub),
             hub.sha,
             _pr_title(placed),
             self._body(progress),
             _branch(placed),
         )
         if placed.format is LessonFormat.NOTEBOOK:
-            await self._run_and_repair(progress, placed, notes, original, hub, number)
+            await self._run_and_repair(progress, placed, notes, original, hub, deadline)
         self._enter(progress, "asking for review")
-        await asyncio.to_thread(self.publisher.mark_ready, number, self._body(progress))
+        self.publisher.mark_ready(number, self._body(progress))
         progress.ready = True
 
     async def _choose(self, progress: LessonProgress, hub: HubSnapshot, focus: str) -> PlacedOrder:
@@ -210,28 +220,51 @@ class LessonWorkflow:
         notes: ResearchNotes,
         original: str | None,
         hub: HubSnapshot,
-        number: int,
+        deadline: float,
     ) -> None:
-        head = await asyncio.to_thread(self.publisher.head_sha, number)
+        number = _need(progress.pr_number)
+        head = self.publisher.head_sha(number)
         for repairs in range(MAX_REPAIRS + 1):
             self._enter(progress, "running the notebook")
             report = progress.execution = await self.run_notebook(head, placed.path)
             if report.outcome in _RUNNABLE:
+                _check_enough_ran(_need(progress.draft), report)
                 return
             repairable = report.outcome is RunOutcome.FAILED and report.failed_cell is not None
             if not repairable or repairs == MAX_REPAIRS:
                 raise LessonStoppedError(f"the notebook {report.outcome.value}: {report.error}")
+            if deadline - self.clock() < MIN_REPAIR_SECONDS:
+                raise LessonStoppedError(
+                    f"no time left to repair cell {report.failed_cell}: {report.error}"
+                )
             self._enter(progress, "repairing")
             feedback = f"Cell {report.failed_cell} failed when run: {report.error}"
             draft = _need(progress.draft)
             progress.draft = await write_lesson(self.llm, placed, notes, draft.content, feedback)
             # A repair changes reviewed text, so it is reviewed again, with no revision.
             await self._review(progress, placed, notes, original, 0)
-            files = self._files(placed, progress.draft, hub)
-            head = await asyncio.to_thread(self.publisher.amend, number, files, head)
+            head = self.publisher.amend(number, self._files(progress, placed, hub), head)
 
-    def _files(self, placed: PlacedOrder, draft: LessonDraft, hub: HubSnapshot) -> dict[str, str]:
-        return {**integrate(placed, draft, hub.texts()), placed.path: draft.content}
+    def _files(
+        self, progress: LessonProgress, placed: PlacedOrder, hub: HubSnapshot
+    ) -> dict[str, str]:
+        """Everything to commit. An index file that no longer changes is put back."""
+        draft, texts = _need(progress.draft), hub.texts()
+        original = texts.get(placed.path)
+        if original is not None and placed.format is LessonFormat.NOTEBOOK:
+            # Only what the edit added: the old lesson's imports are not ours to list.
+            known = required_packages(original)
+            new = tuple(name for name in draft.packages if name not in known)
+            draft = draft.model_copy(update={"packages": new})
+        changed = {**integrate(placed, draft, texts), placed.path: draft.content}
+        restored = {path: texts[path] for path in progress.published - changed.keys()}
+        progress.published |= changed.keys()
+        before = set(texts.get(REQUIREMENTS, "").splitlines())
+        lines = changed.get(REQUIREMENTS, "").splitlines()
+        progress.new_packages = tuple(
+            line for line in lines if line and line not in before and not line.startswith("#")
+        )
+        return {**restored, **changed}
 
     def _body(self, progress: LessonProgress) -> str:
         draft = _need(progress.draft)
@@ -242,6 +275,7 @@ class LessonWorkflow:
             progress.execution,
             self.usage(),
             draft.untested_notes,
+            progress.new_packages,
         )
 
 
@@ -249,6 +283,15 @@ def _need(value: T | None) -> T:
     if value is None:
         raise LessonStoppedError("a step ran before the one it depends on")
     return value
+
+
+def _check_enough_ran(draft: LessonDraft, report: ExecutionReport) -> None:
+    """A lesson whose code was mostly skipped has not been tested in any useful sense."""
+    code = sum(cell.kind == "code" for cell in read_cells(draft.content))
+    if len(report.skipped_cells) * 2 > code:
+        raise LessonStoppedError(
+            f"only {code - len(report.skipped_cells)} of {code} code cells ran in full"
+        )
 
 
 def _issues(report: ReviewReport) -> str:

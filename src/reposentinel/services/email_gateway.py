@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import secrets
 import smtplib
 import ssl
@@ -20,6 +21,11 @@ from reposentinel.utils.logging import get_logger
 from reposentinel.utils.redact import redact
 
 log = get_logger(__name__)
+
+
+def _no_links(text: str) -> str:
+    """Stop mail clients turning addresses in untrusted text into links."""
+    return re.sub(r"(?i)://|www\.", lambda m: m.group()[0] + "\u200b" + m.group()[1:], text)
 
 
 class EmailGateway:
@@ -165,7 +171,7 @@ class EmailGateway:
         body = (
             "<h3>RepoSentinel pipeline run failed</h3>"
             f"<p><strong>Run ID:</strong> {escape(run_id)}</p>"
-            f"<pre>{escape(redact(error))}</pre>"
+            f"<pre>{escape(_no_links(redact(error)))}</pre>"
         )
         try:
             self._send_html(f"[RepoSentinel] ⚠️ Pipeline FAILED — run {run_id[:12]}", body)
@@ -176,12 +182,12 @@ class EmailGateway:
         """Say that a lesson PR is ready. False if the email could not be sent."""
         body = (
             "<h3>A new lesson is ready for your review</h3>"
-            f"<p><strong>{escape(redact(title))}</strong></p>"
+            f"<p><strong>{escape(_no_links(redact(title)))}</strong></p>"
             f"<p>Notebook run: {escape(tested)}</p>"
             f'<p><a href="{escape(pr_url, quote=True)}">Open the pull request</a></p>'
             "<p>Merging it is the approval. Nothing is merged for you.</p>"
         )
-        subject = " ".join(f"[RepoSentinel] Lesson ready: {title}".split())[:150]
+        subject = " ".join(f"[RepoSentinel] Lesson ready: {_no_links(title)}".split())[:150]
         try:
             self._send_html(subject, body)
         except Exception as exc:

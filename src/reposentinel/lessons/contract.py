@@ -24,6 +24,7 @@ from reposentinel.lessons.notebook_edit import (
     split_magics,
     string_value,
 )
+from reposentinel.lessons.reader_safety import risky_fences, risky_uses
 
 _MIN_CODE_LINES = 130
 _MIN_DESCRIPTION_WORDS = 30
@@ -205,6 +206,7 @@ def _safety(cells: Sequence[Cell]) -> Iterator[ContractViolation]:
             _secrets(tree),
             _raw_ips(tree, names),
             _remote_pickle(tree, names),
+            risky_uses(tree, names),
         )
         problems += [(index, rule, detail) for rule, detail in found]
     problems += [
@@ -285,6 +287,12 @@ def check_notebook(content: str, is_new: bool) -> tuple[ContractViolation, ...]:
     return (*_violations(found), *_safety(cells))
 
 
+def python_blocks(content: str) -> list[Cell]:
+    """The Python fences of a page, numbered as ``check_markdown`` reports them."""
+    blocks = re.findall(r"(?ms)^ {0,3}```(?:python|py)\b[^\n]*\n(.*?)^ {0,3}```", content)
+    return [Cell(kind="code", source=block) for block in blocks]
+
+
 def check_markdown(content: str) -> tuple[ContractViolation, ...]:
     """Rules for a Markdown lesson: shape, closed fences and safe Python examples."""
     headings = markdown_headings(content)
@@ -299,8 +307,8 @@ def check_markdown(content: str) -> tuple[ContractViolation, ...]:
         found.append(("fence", "a code fence is never closed"))
     if _KEY_RE.search(content):
         found.append(("secret", "a value that looks like a real key is in the text"))
-    blocks = re.findall(r"(?ms)^ {0,3}```(?:python|py)\b[^\n]*\n(.*?)^ {0,3}```", content)
-    cells = [Cell(kind="code", source=block) for block in blocks]
+    found += risky_fences(content)
+    cells = python_blocks(content)
     # Fragments need not parse in a page that is only read.
     return (*_violations(found), *(v for v in _safety(cells) if v.rule not in ("syntax", "secret")))
 

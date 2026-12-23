@@ -143,7 +143,7 @@ def test_safe_code_is_allowed(source: str) -> None:
         (f"client_key = '{FAKE_KEY}'", "secret"),
         (f"# {FAKE_GOOGLE}", "secret"),
         ("password = 'Hunter2Hunter2x'", "secret"),
-        ("connect(api_key='9f8e7d6c5b4a3210ff')", "secret"),
+        ("connect(api_key='" + "9f8e7d6c" + "5b4a3210ff')", "secret"),
         ("import os\nhome = os.environ['HOME']", "environment"),
         ("import os\nprint(dict(os.environ))", "environment"),
         ("from os import getenv\ngetenv('DATABASE_URL')", "environment"),

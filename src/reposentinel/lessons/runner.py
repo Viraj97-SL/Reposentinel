@@ -86,7 +86,11 @@ def _find_run(repo: Repository, head_sha: str) -> WorkflowRun | None:
     runs = [
         run
         for run in repo.get_workflow_runs(head_sha=head_sha)
-        if run.path == WORKFLOW_PATH and run.event == "pull_request" and run.head_sha == head_sha
+        if run.path == WORKFLOW_PATH
+        and run.event == "pull_request"
+        and run.head_sha == head_sha
+        # Anyone can open a pull request from a fork at the same commit.
+        and run.head_repository.full_name == repo.full_name
     ]
     return max(runs, key=lambda run: run.id, default=None)
 
@@ -210,14 +214,17 @@ def _is_consistent(entry: NotebookResult) -> bool:
 def _entry_for(results: RunResults, conclusion: str, head_sha: str, path: str) -> NotebookResult:
     if results.head_sha != head_sha:
         raise _BadArtifactError("the results are for a different commit")
+    if [n.path for n in results.notebooks] != [path]:
+        # Our pull request changes one notebook. An extra entry could hide its result.
+        raise _BadArtifactError("the results do not list exactly this notebook")
+    entry = results.notebooks[0]
     bad = {RunOutcome.FAILED, RunOutcome.TIMED_OUT}
-    any_bad = any(n.outcome in bad for n in results.notebooks)
-    if any_bad != (conclusion == "failure") or not all(map(_is_consistent, results.notebooks)):
+    if (entry.outcome in bad) != (conclusion == "failure") or not _is_consistent(entry):
         raise _BadArtifactError(f"the results disagree with the run's conclusion ({conclusion})")
-    matches = [n for n in results.notebooks if n.path == path]
-    if len(matches) != 1:
-        raise _BadArtifactError(f"the results list this notebook {len(matches)} times, not once")
-    return matches[0]
+    absent = sorted(name for name, version in entry.packages.items() if version == "not installed")
+    if absent and entry.outcome not in bad:
+        raise _BadArtifactError(f"packages that do not install: {', '.join(absent)[:200]}")
+    return entry
 
 
 def _clean(text: str) -> str:

@@ -510,3 +510,15 @@ def test_example_lesson_runs(tmp_path: Any) -> None:
     client.execute()
     printed = "".join(o.get("text", "") for c in notebook.cells for o in c.get("outputs", []))
     assert "recall@2" in printed and "All checks passed" in printed
+
+
+async def test_edit_may_not_swap_one_dangerous_call_for_another() -> None:
+    """NFR-2: an old fault is forgiven only while its cell is unchanged."""
+    first = Cell(kind="markdown", source="# Old")
+    old = Cell(kind="code", source="import subprocess\nsubprocess.run(['ls'])")
+    new = Cell(kind="code", source="import subprocess\nsubprocess.run(['rm', '-rf', 'x'])")
+    text = build_notebook([first, old], EXAMPLE_PATH)
+    swap = CellEditPlan(edits=(CellEdit(action="replace", index=2, cells=(new,)),))
+    keep = CellEditPlan(edits=(CellEdit(action="insert_after", index=1, cells=(first,)),))
+    with pytest.raises(LessonStoppedError, match="subprocess"):
+        await write_lesson(FakeLLM(swap, keep), placed(Operation.DEEPEN), notes(), text)

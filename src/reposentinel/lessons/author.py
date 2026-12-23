@@ -7,10 +7,8 @@ model goes into the user prompt inside ``<untrusted>`` tags.
 
 from __future__ import annotations
 
-import ast
 import json
 import re
-import sys
 from collections import Counter
 from collections.abc import Sequence
 from urllib.parse import urlsplit
@@ -18,7 +16,12 @@ from urllib.parse import urlsplit
 from pydantic import Field
 
 from reposentinel.curriculum.models import Frozen, LessonFormat, Operation, PlacedOrder
-from reposentinel.lessons.contract import check_markdown, check_notebook, find_untested
+from reposentinel.lessons.contract import (
+    check_markdown,
+    check_notebook,
+    find_untested,
+    python_blocks,
+)
 from reposentinel.lessons.llm import LessonLLM
 from reposentinel.lessons.models import (
     Cell,
@@ -36,8 +39,8 @@ from reposentinel.lessons.notebook_edit import (
     build_notebook,
     markdown_headings,
     read_cells,
-    split_magics,
 )
+from reposentinel.lessons.packages import required_packages
 from reposentinel.utils.content_safety import extract_urls, sanitise_markdown
 
 _OUTLINE_TOKENS = 3_000
@@ -47,12 +50,6 @@ _SECTIONS_PER_CALL = 2
 _EXAMPLE_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "example.com", "example.org"}  # nosec B104
 _URL_RE = re.compile(r"https?://[^\s\"'`<>()\[\]{}]+")
 _FENCED_RE = re.compile(r"(?ms)^ {0,3}(```|~~~)[^\n]*\n(.*?)^ {0,3}\1")
-_PIP_NAMES_RE = re.compile(r"^\s*[!%]pip\s+install\s+([^#\n]*)", re.MULTILINE)
-_DISTRIBUTIONS = {
-    "sklearn": "scikit-learn", "cv2": "opencv-python", "PIL": "pillow", "yaml": "pyyaml",
-    "bs4": "beautifulsoup4", "dotenv": "python-dotenv", "google.genai": "google-genai",
-    "google.generativeai": "google-generativeai",
-}  # fmt: skip
 
 _SYSTEM = """You write lessons for a public AI, ML and data science curriculum.
 
@@ -292,26 +289,33 @@ class _Writer:
         return apply_section_edits(content, edits)
 
     def violations(self, content: str) -> list[ContractViolation]:
-        """What this draft breaks, ignoring what the old file already broke."""
+        """What this draft breaks, ignoring what untouched parts already broke."""
         found = self._check(content)
         if self.is_new or self.existing is None:
-            return found
-        # Compare without cell numbers, which shift when cells are inserted.
-        old = Counter(_key(v) for v in self._check(self.existing))
+            return [violation for violation, _ in found]
+        # Forgiven only for the same code: an edited cell must be safe even where
+        # the old one was not.
+        old = Counter(_key(v, source) for v, source in self._check(self.existing))
         fresh: list[ContractViolation] = []
-        for violation in found:
-            if old[_key(violation)] > 0:
-                old[_key(violation)] -= 1
+        for violation, source in found:
+            if old[_key(violation, source)] > 0:
+                old[_key(violation, source)] -= 1
             else:
                 fresh.append(violation)
         return fresh
 
-    def _check(self, content: str) -> list[ContractViolation]:
-        if not self.is_notebook:
-            blocks = [Cell(kind="code", source=m[1]) for m in _FENCED_RE.findall(content)]
-            return [*check_markdown(content), *self.links.code_violations(blocks)]
-        code = self.links.code_violations(read_cells(content))
-        return [*check_notebook(content, self.is_new), *code]
+    def _check(self, content: str) -> list[tuple[ContractViolation, str]]:
+        """Each broken rule with the source of the cell it is in, if it names one."""
+        if self.is_notebook:
+            cells = read_cells(content)
+            found = [*check_notebook(content, self.is_new), *self.links.code_violations(cells)]
+            return [(v, _source(v, cells)) for v in found]
+        blocks = [Cell(kind="code", source=m[1]) for m in _FENCED_RE.findall(content)]
+        python = python_blocks(content)
+        return [
+            *((v, _source(v, python)) for v in check_markdown(content)),
+            *((v, _source(v, blocks)) for v in self.links.code_violations(blocks)),
+        ]
 
     async def draft(self) -> str:
         if self.existing is not None:
@@ -323,47 +327,21 @@ class _Writer:
         return await self.create()
 
 
-def _key(violation: ContractViolation) -> tuple[str, str]:
-    return violation.rule, re.sub(r"^cell \d+: ", "", violation.detail)
+_CELL_RE = re.compile(r"^cell (\d+): ")
+
+
+def _source(violation: ContractViolation, cells: Sequence[Cell]) -> str:
+    match = _CELL_RE.match(violation.detail)
+    return cells[int(match[1])].source if match else ""
+
+
+def _key(violation: ContractViolation, source: str) -> tuple[str, str, str]:
+    # Without the cell number, which shifts when cells are inserted.
+    return violation.rule, _CELL_RE.sub("", violation.detail), source
 
 
 def _listed(violations: Sequence[ContractViolation]) -> str:
     return "\n".join(f"- {v.rule}: {v.detail}" for v in violations)
-
-
-def _imported(python: str) -> set[str]:
-    try:
-        tree = ast.parse(python)
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return set()
-    modules: list[str] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            modules += [item.name for item in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
-            # "from google import genai" names the package in the alias.
-            namespace = node.module == "google"
-            modules += [f"google.{i.name}" for i in node.names] if namespace else [node.module]
-    found: set[str] = set()
-    for module in modules:
-        top = module.split(".")[0]
-        if top not in sys.stdlib_module_names:
-            name = ".".join(module.split(".")[:2]) if top == "google" else top
-            found.add(_DISTRIBUTIONS.get(name, name.replace("_", "-").replace(".", "-")))
-    return found
-
-
-def required_packages(content: str) -> tuple[str, ...]:
-    """Distributions the notebook's code imports or installs, outside the standard library."""
-    found: set[str] = set()
-    for cell in read_cells(content):
-        if cell.kind != "code":
-            continue
-        for match in _PIP_NAMES_RE.finditer(cell.source):
-            names = (a.strip("\"'") for a in match.group(1).split() if not a.startswith("-"))
-            found.update(re.split(r"[\[<>=!~]", n)[0] for n in names)
-        found.update(_imported(split_magics(cell.source)[0]))
-    return tuple(sorted(found, key=str.lower))
 
 
 async def write_lesson(

@@ -90,6 +90,7 @@ class FakePublisher:
         self.amended: list[tuple[dict[str, str], str]] = []
         self.ready: list[str | None] = []
         self.failed: list[str] = []
+        self.failed_bodies: list[str | None] = []
 
     def open_paths(self) -> frozenset[str]:
         return frozenset()
@@ -108,8 +109,9 @@ class FakePublisher:
     def mark_ready(self, pr_number, body=None) -> None:
         self.ready.append(body)
 
-    def mark_failed(self, pr_number, reason) -> None:
+    def mark_failed(self, pr_number, reason, body=None) -> None:
         self.failed.append(reason)
+        self.failed_bodies.append(body)
 
 
 def old_notebook() -> str:
@@ -133,6 +135,7 @@ class Run:
         self.heads: list[str] = []
         self.steps: list[str] = []
         self.research = research or self._research
+        self.files: dict[str, str | None] = {**hub(), RAG: old_notebook(), "x.png": None}
 
     async def _research(self, llm, placed):
         return notes()
@@ -147,12 +150,12 @@ class Run:
     async def _trends(self) -> str:
         return "BM25 is back"
 
-    def go(self, timeout: float = 30) -> LessonProgress:
+    def go(self, timeout: float = 2_700) -> LessonProgress:
         workflow = LessonWorkflow(
             llm=self.llm,
             usage=lambda: LLMUsage(total_tokens=1234, cost_usd=0.5),
             curriculum=load_curriculum(),
-            snapshot=lambda: HubSnapshot("base", {**hub(), RAG: old_notebook(), "x.png": None}),
+            snapshot=lambda: HubSnapshot("base", self.files),
             trends=self._trends,
             research=self.research,
             review=self._review,
@@ -288,9 +291,76 @@ def test_time_limit_stops_the_run_and_flags_the_pull_request():
 def test_unmarkable_pull_request_is_still_reported():
     run = Run(runs=(ExecutionReport(outcome=RunOutcome.TIMED_OUT, error="late"),))
 
-    def broken(pr_number, reason):
+    def broken(pr_number, reason, body=None):
         raise LessonStoppedError("GitHub is down")
 
     run.publisher.mark_failed = broken  # type: ignore[method-assign]
     result = run.go()
     assert result.error is not None and "late" in result.error and "GitHub is down" in result.error
+
+
+def with_package(code: str = "import made_up_thing", after: int = 3) -> CellEditPlan:
+    return CellEditPlan(
+        edits=(
+            CellEdit(
+                action="insert_after",
+                index=after,
+                cells=(
+                    Cell(kind="markdown", source="This cell loads one more library for the task."),
+                    Cell(kind="code", source=code),
+                ),
+            ),
+        )
+    )
+
+
+def without_package() -> CellEditPlan:
+    code = Cell(kind="code", source="import math")
+    return CellEditPlan(edits=(CellEdit(action="replace", index=5, cells=(code,)),))
+
+
+def test_repair_that_drops_a_package_also_restores_requirements():
+    """NFR-2: otherwise a made-up name stays in requirements.txt for someone to register."""
+    run = Run(reviews=(BAD, GOOD, GOOD), runs=(FAIL, PASS))
+    run.llm.answers[CellEditPlan] = [with_package(), without_package()]
+    assert run.go().ready
+    first, second = run.publisher.published[0][0], run.publisher.amended[0][0]
+    assert "made-up-thing" in first["requirements.txt"]
+    assert "made-up-thing" in run.publisher.published[0][3]
+    assert second["requirements.txt"] == hub()["requirements.txt"]
+    assert "made-up-thing" not in (run.publisher.ready[0] or "")
+
+
+def test_deepen_lists_only_the_packages_it_added():
+    old = build_notebook(
+        [Cell(kind="markdown", source="# Advanced RAG"), Cell(kind="code", source="import main")],
+        RAG,
+    )
+    run = Run(order(operation=Operation.DEEPEN, target_path=RAG, title="Advanced RAG"))
+    run.files[RAG] = old
+    run.llm.answers[CellEditPlan] = [with_package("import extra_lib", after=2)]
+    assert run.go().ready
+    text = run.publisher.published[0][0]["requirements.txt"]
+    assert "extra-lib" in text and "\nmain" not in text
+
+
+def test_failed_pull_request_shows_the_run_result():
+    """G4: the draft explains itself, instead of saying the run is pending."""
+    run = Run(runs=(FAIL, FAIL, FAIL))
+    run.go()
+    body = run.publisher.failed_bodies[0] or ""
+    assert "**failed**" in body and "pending" not in body
+
+
+def test_mostly_skipped_notebook_is_not_ready():
+    """AC-10: "not fully tested" is not a way around running the code."""
+    report = ExecutionReport(outcome=RunOutcome.NOT_FULLY_TESTED, skipped_cells=tuple(range(40)))
+    result = Run(runs=(report,)).go()
+    assert not result.ready and "code cells ran" in str(result.error)
+
+
+def test_no_repair_is_started_without_time_to_finish_it():
+    """AC-18."""
+    run = Run(runs=(FAIL,))
+    result = run.go(timeout=300)
+    assert run.publisher.amended == [] and "no time left to repair cell 3" in str(result.error)
