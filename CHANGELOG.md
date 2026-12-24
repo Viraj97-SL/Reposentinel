@@ -18,6 +18,7 @@ Format: Keep a Changelog. Versioning: SemVer.
 - Claim reviewer (`LESSON_REVIEWER=claims`, off by default): it lists what a lesson claims and judges each claim with only the cells and the source behind it. [SPEC-005]
 - Claim tests (`CLAIM_TESTS`, off by default): hidden tests on GitHub try to break the lesson's main claims about its code. They are advice and never stop a lesson. [SPEC-005]
 - "Check these first" at the top of each pull request: the few places where a person should look. [SPEC-005]
+- Reviewer benchmark: `python -m reposentinel.evals.lesson_benchmark` measures a reviewer on six real lessons with 81 known errors. It asks a paid model, so it only runs by hand. [SPEC-005]
 - Model calls and rejected drafts are stored for 90 days, so a wrong lesson can be explained later. [SPEC-005]
 - Rules from corrections: when you change a lesson before merging it, the bot proposes up to three rules by email. An approved rule goes to the author and the reviewer of every lesson it fits. `GET /rules` lists them and `POST /rules/{id}/retire` stops one. [SPEC-006]
 - Re-check of merged lessons (`LESSON_RECHECK`, `report` by default): the run email lists lessons that are 180 days old, or whose technologies have a new major release. `fix` gives one of them the weekly slot, at most once in four weeks. [SPEC-006]
