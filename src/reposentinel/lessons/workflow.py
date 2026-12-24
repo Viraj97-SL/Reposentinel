@@ -390,7 +390,7 @@ def _issues(report: ReviewReport) -> str:
         f"teaching {report.teaching}, grounding {report.grounding}"
     )
     problems = [f"[{i.severity}] {i.location}: {i.problem} Fix: {i.fix}" for i in report.issues]
-    return "\n".join([scores, *problems])
+    return "\n".join([scores, *problems] if report.is_scored else problems)
 
 
 def _pr_title(placed: PlacedOrder) -> str:
