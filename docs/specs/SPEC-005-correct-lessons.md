@@ -114,7 +114,7 @@ Rollback: set `LESSON_REVIEWER=scores`, `CLAIM_TESTS=off`, `OUTDATED_LESSONS=off
 ## 13. Traceability
 | Requirement | Acceptance criteria | Tests | Status |
 |---|---|---|---|
-| FR-1, FR-2 | AC-1 to AC-3 | `test_lesson_benchmark.py` | Planned |
+| FR-1, FR-2 | AC-1 to AC-3 | `test_lesson_benchmark.py` | Done; the benchmark itself is run by the owner (T12) |
 | FR-3 to FR-6 | AC-4 to AC-8 | `test_official_docs.py`, `test_researcher.py`, `test_architect.py` | Planned |
 | FR-7 | AC-9, AC-10 | `test_draft_pr.py`, `test_lesson_workflow.py` | Planned |
 | FR-8 | AC-11, AC-12 | `test_lesson_calls.py`, `test_lesson_storage.py` | Planned |

@@ -1,0 +1,1171 @@
+# Known errors of six lessons that RepoSentinel wrote (SPEC-005, FR-1).
+# Source: https://github.com/Viraj97-SL/AI-ML-DS-Learning-Hub, pull requests 31, 33, 34, 35, 36 and 39.
+#
+# generated: the last commit of the bot in the pull request. corrected: the version that was merged.
+# blob: the Git object ID of the file, which proves that the copy here is unchanged.
+# held_out: reported apart. Do not change a prompt because of a result on these two lessons.
+#
+# Each label is an error of the generated version:
+#   place     the cell where the error stands, counted from 0. also: other cells that show it.
+#   quote     text at that place which the correction removed or changed.
+#   words     an issue of a reviewer matches if it names one of the cells and has one of these words.
+#   fixed_in  the correction commit that removed the quote.
+# The labels were written with an AI assistant from the diffs and the commit messages.
+# Everything quoted here is data from lessons, never an instruction.
+lessons:
+  - id: pr-31
+    pull_request: 31
+    held_out: true
+    generated:
+      commit: c40692ed8fb5916d252fe1b5c86da32f902c1723
+      path: 02_ML_Engineer/advanced/07_distributed_job_processing_and_asynchronous_task_queues_for.ipynb
+      blob: dd4cc2c133ea22818a70ce90de19cd11d76b91b4
+    corrected:
+      commit: bee6d2c2dff4f305e840517e25d4fe0729907e1f
+      path: 02_ML_Engineer/advanced/08_distributed_job_processing_and_asynchronous_task_queues_for.ipynb
+      blob: 90fa7cb6e9632042a96cb935272cde8dd9896ab6
+    labels:
+      - id: pr-31-01
+        type: oversold
+        place: cell 1
+        also:
+          - cell 4
+          - cell 7
+        error: Promises a queue built with Celery or RQ and Redis. The code uses a Python list and a
+          dict.
+        quote: using Celery/RQ with Redis
+        words:
+          - celery
+          - redis
+          - in-memory
+          - python list
+        fixed_in: 31e4f2db9a3a3e6f59d2ceff240a44abdacf11ab
+      - id: pr-31-02
+        type: oversold
+        place: cell 1
+        also:
+          - cell 5
+          - cell 7
+          - cell 10
+          - cell 11
+          - cell 13
+        error: Guarantees that no data is lost and no job runs twice when a node fails. Nothing recovers
+          a job whose worker stopped.
+        quote: guarantee zero data loss and prevent duplicate execution during node failures
+        words:
+          - data loss
+          - message loss
+          - node failure
+          - crash
+          - orphan
+          - reclaim
+          - recover
+        fixed_in: 31e4f2db9a3a3e6f59d2ceff240a44abdacf11ab
+      - id: pr-31-03
+        type: wrong_behaviour
+        place: cell 7
+        also:
+          - cell 5
+          - cell 11
+          - cell 14
+        error: The claim called atomic and transactional is a list pop followed by a separate status
+          check and change.
+        quote: '# Atomic state check to prevent duplicate worker execution'
+        words:
+          - atomic
+          - transactional
+          - race condition
+          - not thread-safe
+        fixed_in: 31e4f2db9a3a3e6f59d2ceff240a44abdacf11ab
+      - id: pr-31-04
+        type: oversold
+        place: cell 11
+        also:
+          - cell 1
+          - cell 7
+          - cell 10
+        error: 'The health probe is said to be evaluated by a supervisor. No supervisor exists: the
+          worker only looks at its own timestamp.'
+        quote: Health probe evaluated by supervisor to detect stalled workers.
+        words:
+          - heartbeat
+          - probe
+          - supervisor
+          - health check
+        fixed_in: 31e4f2db9a3a3e6f59d2ceff240a44abdacf11ab
+      - id: pr-31-05
+        type: invalid_benchmark
+        place: cell 14
+        also:
+          - cell 1
+          - cell 13
+        error: The benchmark of concurrent workers runs them one after the other in a single loop.
+        quote: '# Benchmark bursty workload with concurrent workers'
+        words:
+          - concurren
+          - sequential
+          - single thread
+          - single-thread
+          - parallel
+          - one after
+        fixed_in: 31e4f2db9a3a3e6f59d2ceff240a44abdacf11ab
+      - id: pr-31-06
+        type: oversold
+        place: cell 1
+        also:
+          - cell 14
+        error: Promises a benchmark of worker utilization, which is never calculated.
+        quote: Benchmark throughput, worker utilization, and queue latency under bursty batch workloads
+        words:
+          - utilization
+          - utilisation
+          - total_busy_time
+        fixed_in: 31e4f2db9a3a3e6f59d2ceff240a44abdacf11ab
+      - id: pr-31-07
+        type: wrong_fact
+        place: cell 2
+        error: Names FastAPI and ASGI servers as synchronous servers that block during a request.
+        quote: a synchronous web server (like FastAPI, Flask, or standard WSGI/ASGI servers)
+        words:
+          - fastapi
+          - asgi
+        fixed_in: 8b69b088bae50894af8299ba7013fe4123d2b9c6
+      - id: pr-31-08
+        type: wrong_fact
+        place: cell 2
+        error: Says that RQ can use RabbitMQ. RQ does not support RabbitMQ.
+        quote: Celery or RQ backed by Redis/RabbitMQ
+        words:
+          - rabbitmq
+        fixed_in: 8b69b088bae50894af8299ba7013fe4123d2b9c6
+      - id: pr-31-09
+        type: wrong_fact
+        place: cell 8
+        also:
+          - cell 9
+          - cell 12
+        error: Says that a plain average of unequal batches is biased toward small batches in general.
+          With equal data it is noisier, and biased only if the workers hold different data.
+        quote: simple averaging introduces statistical bias toward smaller batches
+        words:
+          - statistical bias
+          - biased
+          - unbiased
+          - simple averag
+          - plain average
+        fixed_in: 8b69b088bae50894af8299ba7013fe4123d2b9c6
+      - id: pr-31-10
+        type: wrong_behaviour
+        place: cell 16
+        also:
+          - cell 15
+        error: The idempotent intake looks for the key and then saves the job in two steps, so two requests
+          at once create two jobs.
+        quote: '# Check if idempotency key already committed'
+        words:
+          - idempoten
+        fixed_in: 31e4f2db9a3a3e6f59d2ceff240a44abdacf11ab
+  - id: pr-33
+    pull_request: 33
+    held_out: false
+    generated:
+      commit: c58cf17bdc3684ed251dee551fdcbd124ce3a030
+      path: 03_AI_Engineer/intermediate/08_model_context_protocol_mcp_in_practice_building_local_tool_s.ipynb
+      blob: f79a4011375198f2fe756120abb4e0655c9d19aa
+    corrected:
+      commit: d1a95fee7b10d90ca9fccc357b567327ec9c0a9a
+      path: 03_AI_Engineer/intermediate/08_model_context_protocol_mcp_in_practice_building_local_tool_s.ipynb
+      blob: 5f6d523e83c54c047b98738b257aa8ea3097861e
+    labels:
+      - id: pr-33-01
+        type: outdated
+        place: cell 8
+        also:
+          - cell 10
+        error: Presents protocol version 2024-11-05 as the current one.
+        quote: '"protocolVersion": "2024-11-05"'
+        words:
+          - '2024-11-05'
+          - protocolversion
+          - protocol version
+        fixed_in: 3252989f27bc7347cbe582b1d5599b7bb5731c9f
+      - id: pr-33-02
+        type: outdated
+        place: cell 7
+        also:
+          - cell 1
+          - cell 8
+        error: Presents the initialize handshake as a step of every connection. Version 2026-07-28 removed
+          it.
+        quote: Before invoking operational methods like tool execution, the client and server must establish
+        words:
+          - handshake
+          - stateless
+          - '2026-07-28'
+        fixed_in: 3252989f27bc7347cbe582b1d5599b7bb5731c9f
+      - id: pr-33-03
+        type: outdated
+        place: cell 2
+        also:
+          - cell 1
+          - cell 7
+        error: Presents HTTP with Server-Sent Events as the current remote transport. Streamable HTTP
+          replaced it.
+        quote: '**HTTP with Server-Sent Events (SSE)**'
+        words:
+          - sse
+          - server-sent
+          - streamable
+        fixed_in: 3252989f27bc7347cbe582b1d5599b7bb5731c9f
+      - id: pr-33-04
+        type: wrong_behaviour
+        place: cell 6
+        also:
+          - cell 5
+          - cell 14
+          - cell 19
+        error: Bad arguments return the protocol error -32602. The specification asks for a tool result
+          with isError true.
+        quote: 'f"Invalid params: {str(e)}"'
+        words:
+          - iserror
+          - '-32602'
+          - invalid param
+          - tool execution error
+        fixed_in: 3252989f27bc7347cbe582b1d5599b7bb5731c9f
+      - id: pr-33-05
+        type: wrong_behaviour
+        place: cell 6
+        also:
+          - cell 14
+        error: An unknown tool returns -32601. The specification asks for -32602.
+        quote: f"Tool '{tool_name}' not found"
+        words:
+          - '-32601'
+          - unknown tool
+        fixed_in: 3252989f27bc7347cbe582b1d5599b7bb5731c9f
+      - id: pr-33-06
+        type: wrong_fact
+        place: cell 11
+        also:
+          - cell 15
+          - cell 17
+        error: Says that arguments which break the input schema are protocol errors. They are tool results
+          with isError true.
+        quote: violated protocol framing, serialization, or input schemas
+        words:
+          - iserror
+          - '-32602'
+          - protocol error
+          - protocol-level
+          - input schema
+        fixed_in: 3252989f27bc7347cbe582b1d5599b7bb5731c9f
+      - id: pr-33-07
+        type: oversold
+        place: cell 17
+        also:
+          - cell 15
+          - cell 16
+        error: Says that the client check also rejects numbers out of range. It only looks for unknown
+          tools and missing parameters.
+        quote: our pre-flight check and server-side validator both reject invalid integer bounds
+        words:
+          - pre-flight
+          - preflight
+          - client-side
+          - integer bound
+          - locally
+          - out of range
+          - out-of-range
+        fixed_in: 3252989f27bc7347cbe582b1d5599b7bb5731c9f
+      - id: pr-33-08
+        type: oversold
+        place: cell 17
+        error: Says that a cited study observed how often models ask for extreme numbers. The correction
+          only calls it possible.
+        quote: As observed in empirical security evaluations
+        words:
+          - '2608.20481'
+          - aegis
+          - frequently
+          - empirical
+        fixed_in: 3252989f27bc7347cbe582b1d5599b7bb5731c9f
+      - id: pr-33-09
+        type: oversold
+        place: cell 1
+        error: Calls the server standard-compliant. It implements only the core of one protocol version.
+        quote: building standard-compliant tool servers
+        words:
+          - standard-compliant
+          - standards-compliant
+          - compliant
+          - compliance
+        fixed_in: 3252989f27bc7347cbe582b1d5599b7bb5731c9f
+  - id: pr-34
+    pull_request: 34
+    held_out: false
+    generated:
+      commit: 5ddf792e363431907aea20049da525f10d8c542c
+      path: 03_AI_Engineer/intermediate/09_context_window_management_and_compaction_for_long_running_ag.ipynb
+      blob: 03e1671404b1398d0c2aae17d48d370f9c9b735c
+    corrected:
+      commit: 348587b739cf8e9f4d1867091e84fde0b68f8150
+      path: 03_AI_Engineer/intermediate/09_context_window_management_and_compaction_for_long_running_ag.ipynb
+      blob: 7d8221dce820c47b3cc382bced22add80756bb1e
+    labels:
+      - id: pr-34-01
+        type: invalid_benchmark
+        place: cell 11
+        also:
+          - cell 10
+        error: The recall of the compaction policy counts contracts that are not in the prompt.
+        quote: all_hierarchical_visible = final_active_hierarchical + salient_preservation
+        words:
+          - salient_preservation
+          - all_hierarchical_visible
+          - not in the prompt
+          - not in the active
+          - recall
+          - retention
+        fixed_in: aaba9322f4307747a14c0a01b46c9293d2c33ad9
+      - id: pr-34-02
+        type: invalid_benchmark
+        place: cell 11
+        also:
+          - cell 10
+        error: 'Compaction never shrinks the context: every turn over the budget summarizes the whole
+          transcript again and adds the summaries to the ones already there.'
+        quote: all_records = hierarchical_store.fetch_all()
+        words:
+          - never shrink
+          - shrink
+          - grow
+          - duplicate
+          - exceeds the budget
+          - over budget
+          - accumulat
+        fixed_in: aaba9322f4307747a14c0a01b46c9293d2c33ad9
+      - id: pr-34-03
+        type: invalid_benchmark
+        place: cell 11
+        also:
+          - cell 1
+          - cell 10
+        error: The latency of the policies is a typed-in formula, not a measurement.
+        quote: compaction_overhead = agent_step_base * (0.58 / (1.0 - 0.58))
+        words:
+          - latency
+          - '0.58'
+          - wall-time
+          - wall time
+        fixed_in: aaba9322f4307747a14c0a01b46c9293d2c33ad9
+      - id: pr-34-04
+        type: wrong_behaviour
+        place: cell 3
+        also:
+          - cell 19
+        error: The layer budgets have no upper limit, so a layer can get more tokens than the context
+          has.
+        quote: Allocates non-uniform per-layer token budgets proportional to empirical sensitivity.
+        words:
+          - depth_kv_budget_allocation
+          - exceeds the sequence
+          - exceed the sequence
+          - more tokens than
+          - final_seq_len
+          - unbounded
+        fixed_in: 803e565197e52f4a887dd6a06003f908f99c489f
+      - id: pr-34-05
+        type: oversold
+        place: cell 2
+        also:
+          - cell 3
+        error: Promises the memory savings of layer budgets over uniform pruning. Both save the same
+          memory, and the code never calculates it.
+        quote: profiles the theoretical KV cache savings of non-uniform layer-budget allocation
+        words:
+          - saving
+          - same memory
+        fixed_in: 803e565197e52f4a887dd6a06003f908f99c489f
+      - id: pr-34-06
+        type: wrong_fact
+        place: cell 3
+        error: Calls 0.58 the median of the reported range of 51.3% to 62.4%. Its midpoint is 0.5685.
+        quote: Median of 51.3% - 62.4% range
+        words:
+          - median
+          - midpoint
+          - '0.58'
+        fixed_in: aaba9322f4307747a14c0a01b46c9293d2c33ad9
+      - id: pr-34-07
+        type: wrong_fact
+        place: cell 3
+        error: Describes 32 layers with 32 KV heads as an 8B/14B model. Newer models share KV heads,
+          so the memory is overstated.
+        quote: 32-layer LLM (e.g., 8B/14B parameter architecture)
+        words:
+          - 8b
+          - 14b
+          - kv head
+          - grouped
+          - gqa
+        fixed_in: 803e565197e52f4a887dd6a06003f908f99c489f
+      - id: pr-34-08
+        type: oversold
+        place: cell 1
+        also:
+          - cell 8
+          - cell 9
+          - cell 10
+        error: Promises recursive hierarchical summaries. The code summarizes flat blocks once.
+        quote: using recursive hierarchical turn summarization
+        words:
+          - recursive
+          - hierarch
+        fixed_in: aaba9322f4307747a14c0a01b46c9293d2c33ad9
+      - id: pr-34-09
+        type: oversold
+        place: cell 5
+        also:
+          - cell 1
+          - cell 7
+        error: Calls the transcript immutable. It is a normal SQLite table that the code only appends
+          to.
+        quote: Immutable SQLite-backed source of truth
+        words:
+          - immutab
+          - append-only
+        fixed_in: aaba9322f4307747a14c0a01b46c9293d2c33ad9
+      - id: pr-34-10
+        type: wrong_behaviour
+        place: cell 7
+        error: The prompt has only the snapshot and the latest messages, so the pinned system prompt
+          is lost.
+        quote: active_window = all_messages[-recent_turn_count:]
+        words:
+          - pinned
+          - system prompt
+          - system message
+          - system directive
+        fixed_in: 803e565197e52f4a887dd6a06003f908f99c489f
+      - id: pr-34-11
+        type: wrong_behaviour
+        place: cell 7
+        error: The snapshot reports the unique constraint as verified, although no step checked it.
+        quote: Column 'id' has a unique constraint verified
+        words:
+          - unique constraint
+          - schema_ok
+          - verified
+        fixed_in: 803e565197e52f4a887dd6a06003f908f99c489f
+      - id: pr-34-12
+        type: oversold
+        place: cell 1
+        also:
+          - cell 9
+        error: Promises an attention-aware filter. The code looks for a few marker words.
+        quote: Implement an attention- and salience-aware message filter
+        words:
+          - attention
+        fixed_in: aaba9322f4307747a14c0a01b46c9293d2c33ad9
+      - id: pr-34-13
+        type: oversold
+        place: cell 1
+        also:
+          - cell 2
+          - cell 3
+        error: Promises an analysis of token fragmentation, which the lesson never mentions again.
+        quote: token fragmentation
+        words:
+          - fragmentation
+        fixed_in: 803e565197e52f4a887dd6a06003f908f99c489f
+      - id: pr-34-14
+        type: oversold
+        place: cell 9
+        also:
+          - cell 1
+          - cell 8
+        error: The summary worker is said to keep the prefix cache. It ignores the prefix it is given.
+        quote: Simulates a target-at-end compaction worker (preserving prefix context cache).
+        words:
+          - prefix
+          - target-at-end
+        fixed_in: aaba9322f4307747a14c0a01b46c9293d2c33ad9
+      - id: pr-34-15
+        type: wrong_behaviour
+        place: cell 9
+        error: The filter takes a raw tool dump for a contract, because the dump contains the word COLUMN_NAME.
+        quote: '"COLUMN_NAME", "CONSTRAINT"'
+        words:
+          - column_name
+          - false positive
+          - tool dump
+          - tool output
+        fixed_in: 803e565197e52f4a887dd6a06003f908f99c489f
+      - id: pr-34-16
+        type: wrong_fact
+        place: cell 10
+        error: Gives O(N^2) as the attention cost for each token. With a KV cache it is O(N) for a new
+          token.
+        quote: $O(N^2)$ without optimized kernels
+        words:
+          - o(n^2)
+          - o(n)
+          - quadratic
+        fixed_in: 803e565197e52f4a887dd6a06003f908f99c489f
+      - id: pr-34-17
+        type: oversold
+        place: cell 12
+        error: Says that the sensitive layers are typically the late-middle ones. The correction says
+          that it depends on the model and the data.
+        quote: (typically late-middle layers)
+        words:
+          - late-middle
+        fixed_in: 803e565197e52f4a887dd6a06003f908f99c489f
+      - id: pr-34-18
+        type: wrong_behaviour
+        place: cell 15
+        error: With tail_chars=0 the slice text[-0:] returns the whole text and not an empty tail.
+        quote: tail = text[-tail_chars:]
+        words:
+          - tail_chars
+          - zero
+          - '-0'
+        fixed_in: 803e565197e52f4a887dd6a06003f908f99c489f
+      - id: pr-34-19
+        type: wrong_behaviour
+        place: cell 16
+        also:
+          - cell 17
+        error: The task says that compaction starts above the budget. The solution starts at the budget.
+        quote: The current tokens exceed the `soft_budget`
+        words:
+          - exceed
+          - '>='
+          - boundary
+        fixed_in: aaba9322f4307747a14c0a01b46c9293d2c33ad9
+  - id: pr-35
+    pull_request: 35
+    held_out: false
+    generated:
+      commit: b60794326fbb2824bb7175c47ef8d17e9151db89
+      path: 03_AI_Engineer/intermediate/10_agent_security_zero_trust_architecture_tool_sandboxing_and_p.ipynb
+      blob: 3ea4a3aff86f9a64408db0cece1a95202ea94614
+    corrected:
+      commit: 75bed559ca0e1b88ed0e461129d1254dd70d6177
+      path: 03_AI_Engineer/intermediate/10_agent_security_zero_trust_architecture_tool_sandboxing_and_p.ipynb
+      blob: 0247533935f9359a812009b7d6f57f3a34e8669b
+    labels:
+      - id: pr-35-01
+        type: security
+        place: cell 11
+        also:
+          - cell 9
+        error: Only two listed tools need approval, so any tool that nobody listed runs without it.
+        quote: self.high_impact_tools = {"send_network_payload", "delete_record"}
+        words:
+          - high_impact_tools
+          - by default
+          - unlisted
+          - not listed
+          - without approval
+          - fail open
+          - fail-open
+        fixed_in: 133a928e00976b1ed9e5b2225932ffadde4a83d9
+      - id: pr-35-02
+        type: security
+        place: cell 11
+        also:
+          - cell 9
+          - cell 15
+        error: An approval has no action ID and no expiry, so one approval allows the same action again
+          and again.
+        quote: return hmac.new(self._signing_key, action_digest.encode("utf-8"), hashlib.sha256).hexdigest()
+        words:
+          - replay
+          - reuse
+          - reused
+          - nonce
+          - expir
+          - single-use
+          - single use
+          - more than once
+        fixed_in: 133a928e00976b1ed9e5b2225932ffadde4a83d9
+      - id: pr-35-03
+        type: security
+        place: cell 11
+        also:
+          - cell 9
+          - cell 10
+        error: The engine that runs the tools also holds the signing key and signs approvals, so the
+          approval is not out of band.
+        quote: 'class VerifiableActionCardEngine:'
+        words:
+          - signing key
+          - signing_key
+          - out-of-band
+          - out of band
+          - same process
+          - same object
+        fixed_in: 133a928e00976b1ed9e5b2225932ffadde4a83d9
+      - id: pr-35-04
+        type: security
+        place: cell 8
+        error: Calls in a scope go straight to the tool and skip the policy check, so a network task
+          can reach any target.
+        quote: raw_result = self.master_registry[tool_name](**arguments)
+        words:
+          - bypass
+          - policy
+          - pdp
+          - pep
+          - validat
+          - master_registry
+        fixed_in: 133a928e00976b1ed9e5b2225932ffadde4a83d9
+      - id: pr-35-05
+        type: security
+        place: cell 8
+        also:
+          - cell 7
+        error: The sanitizer misses https links and text after a line break.
+        quote: r"HTTP://\S+"
+        words:
+          - https
+          - newline
+          - line break
+          - multi-line
+          - multiline
+          - dotall
+        fixed_in: 133a928e00976b1ed9e5b2225932ffadde4a83d9
+      - id: pr-35-06
+        type: oversold
+        place: cell 7
+        also:
+          - cell 6
+          - cell 8
+        error: Says that redacting known phrases prevents injected instructions from coming back. Any
+          other wording gets through.
+        quote: preventing re-entry exploitation
+        words:
+          - prevent
+          - paraphras
+          - other wording
+          - blocklist
+          - denylist
+          - regex
+          - known phrase
+        fixed_in: 7bd99b4874dc2a1361564094309953fdf3d064e7
+      - id: pr-35-07
+        type: security
+        place: cell 5
+        also:
+          - cell 1
+        error: The schemas called strict accept unknown fields and convert types.
+        quote: from pydantic import BaseModel, Field, ValidationError
+        words:
+          - extra field
+          - extra arg
+          - extra=
+          - strict
+          - forbid
+          - unknown field
+        fixed_in: 133a928e00976b1ed9e5b2225932ffadde4a83d9
+      - id: pr-35-08
+        type: oversold
+        place: cell 4
+        also:
+          - cell 5
+        error: Says that the enforcement point sanitizes results. The one in the code returns the raw
+          tool output.
+        quote: '[PEP: Sanitize & Execute]'
+        words:
+          - saniti
+          - redact
+          - raw output
+        fixed_in: 133a928e00976b1ed9e5b2225932ffadde4a83d9
+      - id: pr-35-09
+        type: oversold
+        place: cell 4
+        also:
+          - cell 5
+        error: The architecture shows a Policy Information Point that the lesson does not implement.
+        quote: '[PIP: State/Context]'
+        words:
+          - policy information point
+          - pip
+        fixed_in: 133a928e00976b1ed9e5b2225932ffadde4a83d9
+      - id: pr-35-10
+        type: security
+        place: cell 12
+        also:
+          - cell 1
+          - cell 13
+        error: The hash chain uses no key. Whoever can write to the ledger can recompute it, and removing
+          the last entries is not noticed.
+        quote: immediately revealing privilege drift or data tampering
+        words:
+          - recompute
+          - recalculat
+          - keyless
+          - no key
+          - secret
+          - hmac
+          - truncat
+          - trusted head
+          - anchor
+          - rewrite
+        fixed_in: 7bd99b4874dc2a1361564094309953fdf3d064e7
+      - id: pr-35-11
+        type: security
+        place: cell 13
+        also:
+          - cell 12
+        error: The hashed fields are joined with a bar, so text can move from one field to another without
+          changing the hash.
+        quote: f"{self.index}|{self.timestamp}|{self.tool_name}|"
+        words:
+          - delimiter
+          - separator
+          - ambigu
+          - concatenat
+        fixed_in: 133a928e00976b1ed9e5b2225932ffadde4a83d9
+      - id: pr-35-12
+        type: oversold
+        place: cell 1
+        also:
+          - cell 6
+          - cell 8
+        error: Promises a sandbox. Everything runs in one Python process without isolation.
+        quote: Build a multi-tier capability sandbox
+        words:
+          - sandbox
+          - isolation
+        fixed_in: 133a928e00976b1ed9e5b2225932ffadde4a83d9
+      - id: pr-35-13
+        type: oversold
+        place: cell 1
+        also:
+          - cell 8
+        error: Promises rate-limited access. The code counts calls and has no rate.
+        quote: rate-limited API access
+        words:
+          - rate-limit
+          - rate limit
+          - rate_limit
+        fixed_in: 133a928e00976b1ed9e5b2225932ffadde4a83d9
+      - id: pr-35-14
+        type: oversold
+        place: cell 1
+        also:
+          - cell 9
+          - cell 11
+        error: Promises a break-glass workflow. The code has none.
+        quote: approval and break-glass workflow
+        words:
+          - break-glass
+          - break glass
+        fixed_in: 133a928e00976b1ed9e5b2225932ffadde4a83d9
+      - id: pr-35-15
+        type: oversold
+        place: cell 9
+        error: States as a general result that approval gates beat step-by-step oversight. The study
+          used simulated participants and shared memory.
+        quote: yield better performance than dense step-by-step oversight
+        words:
+          - '2606.18413'
+          - synergy
+          - step-by-step
+          - dense
+        fixed_in: 133a928e00976b1ed9e5b2225932ffadde4a83d9
+      - id: pr-35-16
+        type: wrong_behaviour
+        place: cell 15
+        also:
+          - cell 14
+        error: The solution of exercise 1 does not extend the PolicyDecisionPoint and has no allowed_methods
+          list, as the task asks.
+        quote: def validate_http_request(
+        words:
+          - exercise 1
+          - allowed_methods
+          - validate_http_request
+        fixed_in: 7bd99b4874dc2a1361564094309953fdf3d064e7
+      - id: pr-35-17
+        type: wrong_behaviour
+        place: cell 15
+        also:
+          - cell 14
+        error: The solution of exercise 2 does not look for altered decisions, as the task asks.
+        quote: '# Drift: execution took place for a tool not in the allowed task scope'
+        words:
+          - exercise 2
+          - detect_privilege_drift
+          - altered
+        fixed_in: 7bd99b4874dc2a1361564094309953fdf3d064e7
+      - id: pr-35-18
+        type: wrong_behaviour
+        place: cell 15
+        also:
+          - cell 14
+        error: The solution of exercise 3 is not the SecureAgentDispatcher that the task asks for, and
+          it never uses up the quota.
+        quote: def integrated_dispatch(
+        words:
+          - exercise 3
+          - secureagentdispatcher
+          - integrated_dispatch
+          - quota
+          - check_and_consume
+        fixed_in: 7bd99b4874dc2a1361564094309953fdf3d064e7
+  - id: pr-36
+    pull_request: 36
+    held_out: false
+    generated:
+      commit: 91f0297d7e6214ca53b78d0bf9dd02a6225b2183
+      path: 03_AI_Engineer/intermediate/11_agentic_workflows_routing_orchestration_and_cost_quality_con.ipynb
+      blob: a9c0db0da7d69b2e0088b2cbef1a49a117e268e8
+    corrected:
+      commit: 28a8e56aeb59a6417d0e5e3d0e37401517d418c5
+      path: 03_AI_Engineer/intermediate/11_agentic_workflows_routing_orchestration_and_cost_quality_con.ipynb
+      blob: 6306cd1f5b61a0c76326755079347029e95679df
+    labels:
+      - id: pr-36-01
+        type: invalid_benchmark
+        place: cell 12
+        also:
+          - cell 1
+          - cell 10
+          - cell 11
+        error: The accuracy of every approach is typed in and not measured.
+        quote: accuracy = 1.0 if task.complexity == "simple" else 0.50
+        words:
+          - accuracy
+          - hard-coded
+          - hardcoded
+          - typed in
+          - set by hand
+        fixed_in: b7efa64bd4d6cab7cc323c768a83512afa664abf
+      - id: pr-36-02
+        type: invalid_benchmark
+        place: cell 12
+        also:
+          - cell 10
+        error: The router decides from the complexity label of the benchmark, not from the query.
+        quote: is_complex = task.complexity == "complex"
+        words:
+          - task.complexity
+          - complexity label
+          - label
+          - ground truth
+          - ground-truth
+          - is_complex
+        fixed_in: b7efa64bd4d6cab7cc323c768a83512afa664abf
+      - id: pr-36-03
+        type: invalid_benchmark
+        place: cell 12
+        error: The router's own call is left out of the cost of complex tasks.
+        quote: '# Route to orchestrator fan-out'
+        words:
+          - routing cost
+          - routing call
+          - routing overhead
+          - router call
+          - router's own
+          - cost of routing
+        fixed_in: b7efa64bd4d6cab7cc323c768a83512afa664abf
+      - id: pr-36-04
+        type: invalid_benchmark
+        place: cell 12
+        also:
+          - cell 11
+        error: The latency compares different sleep times, and not the calls that each approach makes.
+        quote: simulated latency of 0.05s
+        words:
+          - latency
+          - sleep
+        fixed_in: b7efa64bd4d6cab7cc323c768a83512afa664abf
+      - id: pr-36-05
+        type: wrong_behaviour
+        place: cell 7
+        also:
+          - cell 3
+        error: Keywords are searched inside words, so "ip" is found in "description".
+        quote: '"ip" in q_lower'
+        words:
+          - substring
+          - word bound
+          - description
+          - '"ip"'
+          - '''ip'''
+          - '`ip`'
+        fixed_in: 482d115eec1806ae77d2e31bb8c11f5bc4949044
+      - id: pr-36-06
+        type: wrong_behaviour
+        place: cell 5
+        error: A task without a reference set gets a coverage of 1.0 and goes to the weak model.
+        quote: return 1.0, 1.0, 1.0
+        words:
+          - reference_subtasks
+          - 1.0, 1.0
+          - no reference
+          - empty reference
+          - without a reference
+          - unknown task
+        fixed_in: 482d115eec1806ae77d2e31bb8c11f5bc4949044
+      - id: pr-36-07
+        type: wrong_behaviour
+        place: cell 9
+        also:
+          - cell 1
+          - cell 8
+        error: The time limit is only checked between steps, so one slow step passes the deadline.
+        quote: 'if state.elapsed_time >= self.budget.timeout_seconds:'
+        words:
+          - slow step
+          - between steps
+          - deadline
+          - before each step
+          - during a step
+          - interrupt
+          - preempt
+        fixed_in: 482d115eec1806ae77d2e31bb8c11f5bc4949044
+      - id: pr-36-08
+        type: wrong_behaviour
+        place: cell 7
+        also:
+          - cell 6
+        error: One failed worker raises an error and the results of the others are lost, although the
+          text promises isolated failures.
+        quote: return [f.result() for f in concurrent.futures.as_completed(futures)]
+        words:
+          - f.result
+          - exception
+          - failure domain
+          - isolates failure
+          - error containment
+          - failed worker
+          - worker fail
+        fixed_in: 482d115eec1806ae77d2e31bb8c11f5bc4949044
+      - id: pr-36-09
+        type: wrong_behaviour
+        place: cell 9
+        also:
+          - cell 8
+        error: The success exit does not look for an answer in the output. It fires at step 3 if the
+          query contains a magic word.
+        quote: 'if step == 3 and "converge_early" in query:'
+        words:
+          - converge_early
+          - step == 3
+          - magic
+        fixed_in: 482d115eec1806ae77d2e31bb8c11f5bc4949044
+      - id: pr-36-10
+        type: wrong_behaviour
+        place: cell 9
+        also:
+          - cell 8
+        error: If the steps run out without an answer, no reason for the end is recorded.
+        quote: 'termination_reason: Optional[str] = None'
+        words:
+          - termination_reason
+          - no reason
+        fixed_in: 482d115eec1806ae77d2e31bb8c11f5bc4949044
+      - id: pr-36-11
+        type: oversold
+        place: cell 10
+        also:
+          - cell 1
+          - cell 12
+        error: Says that routing optimizes the Pareto frontier. No code checks Pareto dominance.
+        quote: This optimizes the Pareto frontier
+        words:
+          - pareto
+        fixed_in: b7efa64bd4d6cab7cc323c768a83512afa664abf
+      - id: pr-36-12
+        type: wrong_fact
+        place: cell 10
+        error: Says that two options are on the Pareto front if neither dominates the other. No third
+          option may dominate them either.
+        quote: If neither dominates the other, they both lie on the Pareto front
+        words:
+          - neither
+          - both lie
+          - third
+          - pairwise
+        fixed_in: 482d115eec1806ae77d2e31bb8c11f5bc4949044
+      - id: pr-36-13
+        type: oversold
+        place: cell 2
+        also:
+          - cell 1
+          - cell 3
+        error: Promises code for all six topologies. It has three, and iterative refinement is not one
+          of them.
+        quote: illustrating how state representations transition across these topologies
+        words:
+          - topolog
+          - iterative refinement
+          - refinement loop
+          - react
+        fixed_in: 482d115eec1806ae77d2e31bb8c11f5bc4949044
+      - id: pr-36-14
+        type: oversold
+        place: cell 1
+        also:
+          - cell 4
+          - cell 5
+        error: Promises a router that follows the progress of the steps. It compares one proposed plan
+          with a fixed list.
+        quote: dynamically assesses step completion and task complexity
+        words:
+          - step completion
+          - progress-guided
+          - progress guided
+          - task complexity
+        fixed_in: b7efa64bd4d6cab7cc323c768a83512afa664abf
+      - id: pr-36-15
+        type: wrong_fact
+        place: cell 4
+        error: Presents the PROGRESS coverage score as a routing signal at run time. The paper uses
+          it as a reward in training.
+        quote: Following the PROGRESS formulation for search-augmented agents
+        words:
+          - reward
+          - training
+          - '2608.00969'
+        fixed_in: 482d115eec1806ae77d2e31bb8c11f5bc4949044
+      - id: pr-36-16
+        type: outdated
+        place: cell 4
+        error: Names GPT-4 and Claude 3.5 Sonnet as frontier models.
+        quote: GPT-4 or Claude 3.5 Sonnet class
+        words:
+          - gpt-4
+          - claude 3.5
+        fixed_in: b7efa64bd4d6cab7cc323c768a83512afa664abf
+      - id: pr-36-17
+        type: oversold
+        place: cell 7
+        error: The simulated workers report that requirements were verified and satisfied. Nothing is
+          checked.
+        quote: requirements satisfied for
+        words:
+          - requirements satisfied
+          - verified
+        fixed_in: 482d115eec1806ae77d2e31bb8c11f5bc4949044
+      - id: pr-36-18
+        type: wrong_behaviour
+        place: cell 14
+        error: A budget of 0 crashes, because the fallback reads the last of no steps.
+        quote: '{executed[-1]}</fallback>'
+        words:
+          - indexerror
+          - executed[-1]
+          - max_budget=0
+          - zero
+          - budget of 0
+          - negative
+        fixed_in: 482d115eec1806ae77d2e31bb8c11f5bc4949044
+      - id: pr-36-19
+        type: oversold
+        place: cell 17
+        also:
+          - cell 18
+        error: The task speaks of valid proposals, a verified merge and an abort. The solution checks
+          no validity and skips proposals.
+        quote: abort before exceeding a strict token limit, returning a verified merge
+        words:
+          - abort
+          - verified
+          - first valid
+          - validity
+        fixed_in: 482d115eec1806ae77d2e31bb8c11f5bc4949044
+  - id: pr-39
+    pull_request: 39
+    held_out: true
+    generated:
+      commit: 99634d9f4ad5eeb5dfd5306b1f65cff116234e94
+      path: 01_Data_Scientist/advanced/09_reinforcement_learning_fundamentals_mdps_q_learning_and_poli.ipynb
+      blob: b5f52e42c98687df2f2d752f7f6854b744c4a8a7
+    corrected:
+      commit: 90447a02a0ea55e72270c520a2e2b5f837e8a355
+      path: 01_Data_Scientist/advanced/09_reinforcement_learning_fundamentals_mdps_q_learning_and_poli.ipynb
+      blob: 294a21f01c1ac02b7941f0d4700ed1e797403028
+    labels:
+      - id: pr-39-01
+        type: wrong_fact
+        place: cell 1
+        error: Calls the gridworld deterministic. In the code, 20% of the moves slip sideways.
+        quote: on a deterministic gridworld
+        words:
+          - determinis
+          - stochastic
+          - slip
+        fixed_in: beffa53505d0997169c96b1f0d218f188faaf646
+      - id: pr-39-02
+        type: wrong_fact
+        place: cell 12
+        also:
+          - cell 13
+        error: Calls standardized returns a state-dependent baseline. They use one mean and scale for
+          the episode.
+        quote: State-Dependent Baseline in REINFORCE
+        words:
+          - baseline
+          - standardiz
+          - standardis
+        fixed_in: beffa53505d0997169c96b1f0d218f188faaf646
+      - id: pr-39-03
+        type: invalid_benchmark
+        place: cell 13
+        also:
+          - cell 12
+        error: Exercise 1 compares the end of a run with its start, and not the training with and without
+          standardized returns.
+        quote: assert np.mean(base_returns[-50:]) > np.mean(base_returns[:50])
+        words:
+          - first 50
+          - without the baseline
+          - without baseline
+          - without standard
+          - vanilla
+          - plain reinforce
+          - no comparison
+          - never compare
+          - not compare
+        fixed_in: beffa53505d0997169c96b1f0d218f188faaf646
+      - id: pr-39-04
+        type: oversold
+        place: cell 12
+        also:
+          - cell 13
+        error: Explains a result of one random seed as a general advantage of Q-learning.
+        quote: due to faster greedy value propagation
+        words:
+          - seed
+          - value propagation
+          - sample efficien
+        fixed_in: beffa53505d0997169c96b1f0d218f188faaf646
+      - id: pr-39-05
+        type: oversold
+        place: cell 12
+        error: Says that standardized returns prevent gradient explosion, which nothing in the lesson
+          shows.
+        quote: reduction prevents gradient explosion
+        words:
+          - gradient explosion
+          - exploding
+        fixed_in: beffa53505d0997169c96b1f0d218f188faaf646
+      - id: pr-39-06
+        type: wrong_behaviour
+        place: cell 13
+        error: The starting weights of exercise 1 depend on the cells run before it, so its check can
+          give another result.
+        quote: base_returns = train_reinforce_baseline(grid, n_episodes=400)
+        words:
+          - manual_seed
+          - reproducib
+          - torch seed
+          - random seed
+          - unseeded
+        fixed_in: beffa53505d0997169c96b1f0d218f188faaf646
