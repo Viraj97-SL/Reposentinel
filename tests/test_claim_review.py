@@ -16,7 +16,7 @@ from reposentinel.agents import lesson_run
 from reposentinel.config.settings import Settings
 from reposentinel.curriculum.models import Operation, PlacedOrder
 from reposentinel.lessons import claim_review
-from reposentinel.lessons.claim_questions import ClaimJudgement, Listing, QuoteJudgement
+from reposentinel.lessons.claim_questions import ClaimJudgement, Listing, QuoteJudgement, RuleAnswer
 from reposentinel.lessons.claim_review import review_claims
 from reposentinel.lessons.llm import BudgetedLLM, RunLimitError
 from reposentinel.lessons.models import (
@@ -62,6 +62,7 @@ class Model:
         self.listing |= listing
         self.answers = answers or {}
         self.judged_messages: list[Answer] = []
+        self.broken: list[Answer] = []
         self.change: Callable[[list[Answer]], list[Answer]] = lambda verdicts: verdicts
         self.usage = LLMUsage()
         self.cost, self.limit = 0, 400_000
@@ -78,6 +79,8 @@ class Model:
         self.schemas.append(schema)
         if issubclass(schema, Listing):
             return schema.model_validate(self.listing)
+        if schema is RuleAnswer:
+            return schema.model_validate({"broken": self.broken})
         verdicts = self.change([self._verdict(*found) for found in questions(user)])
         if schema is QuoteJudgement:
             plain = [{k: v for k, v in one.items() if k != "code"} for one in verdicts]
@@ -511,3 +514,43 @@ def test_an_unknown_reviewer_fails_at_startup(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setenv("LESSON_REVIEWER", "both")
     with pytest.raises(ValidationError, match="lesson_reviewer"):
         Settings(_env_file=None)
+
+
+RULES = "\n\nApproved rules:\n- [rule 7] Measure every score."
+
+
+async def _with_rules(model: Model, rules: str, **changes: Any) -> ReviewReport:
+    lesson = draft(cells("x = 1"))
+    order = placed(changes.pop("operation", Operation.CREATE))
+    return await review_claims(model, order, lesson, notes(), rules=rules, **changes)
+
+
+async def test_an_approved_rule_is_checked_over_the_whole_lesson() -> None:
+    """SPEC-006 FR-5: a broken rule blocks; a number that no rule has is ignored."""
+    model = Model()
+    model.broken = [
+        {"number": 7, "evidence": "accuracy = 1.0 is typed in", "cell": 1},
+        {"number": 9, "evidence": "there is no rule 9", "cell": 1},
+    ]
+    report = await _with_rules(model, RULES)
+    asked = model.schemas.index(RuleAnswer)
+    assert model.systems[asked].endswith(RULES) and "x = 1" in model.prompts[asked]
+    (issue,) = report.issues
+    assert not report.passed and issue.severity == "blocker"
+    assert issue.location == "cell 1" and "rule 7 is broken: accuracy = 1.0" in issue.problem
+
+
+async def test_without_rules_nothing_is_asked_about_them() -> None:
+    """SPEC-006 FR-5."""
+    model = Model()
+    assert (await _with_rules(model, "")).passed
+    assert RuleAnswer not in model.schemas
+
+
+async def test_an_edit_is_not_refused_for_a_rule_that_old_text_breaks() -> None:
+    """SPEC-006 FR-5, SPEC-005 FR-11: only new parts can block."""
+    model = Model()
+    model.broken = [{"number": 7, "evidence": "it was there before", "cell": 1}]
+    original = draft(cells("x = 1")).content
+    report = await _with_rules(model, RULES, original=original, operation=Operation.DEEPEN)
+    assert report.passed and [issue.severity for issue in report.issues] == ["minor"]

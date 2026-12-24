@@ -15,6 +15,8 @@ from reposentinel.config.settings import Settings
 from reposentinel.lessons.models import ExecutionReport, RunOutcome, SourceText
 from reposentinel.lessons.progress import LessonProgress
 from reposentinel.schemas.core import LLMUsage, PipelineStatus
+from reposentinel.services.run_health import HealthSignal
+from tests.test_lesson_rules import rule
 from tests.test_lesson_workflow import FAIL, Run
 
 
@@ -169,3 +171,46 @@ async def test_missing_planner_is_recorded() -> None:
     made._node_plan = AsyncMock(return_value={"run_plan": {}})
     assert await made._lesson_plan("run") == ({}, 0)
     assert made._store.log_event.call_args.args[1] == "planner_unavailable"
+
+
+def test_memory_problems_degrade_the_run_but_do_not_stop_it() -> None:
+    """SPEC-006 FR-8, AC-8, NFR-3."""
+    made = runs(Run().workflow())
+    problem = HealthSignal(name="correction_not_stored", detail="PR #6: 502")
+    with (
+        patch.object(lesson_run.Learner, "run", AsyncMock(return_value=[problem])),
+        patch.object(lesson_run.LessonMemory, "active_rules", side_effect=RuntimeError("gone")),
+    ):
+        assert asyncio.run(made.run_lesson())
+    _, verdict, signals = made._store.save_run_health.call_args.args
+    assert verdict == "degraded"
+    assert [s["name"] for s in signals] == ["correction_not_stored", "rules_not_read"]
+
+
+def test_approved_rules_reach_the_workflow() -> None:
+    """SPEC-006 FR-5."""
+    made = runs(Run().workflow())
+    with patch.object(lesson_run.LessonMemory, "active_rules", return_value=(rule(3),)):
+        assert asyncio.run(made.run_lesson())
+    assert made._lesson_workflow.call_args.args[-1] == (rule(3),)
+    del made._lesson_workflow
+    assert made._lesson_workflow("r", MagicMock(), {}, 9.0, None, (rule(3),)).rules == (rule(3),)
+
+
+def test_without_memory_no_rule_is_read_or_learned() -> None:
+    """SPEC-006 FR-5."""
+    made = runs(Run().workflow())
+    made._s.memory_enabled = False
+    with patch.object(lesson_run, "LessonMemory", side_effect=AssertionError):
+        assert asyncio.run(made.run_lesson())
+
+
+async def test_rule_model_gets_what_is_left_of_the_lessons_limit() -> None:
+    """SPEC-006 NFR-2."""
+    made = runs(None)
+    with patch.object(lesson_run, "Learner") as learner:
+        learner.return_value.run = AsyncMock(return_value=[])
+        await made._learn(float("inf"))
+    _, _, repo, model, url = learner.call_args.args
+    assert repo() is made._gh.repo and url == made._s.github_repo_url
+    assert model(15_000)._left == 5_000

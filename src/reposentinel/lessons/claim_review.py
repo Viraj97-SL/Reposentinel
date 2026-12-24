@@ -17,6 +17,8 @@ from reposentinel.lessons.claim_questions import (
     JUDGE_SYSTEM,
     LIST_SYSTEM,
     QUOTE_SYSTEM,
+    RULES_SYSTEM,
+    BrokenRule,
     ClaimJudgement,
     ClaimVerdict,
     ListedClaim,
@@ -26,6 +28,7 @@ from reposentinel.lessons.claim_questions import (
     Question,
     QuoteJudgement,
     QuoteVerdict,
+    RuleAnswer,
     ShortListing,
     claims_prompt,
     lesson_parts,
@@ -56,7 +59,7 @@ from reposentinel.lessons.review_checks import (
 from reposentinel.schemas.core import LLMUsage
 from reposentinel.services.llm_factory import THINKING_HEADROOM_TOKENS
 from reposentinel.utils.logging import get_logger
-from reposentinel.utils.untrusted import clean_text
+from reposentinel.utils.untrusted import clean_text, untrusted
 
 log = get_logger(__name__)
 
@@ -68,6 +71,7 @@ _GROUP_SIZE = 5
 _MAX_CELLS = 6
 _LIST_TOKENS = 10_000
 _JUDGE_TOKENS = 3_000
+_RULE_TOKENS = 3_000
 _CHARS_PER_TOKEN = 4
 _MAX_TEXT = 400
 _ABOUT_CODE = ("code", "comparison", "safety")
@@ -104,8 +108,12 @@ async def review_claims(
     draft: LessonDraft,
     notes: ResearchNotes,
     original: str | None = None,
+    rules: str = "",
 ) -> ReviewReport:
-    """Check the claims of *draft*. *original* is the lesson before an edit."""
+    """Check the claims of *draft*. *original* is the lesson before an edit.
+
+    *rules* is the text of ``rules.prompt_block``: approved rules for this lesson, or "".
+    """
     parts = lesson_parts(draft, original)
     if sum(len(part.text) for part in parts) > MAX_LESSON_CHARS:
         raise LessonStoppedError("the lesson is too long to review in full")
@@ -117,6 +125,8 @@ async def review_claims(
     schema = Listing if is_notebook and original is None else ShortListing
     prompt = list_prompt(placed.order.title, objectives, notes.claims, parts)
     listing = await llm.ask(LIST_SYSTEM, prompt, schema, _LIST_TOKENS)
+
+    broken = await _broken_rules(llm, parts, rules)
 
     goals = list(_objective_checks(listing, objectives, len(parts)))
     listed = [_claim_check(claim, parts, notes, is_edit) for claim in listing.claims]
@@ -133,6 +143,7 @@ async def review_claims(
     issues = [
         *_unmet_objectives(done[: len(goals)], objectives),
         *_messages([*listing.messages, *judge.messages], parts, is_edit),
+        *_rule_issues(broken, parts, is_edit),
         *(unsolved(draft.content, original) if is_notebook else ()),
         *(issue for check in checks if (issue := _issue(check))),
         *_unchecked(checks),
@@ -340,6 +351,33 @@ def _messages(
             location=part.place if part else _WHOLE,
             problem=f"the text addresses the reviewer: {_short(message.text)}",
             fix="remove this text",
+            severity="minor" if is_old else "blocker",
+        )
+
+
+async def _broken_rules(
+    llm: LessonLLM, parts: Sequence[Part], rules: str
+) -> tuple[BrokenRule, ...]:
+    """One question over the whole lesson: a judge of claims sees only a few cells (SPEC-006)."""
+    if not rules:
+        return ()
+    lesson = untrusted("lesson", "\n\n".join(part.text for part in parts))
+    answer = await llm.ask(f"{RULES_SYSTEM}{rules}", lesson, RuleAnswer, _RULE_TOKENS)
+    # A number that no rule has is the model's mistake.
+    return tuple(b for b in answer.broken if f"[rule {b.number}]" in rules)
+
+
+def _rule_issues(
+    broken: Sequence[BrokenRule], parts: Sequence[Part], is_edit: bool
+) -> Iterator[ReviewIssue]:
+    """A broken rule blocks, but an edit is not refused for what it left alone."""
+    for found in broken:
+        part = parts[found.cell] if 0 <= found.cell < len(parts) else None
+        is_old = is_edit and part is not None and not part.is_new
+        yield ReviewIssue(
+            location=part.place if part else _WHOLE,
+            problem=f"rule {found.number} is broken: {_short(found.evidence)}",
+            fix=f"change this so that it follows rule {found.number}",
             severity="minor" if is_old else "blocker",
         )
 

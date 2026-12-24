@@ -1,6 +1,6 @@
 """Approval webhook and (authenticated) monitoring API.
 
-``/health`` and ``/approve`` are public; everything else exposes run data and
+``/health``, ``/approve`` and ``/decide`` are public; everything else exposes run data and
 requires ``Authorization: Bearer $API_AUTH_TOKEN``.
 """
 
@@ -16,7 +16,7 @@ from html import escape
 from typing import Annotated, Any
 from urllib.parse import parse_qs
 
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Path, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from starlette.middleware.base import RequestResponseEndpoint
@@ -24,6 +24,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 from reposentinel.config.settings import get_settings
 from reposentinel.schemas.core import ApprovalStatus
 from reposentinel.services.key_check import KEY_CHECK_WORKFLOW
+from reposentinel.services.lesson_memory import RULE_KIND, Decision, LessonMemory
 from reposentinel.services.memory_store import MemoryStore
 from reposentinel.services.startup_report import report_publish_failure
 from reposentinel.services.state_store import StateStore
@@ -178,6 +179,13 @@ def require_auth(
 
 Store = Annotated[StateStore, Depends(get_store)]
 Memory = Annotated[MemoryStore, Depends(get_memory)]
+
+
+def get_lesson_memory(store: Store) -> LessonMemory:
+    return LessonMemory(store)
+
+
+Lessons = Annotated[LessonMemory, Depends(get_lesson_memory)]
 Limit = Annotated[int, Query(ge=1, le=100)]
 _protected = [Depends(require_auth)]
 
@@ -264,6 +272,69 @@ def record_decision(
         background_tasks.add_task(_run_publish, run_id)
         return _page("Successfully Approved", "<p>RepoSentinel is creating the pull request.</p>")
     return _page("Successfully Rejected", "<p>Nothing will be published for this run.</p>")
+
+
+# ---------------------------------------------------------------------------
+# Decision links (SPEC-006, FR-4)
+# ---------------------------------------------------------------------------
+
+_DEAD_LINK = "Link is invalid, expired or already used."
+
+
+def _describe(decision: Decision, lessons: LessonMemory) -> str | None:
+    """What is decided, as HTML. None if there is nothing left to decide."""
+    if decision.kind != RULE_KIND:
+        return None
+    rule = lessons.get_rule(int(decision.subject))
+    if rule is None or rule.status != "proposed":
+        return None
+    return "".join(
+        f"<p><strong>{escape(name)}:</strong> {escape(value)}</p>" for name, value in rule.shown()
+    )
+
+
+@app.get("/decide", response_class=HTMLResponse)
+def confirm_link(token: str, lessons: Lessons) -> str:
+    """Show what the link decides. Changes nothing, because mail scanners open links."""
+    decision = lessons.open_decision(token)
+    details = _describe(decision, lessons) if decision else None
+    if decision is None or details is None:
+        raise HTTPException(status_code=404, detail=_DEAD_LINK)
+    action = escape(decision.action)
+    return _page(
+        f"{action.capitalize()} this {escape(decision.kind)}?",
+        f'{details}<form method="post" action="/decide">'
+        f'<input type="hidden" name="token" value="{escape(token, quote=True)}">'
+        f'<button type="submit" style="font-size:18px;padding:12px 28px">Confirm {action}</button>'
+        "</form>",
+    )
+
+
+@app.post("/decide", response_class=HTMLResponse)
+def record_link(form: Annotated[tuple[str, str], Depends(_decision_form)], lessons: Lessons) -> str:
+    """The stored token says what is decided; nothing else in the form is read."""
+    decision = lessons.decide(form[0])
+    if decision is None:
+        raise HTTPException(status_code=404, detail=_DEAD_LINK)
+    return _page("Recorded", f"<p>Your answer was: {escape(decision.action)}.</p>")
+
+
+@app.get("/rules", dependencies=_protected)
+def list_rules(
+    lessons: Lessons, limit: Limit = 100, offset: Annotated[int, Query(ge=0)] = 0
+) -> dict[str, Any]:
+    """Rules learned from corrections, newest first, with how often each was repeated."""
+    rules = [rule.model_dump(mode="json") for rule in lessons.list_rules(limit, offset)]
+    return {"rules": rules, "limit": limit, "offset": offset}
+
+
+@app.post("/rules/{rule_id}/retire", dependencies=_protected)
+def retire_rule(
+    rule_id: Annotated[int, Path(ge=1, le=2_147_483_647)], lessons: Lessons
+) -> dict[str, Any]:
+    if not lessons.retire_rule(rule_id):
+        raise HTTPException(status_code=404, detail="No active rule with this number")
+    return {"id": rule_id, "status": "retired"}
 
 
 # ---------------------------------------------------------------------------
