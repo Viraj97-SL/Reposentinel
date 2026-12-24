@@ -53,7 +53,8 @@ def claim_signals(progress: LessonProgress) -> list[HealthSignal]:
     advised = progress.advice.claims if progress.advice else ()
     left += [c for c in advised if c.verdict == "unchecked" and c.evidence != OVER_CAP]
     if left:
-        detail = f"{len(left)} claims, first: {left[0].place}: {left[0].evidence}"
+        kind = "central claims" if all(claim.is_central for claim in left) else "claims"
+        detail = f"{len(left)} {kind}, first: {left[0].place}: {left[0].evidence}"
         signals.append(HealthSignal(name="claims_not_checked", detail=detail))
     if reason := _why_no_claim_tests(progress):
         signals.append(HealthSignal(name="claim_tests_not_run", detail=reason))
