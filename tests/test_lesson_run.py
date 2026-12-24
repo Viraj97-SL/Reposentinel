@@ -30,6 +30,7 @@ def runs(workflow: Any) -> Any:
     made._store, made._memory, made._gh, made._email = (MagicMock() for _ in range(4))
     made._store.take_lesson_progress.return_value = None
     made._prepare_connections = MagicMock()
+    made._planner = MagicMock()
     made._update_status = MagicMock()
     made._lesson_plan = AsyncMock(return_value=({"focus_areas": ["agents"]}, 40))
     if workflow is not None:

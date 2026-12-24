@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 from reposentinel.lessons.models import RunOutcome
@@ -30,3 +31,11 @@ def notebook_signals(progress: LessonProgress) -> list[HealthSignal]:
         return []
     detail = f"skipped cells: {list(report.skipped_cells)}; author notes: {len(notes)}"
     return [HealthSignal(name="notebook_not_fully_tested", detail=detail)]
+
+
+def call_signals(failures: Sequence[str]) -> list[HealthSignal]:
+    """Model calls or rejected drafts that are missing from the database (SPEC-005, FR-8)."""
+    if not failures:
+        return []
+    detail = f"{len(failures)} problem(s), first: {failures[0]}"
+    return [HealthSignal(name="lesson_calls_not_saved", detail=detail)]

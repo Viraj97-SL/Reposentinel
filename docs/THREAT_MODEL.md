@@ -19,6 +19,7 @@ Internet to API; API and pipeline to Postgres; pipeline to Gemini; pipeline to w
 | Information disclosure | Notebook runner | Generated code reads secrets | Runs in Actions with no secrets and a read-only token | Built |
 | Tampering | Notebook runner | A notebook forges its own result file | Size and schema checks; must agree with the job result; a person reads the diff. A careful forgery remains possible | Built, gap accepted |
 | Tampering | Readers | A merged lesson harms the people who run it | Rules against file deletion, private files, sockets, native calls and piped shell commands; a person reads the diff. The rules can be evaded | Built, gap accepted |
+| Information disclosure | Stored model calls (`lesson_calls`, `lesson_drafts`) | A prompt, web page or error holds a secret | Redacted before storing; deleted after 90 days; not served by the API. The text stays untrusted | Built |
 | Tampering | Dependencies of lessons | An invented package name is registered by an attacker | Only packages on a reviewed list (`lessons/packages.py`), and they must install during the run; new packages are listed in the PR; a repair restores `requirements.txt`. A package that exists can still be hostile | Built, gap accepted |
 | Denial of service | Notebook runner | A fork PR at the same commit replaces our run | Only runs from the learning repo itself count | Built |
 | Tampering | Notebook runner | A pull request replaces the runner scripts | Scripts are read from the base branch | Built |

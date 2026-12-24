@@ -90,7 +90,7 @@ Decision: A. It reuses `read_cells`, `split_magics` and the AST walk in `lessons
 | FR-12 | Findings that cannot be edited MUST appear in the run email, grouped by file | P1 |
 | FR-13 | The run email SHOULD name rules not checked for more than 90 days | P1 |
 | FR-14 | The researcher SHOULD read each rule's source URL in addition to its search results | P1 |
-| FR-15 | A flag, off by default, MUST turn the detector on | P0 |
+| FR-15 | A flag MUST turn the detector on (`report` by default since SPEC-005 FR-9) | P0 |
 
 ## 7. Acceptance criteria
 - AC-1 (FR-1): Given a rule with no source URL or checked date, When rules load, Then the run fails with the rule's id.

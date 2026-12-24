@@ -30,9 +30,11 @@ class Settings(BaseSettings):
     lesson_token_limit: int = 400_000
     # v2 only. "report" lists outdated code in the run email; "fix" also gives a broken
     # lesson the weekly slot (SPEC-004).
-    outdated_lessons: Literal["off", "report", "fix"] = "off"
+    outdated_lessons: Literal["off", "report", "fix"] = "report"
     # v2 only. "claims" checks a lesson claim by claim (SPEC-005, ADR-0005).
     lesson_reviewer: Literal["scores", "claims"] = "scores"
+    # Set by Railway on each deployment, and stored with every model call (SPEC-005).
+    railway_git_commit_sha: str = ""
 
     # Repository
     github_repo_url: str = "https://github.com/yourusername/your-learning-repo"
@@ -102,6 +104,10 @@ class Settings(BaseSettings):
         except ValueError:
             return set()
         return {p for p in (password, unquote(password)) if len(p) > _MIN_SECRET_LENGTH}
+
+    @property
+    def code_version(self) -> str:
+        return self.railway_git_commit_sha or "unknown"
 
     @property
     def uses_github_app(self) -> bool:

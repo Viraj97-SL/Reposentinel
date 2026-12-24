@@ -19,6 +19,20 @@ def agent(settings, mock_llm):
         return a
 
 
+async def test_the_call_is_handed_over_for_storage(agent, base_context, mock_llm):
+    """SPEC-005 FR-8."""
+    calls = []
+    agent.record_call = calls.append
+    await agent.execute(base_context)
+    mock_llm.ainvoke.side_effect = RuntimeError("quota exceeded")
+    await agent.execute(base_context)
+    answered, failed = calls
+    assert answered.step == failed.step == "planning"
+    assert "strategic planner" in answered.prompt and "run plan" in answered.input
+    assert "Deep Learning" in answered.answer and answered.failure is None
+    assert failed.answer == "" and "quota exceeded" in failed.failure
+
+
 class TestPlannerAgent:
     def test_name(self, agent):
         assert agent.name == "planner"

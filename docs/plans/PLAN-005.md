@@ -12,7 +12,7 @@ Each task starts with failing tests, on its own branch. Tasks of one wave touch 
 - [ ] T1 Benchmark set and command (SPEC-005 FR-1, FR-2): `docs/evals/lessons/`, `evals/lesson_benchmark.py`
 - [x] T2 Official sources (FR-3 to FR-6): `config/official_docs.yaml`, `curriculum/`, `lessons/sources.py`, `lessons/researcher.py`
 - [x] T3 Every open pull request (FR-7): `lessons/draft_pr.py`
-- [ ] T4 Stored model calls, and `report` by default (FR-8, FR-9): `lessons/llm.py`, `services/`, `agents/lesson_run.py`, `config/settings.py`
+- [x] T4 Stored model calls, and `report` by default (FR-8, FR-9): `lessons/llm.py`, `services/`, `agents/lesson_run.py`, `config/settings.py`
 
 **Wave 2**
 - [x] T5 Claim review behind a switch (FR-10 to FR-12): `lessons/claim_review.py`

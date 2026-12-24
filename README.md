@@ -139,12 +139,12 @@ Every failed run sends one email with the reason. If GitHub Actions is unavailab
 
 ## Outdated lessons
 
-RepoSentinel can also find lessons that teach removed functions or retired models. This is off by default:
+RepoSentinel can also find lessons that teach removed functions or retired models. By default it only reports them:
 
 | `OUTDATED_LESSONS` | Effect |
 |---|---|
 | `off` | No check |
-| `report` | Lists what it finds in the run email |
+| `report` (default) | Lists what it finds in the run email |
 | `fix` | Also repairs a broken lesson in the weekly slot, instead of writing a new one |
 
 The rules are in [`outdated.yaml`](src/reposentinel/config/outdated.yaml), each with its source and the day it was checked. Design: [SPEC-004](docs/specs/SPEC-004-outdated-lessons.md).
@@ -209,7 +209,7 @@ A push to `main` deploys to production. The tables are created on the first star
 
 These need `Authorization: Bearer $API_AUTH_TOKEN`, except `/health`. The other endpoints (`/metrics` and `/approve`) serve the [old workflow](docs/WORKFLOW_V1.md#monitoring-api).
 
-The sources, review scores, notebook result and cost of each lesson are in the `lesson_runs` table. The API does not show them yet.
+The sources, review scores, notebook result and cost of each lesson are in the `lesson_runs` table. Every model call (`lesson_calls`) and every rejected version (`lesson_drafts`) is kept for 90 days, with secrets removed. The API does not show them yet.
 
 ## Project structure
 

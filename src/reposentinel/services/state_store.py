@@ -14,6 +14,7 @@ import psycopg2
 import psycopg2.extras
 
 from reposentinel.schemas.core import ApprovalStatus, PipelineStatus
+from reposentinel.services import lesson_calls
 from reposentinel.utils.logging import get_logger
 from reposentinel.utils.redact import redact, redact_value
 
@@ -30,6 +31,7 @@ _RUN_ID_CHILD_TABLES = (
     "run_health",
     "lesson_runs",
     "lesson_progress",
+    *lesson_calls.TABLES,
 )
 
 _RUN_SURELY_OVER_HOURS = 3
@@ -205,6 +207,7 @@ CREATE TABLE IF NOT EXISTS lesson_progress (
     updated_at TIMESTAMP   DEFAULT NOW()
 );
 """
+_DDL += lesson_calls.DDL
 
 # One-time migration for databases created before run_id FKs had ON DELETE
 # CASCADE. Without this, deleting an old pipeline_runs row that still has
@@ -756,6 +759,7 @@ class StateStore:
                 (search_retention_days,),
             )
             deleted_cache = cur.rowcount
+            lesson_calls.delete_old_calls(cur)
         log.info(
             "state_store.cleanup_done",
             deleted_runs=deleted_runs,
