@@ -8,6 +8,7 @@ from typing import Protocol
 from reposentinel.curriculum.models import PlacedOrder
 from reposentinel.curriculum.outdated import Finding
 from reposentinel.lessons.models import ExecutionReport, LessonDraft, ResearchNotes, ReviewReport
+from reposentinel.lessons.recheck import Rechecks
 from reposentinel.schemas.core import LLMUsage
 
 
@@ -59,3 +60,5 @@ class LessonProgress:
     # Outdated code that this lesson must fix (SPEC-004), and lines for the email.
     fixes: tuple[Finding, ...] = ()
     outdated: tuple[str, ...] = ()
+    # Merged lessons to look at again (SPEC-006). Their lines are in *outdated* too.
+    rechecks: Rechecks = field(default_factory=Rechecks)

@@ -33,6 +33,12 @@ def notebook_signals(progress: LessonProgress) -> list[HealthSignal]:
     return [HealthSignal(name="notebook_not_fully_tested", detail=detail)]
 
 
+def recheck_signals(progress: LessonProgress) -> list[HealthSignal]:
+    """Merged lessons could not be looked at again (SPEC-006, NFR-3)."""
+    failure = progress.rechecks.failure
+    return [HealthSignal(name="recheck_failed", detail=failure)] if failure else []
+
+
 def call_signals(failures: Sequence[str]) -> list[HealthSignal]:
     """Model calls or rejected drafts that are missing from the database (SPEC-005, FR-8)."""
     if not failures:

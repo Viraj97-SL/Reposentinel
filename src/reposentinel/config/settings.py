@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     # v2 only. "report" lists outdated code in the run email; "fix" also gives a broken
     # lesson the weekly slot (SPEC-004).
     outdated_lessons: Literal["off", "report", "fix"] = "report"
+    # v2 only. "report" lists merged lessons to check again in the run email; "fix" also
+    # gives one the weekly slot, at most once in four weeks (SPEC-006).
+    lesson_recheck: Literal["off", "report", "fix"] = "report"
     # v2 only. "claims" checks a lesson claim by claim (SPEC-005, ADR-0005).
     lesson_reviewer: Literal["scores", "claims"] = "scores"
     # Set by Railway on each deployment, and stored with every model call (SPEC-005).

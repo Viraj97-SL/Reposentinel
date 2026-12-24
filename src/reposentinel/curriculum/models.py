@@ -105,6 +105,8 @@ class PlacedOrder(Frozen):
     note: str | None = None
     # Pages that code, never a model, says to read before searching.
     read_first: tuple[str, ...] = ()
+    # Code ordered a second look at a merged lesson (SPEC-006, FR-10).
+    is_recheck: bool = False
 
 
 class PlacementError(ValueError):

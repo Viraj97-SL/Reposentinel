@@ -31,6 +31,7 @@ from reposentinel.lessons.models import (
 )
 from reposentinel.lessons.notebook_edit import build_notebook, read_cells
 from reposentinel.lessons.progress import LessonProgress
+from reposentinel.lessons.recheck import Recheck
 from reposentinel.lessons.repairs import Repairs
 from reposentinel.lessons.resume import SavedLesson
 from reposentinel.lessons.workflow import LessonWorkflow
@@ -152,6 +153,7 @@ class Run:
         self.saves: list[SavedLesson | None] = []
         self.saved: SavedLesson | None = None
         self.repairs: Repairs | None = None
+        self.recheck: Recheck | None = None
         self.keep_rejected: Callable[[LessonDraft, str], None] = lambda draft, reason: None
         self.files: dict[str, str | None] = {**hub(), RAG: old_notebook(), "x.png": None}
 
@@ -184,6 +186,7 @@ class Run:
             save=self.saves.append,
             saved=self.saved,
             repairs=self.repairs,
+            recheck=self.recheck,
             keep_rejected=self.keep_rejected,
         )
 

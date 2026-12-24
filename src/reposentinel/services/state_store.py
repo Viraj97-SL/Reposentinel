@@ -15,6 +15,7 @@ import psycopg2.extras
 
 from reposentinel.schemas.core import ApprovalStatus, PipelineStatus
 from reposentinel.services import lesson_calls
+from reposentinel.services.lesson_checks_schema import LESSON_CHECKS_DDL
 from reposentinel.utils.logging import get_logger
 from reposentinel.utils.redact import redact, redact_value
 
@@ -207,7 +208,7 @@ CREATE TABLE IF NOT EXISTS lesson_progress (
     updated_at TIMESTAMP   DEFAULT NOW()
 );
 """
-_DDL += lesson_calls.DDL
+_DDL += lesson_calls.DDL + LESSON_CHECKS_DDL
 
 # One-time migration for databases created before run_id FKs had ON DELETE
 # CASCADE. Without this, deleting an old pipeline_runs row that still has
