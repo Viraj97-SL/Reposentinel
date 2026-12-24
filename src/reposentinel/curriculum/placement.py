@@ -29,6 +29,7 @@ from reposentinel.curriculum.models import (
     RepoMap,
     WorkOrder,
 )
+from reposentinel.curriculum.official_docs import with_official_docs
 from reposentinel.utils.content_safety import slugify
 
 # Share of the topic's words that a title or file name must hold.
@@ -124,7 +125,7 @@ def place(
         raise PlacementError(f"an open pull request already changes {placed.path}")
     if not is_approved_path(placed.path, curriculum):
         raise PlacementError(f"{placed.path!r} is not an approved lesson path")
-    return placed
+    return with_official_docs(placed)
 
 
 def _check_text(order: WorkOrder, repo_map: RepoMap) -> None:

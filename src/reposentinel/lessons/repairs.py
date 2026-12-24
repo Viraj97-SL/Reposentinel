@@ -70,7 +70,9 @@ class Repairs:
             rule_ids = sorted({f.rule_id for f in candidate.findings})
             log.info("outdated.chosen", path=candidate.path, rules=rule_ids)
             pages = tuple(dict.fromkeys(f.source for f in candidate.findings))
-            placed = placed.model_copy(update={"read_first": pages[:_MAX_READ_FIRST]})
+            # The rules' own pages say what replaces the old code, so they come first.
+            read_first = tuple(dict.fromkeys((*pages[:_MAX_READ_FIRST], *placed.read_first)))
+            placed = placed.model_copy(update={"read_first": read_first})
             return placed, candidate.findings
         return None
 

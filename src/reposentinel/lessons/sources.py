@@ -20,7 +20,9 @@ from pydantic import BaseModel, ValidationError
 
 from reposentinel.agents.content_scout import _is_blocked
 from reposentinel.config.settings import Settings
-from reposentinel.lessons.models import LessonStoppedError, SourceText
+from reposentinel.curriculum.official_docs import Technology, is_under, load_official_docs
+from reposentinel.lessons.models import UNKNOWN_VERSION, LessonStoppedError, SourceText
+from reposentinel.lessons.package_versions import latest_version
 from reposentinel.utils.logging import get_logger
 from reposentinel.utils.redact import redact
 from reposentinel.utils.untrusted import clean_text
@@ -45,12 +47,21 @@ _ARXIV_PATH_RE = re.compile(r"/(?:abs|pdf|html)/(\d{4}\.\d{4,5})")
 _ATOM = {"a": "http://www.w3.org/2005/Atom"}
 _STOPWORDS = {"and", "or", "the", "a", "an", "of", "for", "in", "to", "with", "using", "how"}
 
+# Hugging Face hosts paper pages next to its documentation.
+_PAPER_PAGES = "huggingface.co/papers"
 # Ranking: score = weight of the kind + recency (0 to 1) - listicle penalty.
-_KIND_WEIGHT = {"docs": 3.0, "paper": 3.0, "repository": 1.5, "article": 1.0, "video": 0.5}
+# Docs outrank papers whatever their age (SPEC-005): most doc pages carry no date.
+_KIND_WEIGHT = {"docs": 4.0, "paper": 3.0, "repository": 1.5, "article": 1.0, "video": 0.5}
 _RECENCY_YEARS = 5
 _LISTICLE_RE = re.compile(r"(?i)\b(?:top|best)\s+\d+\b|^\s*\d+\s+(?:best|ways|tips|tools|things)")
 _KIND_HOSTS: tuple[tuple[SourceKind, tuple[str, ...]], ...] = (
-    ("paper", ("arxiv.org", "aclanthology.org", "openreview.net", "jmlr.org", "mlr.press")),
+    (
+        "paper",
+        (
+            "arxiv.org", "aclanthology.org", "openreview.net", "jmlr.org", "mlr.press",
+            "alphaxiv.org", "semanticscholar.org", "neurips.cc", "dl.acm.org", "ieeexplore.ieee.org",
+        ),
+    ),
     ("repository", ("github.com", "gitlab.com")),
     ("video", ("youtube.com", "youtu.be", "vimeo.com")),
     (
@@ -74,6 +85,10 @@ class SourceFinder(Protocol):
 
     async def read(self, urls: Sequence[str]) -> tuple[SourceText, ...]:
         """These pages, without those that cannot be read."""
+        ...
+
+    async def latest_version(self, technology: Technology) -> str:
+        """The current release of its package, or "unknown". Never raises."""
         ...
 
 
@@ -119,6 +134,10 @@ def html_to_text(html: str) -> str:
 
 
 def kind_of(url: str) -> SourceKind:
+    if load_official_docs().documents(url):
+        return "docs"
+    if is_under(url, _PAPER_PAGES):
+        return "paper"
     host = (urlsplit(url).hostname or "").lower()
     for kind, hosts in _KIND_HOSTS:
         if any(host == h or host.endswith("." + h) for h in hosts):
@@ -183,6 +202,11 @@ class WebSourceFinder:
             log.warning("sources.pages_not_read", asked=len(urls), read=len(read))
         return tuple(read)
 
+    async def latest_version(self, technology: Technology) -> str:
+        if technology.package is None:
+            return UNKNOWN_VERSION
+        return await latest_version(technology.package, self._transport)
+
     async def _tavily_extract(self, urls: list[str]) -> dict[str, Any]:
         from tavily import AsyncTavilyClient
 
@@ -211,7 +235,7 @@ class WebSourceFinder:
                     found.extend(answer)
             if len(errors) == len(providers):
                 raise LessonStoppedError(f"every source search failed ({'; '.join(errors)})")
-            best = _rank(found)[: max(0, limit)]
+            best = _pick(_rank(found), max(0, limit))
             return tuple([await self._with_full_text(http, source) for source in best])
 
     async def _tavily(self, http: httpx.AsyncClient, queries: list[str]) -> list[SourceText]:
@@ -317,3 +341,13 @@ def _rank(found: list[SourceText]) -> list[SourceText]:
     unique = {canonical_key(s.url): s for s in sorted(usable, key=lambda s: len(s.text))}
     year = datetime.now(UTC).year
     return sorted(unique.values(), key=lambda s: score_source(s, year), reverse=True)
+
+
+def _pick(ranked: list[SourceText], limit: int) -> list[SourceText]:
+    """The best *limit*, where papers beyond half give way to other pages (SPEC-005, FR-6)."""
+    papers = [s for s in ranked if s.kind == "paper"]
+    spare = {s.url for s in papers[limit // 2 :]}
+    preferred = [s for s in ranked if s.url not in spare]
+    rest = [s for s in ranked if s.url in spare]
+    chosen = {s.url for s in (*preferred, *rest)[:limit]}
+    return [s for s in ranked if s.url in chosen]

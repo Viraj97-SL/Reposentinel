@@ -120,3 +120,19 @@ async def test_pages_named_by_a_rule_come_first_and_once() -> None:
 def test_quotes_are_compared_as_a_reader_sees_them(page: str, quote: str, is_found: int) -> None:
     """AC-6: live run 8 lost real quotes to links and backslashes inside the sentence."""
     assert (_normalise(quote) in _normalise(page)) is bool(is_found)
+
+
+async def test_a_page_found_again_by_the_search_counts_once() -> None:
+    """SPEC-005 FR-6: a slash or a query does not make it a second source."""
+    order = placed().model_copy(update={"read_first": ("https://example.com/3",)})
+    again = source(3).model_copy(update={"url": "https://www.example.com/3/?utm_source=x"})
+    result = await research(Model(*FIVE), Finder(again, *THREE[:2]), order)
+    assert [s.url for s in result.sources] == [f"https://example.com/{n}" for n in (3, 1, 2)]
+
+
+async def test_a_source_whose_claims_all_fail_is_not_listed() -> None:
+    """SPEC-005 FR-6."""
+    invented = claim(3, quote="these words are not anywhere in the source")
+    answers = [claim(n) for n in (1, 2, 1, 2, 1)]
+    result = await research(Model(*answers, invented), Finder(*THREE), placed())
+    assert result.sources == THREE[:2]

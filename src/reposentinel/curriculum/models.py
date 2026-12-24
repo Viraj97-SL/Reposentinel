@@ -90,6 +90,8 @@ class WorkOrder(Frozen):
     closest_lessons: tuple[str, ...] = Field(min_length=1, max_length=5)
     rationale: str
     search_queries: tuple[str, ...] = Field(min_length=1, max_length=6)
+    # Names from official_docs.yaml. Code adds those the title names (SPEC-005, FR-3).
+    technologies: tuple[str, ...] = ()
 
 
 class PlacedOrder(Frozen):

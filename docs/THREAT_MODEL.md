@@ -5,7 +5,7 @@ Covers the current pipeline and the SPEC-001 changes. "Built" means in the worki
 GitHub App private key or token, Gemini, Tavily and YouTube keys, SMTP and database credentials, the integrity of the public learning repo, model budget, maintainer email address.
 
 ## Trust boundaries
-Internet to API; API and pipeline to Postgres; pipeline to Gemini; pipeline to web sources (untrusted); pipeline to GitHub; draft PR to GitHub Actions (untrusted code, new in SPEC-001).
+Internet to API; API and pipeline to Postgres; pipeline to Gemini; pipeline to web sources (untrusted); pipeline to PyPI (untrusted, versions only); pipeline to GitHub; draft PR to GitHub Actions (untrusted code, new in SPEC-001).
 
 ## STRIDE
 | Threat | Component | Scenario | Control | Status |
@@ -27,6 +27,8 @@ Internet to API; API and pipeline to Postgres; pipeline to Gemini; pipeline to w
 | Denial of service | Open pull requests | Forks reserve lesson paths so that the bot can write nothing | Lesson paths only, never numbers or shared files; 3 per pull request, from the 10 oldest forks; each is logged with its number. An attacker can still hold up to 30 chosen lessons until a person closes the pull requests | Built, gap accepted |
 | Denial of service | API | Request flood | Rate limit and body size limit | Built |
 | Tampering | Readers | A lesson teaches something false, by mistake or because of a source | Quotes must be in the source; promises, comparisons and exercises are checked by code; a person reads the diff. Wrong prose can still pass | Built, gap accepted |
+| Spoofing | Official documentation | A lookalike page passes as a technology's own documentation | Hosts come from a reviewed file (`config/official_docs.yaml`) and match exactly or as a true subdomain; shared sites need the project's path; models can only pick listed names. A page that Tavily fetched through a redirect is trusted under the address we asked for | Built (SPEC-005), small gap accepted |
+| Tampering | PyPI version lookup (pypi.org, new outbound host) | A hostile or broken answer | Package names from the same file only; https, 20 second and 20 MB limits, no redirects; the version must match a strict pattern, or "unknown" is recorded | Built (SPEC-005) |
 | Denial of service | Model budget | Runaway repair loop | At most 2 repairs and 1 revision; hard token and time limits | Built for v2 |
 | Elevation of privilege | Link checker | Link points at an internal address | Address check on every redirect. DNS rebinding remains | Built, small gap accepted |
 | Elevation of privilege | Dependencies | Malicious or vulnerable package | Lock file, pip-audit, Dependabot, pinned actions | Built |

@@ -174,3 +174,32 @@ def test_answer_must_hold_one_or_two_orders(count):
     """FR-2."""
     with pytest.raises(ValueError):
         WorkOrders(orders=tuple(order() for _ in range(count)))
+
+
+async def test_a_title_with_mcp_gets_its_specification_read_first():
+    """SPEC-005 FR-3, AC-4: the model named no technology."""
+    [placed] = await run(FakeLLM((order("Building MCP Tool Servers"),)))
+    assert placed.order.technologies == ("Model Context Protocol",)
+    assert placed.read_first[0].startswith("https://modelcontextprotocol.io/specification")
+
+
+async def test_an_unlisted_technology_is_asked_again_with_the_reason():
+    """SPEC-005 FR-4."""
+    llm = FakeLLM((order(technologies=("FooDB",)),), (order(technologies=("redis",)),))
+    [placed] = await run(llm)
+    assert placed.order.technologies == ("Redis",)
+    assert "FooDB" in llm.calls[1][1]
+
+
+async def test_too_many_technologies_are_rejected():
+    """SPEC-005 FR-4: their pages would leave no room for other sources."""
+    many = order(technologies=("Redis", "Docker", "Git", "Celery", "MLflow"))
+    with pytest.raises(LessonStoppedError, match="5 technologies"):
+        await run(FakeLLM((many,), (many,)))
+
+
+async def test_prompt_lists_the_technologies():
+    """SPEC-005 FR-3."""
+    llm = FakeLLM((order(),))
+    await run(llm)
+    assert '"technologies"' in llm.calls[0][0] and "Model Context Protocol" in llm.calls[0][0]
