@@ -26,6 +26,7 @@ from reposentinel.curriculum.outdated import Finding
 from reposentinel.curriculum.refusals import RefusedTopic, refusal
 from reposentinel.lessons.author import write_lesson
 from reposentinel.lessons.check_first import check_first, keep_claims
+from reposentinel.lessons.claim_advice import advise, no_advice
 from reposentinel.lessons.claim_section import claim_section
 from reposentinel.lessons.claim_tests import ClaimTests
 from reposentinel.lessons.code_lines import already_reviewed
@@ -72,6 +73,11 @@ MAX_REPAIRS = 2
 MAX_REVISIONS = 1
 # A repair needs a model call, a review and another notebook run.
 MIN_REPAIR_SECONDS = 600
+# The second look at the claims, and what it leaves for the last call to GitHub.
+ADVICE_SECONDS = 300
+ADVICE_RESERVE_SECONDS = 60
+# With less time than this, a review could not finish and would only cost tokens.
+MIN_ADVICE_SECONDS = 30
 _RUNNABLE = {RunOutcome.PASSED, RunOutcome.NOT_FULLY_TESTED}
 
 Research = Callable[[LessonLLM, PlacedOrder], Awaitable[ResearchNotes]]
@@ -126,6 +132,8 @@ class LessonWorkflow:
     claim_tests: ClaimTests | None = None
     # Set when Wednesday's plan and the owner's answers are used (SPEC-006, FR-12).
     plans: PlanStore | None = None
+    # Looks at the claims of a finished lesson once more, as advice (SPEC-005, FR-16).
+    claim_advice: Review | None = None
 
     async def run(self, focus: str, timeout: float) -> LessonProgress:
         """Make one lesson. Never raises for a stopped lesson: read ``error``."""
@@ -274,9 +282,32 @@ class LessonWorkflow:
             await self._run_and_repair(progress, placed, notes, original, hub, deadline)
         else:
             self._note_head(progress, number)
+        await self._advise(progress, placed, notes, original, deadline)
         self._enter(progress, "asking for review")
         self.publisher.mark_ready(number, self._body(progress))
         progress.ready = True
+
+    async def _advise(
+        self,
+        progress: LessonProgress,
+        placed: PlacedOrder,
+        notes: ResearchNotes,
+        original: str | None,
+        deadline: float,
+    ) -> None:
+        """Doubts for the reader. Nothing here stops or changes the lesson (FR-16)."""
+        # A saved lesson may bring claims that were already judged, and those are shown.
+        if self.claim_advice is None or _need(progress.review).claims:
+            return
+        self._enter(progress, "checking the claims for the reader")
+        seconds = min(ADVICE_SECONDS, deadline - self.clock() - ADVICE_RESERVE_SECONDS)
+        if seconds < MIN_ADVICE_SECONDS:
+            progress.advice = no_advice("too little time was left in the run")
+            return
+        draft = _need(progress.draft)
+        progress.advice = await advise(
+            self.claim_advice, self.llm, placed, draft, notes, original, seconds
+        )
 
     def _note_head(self, progress: LessonProgress, number: int) -> None:
         """Needed only to learn from corrections, so a failure does not stop the lesson."""
@@ -511,7 +542,13 @@ class LessonWorkflow:
             progress.new_packages,
             progress.fixes,
             check_first(
-                placed, notes, review, draft, progress.execution, original=progress.original
+                placed,
+                notes,
+                review,
+                draft,
+                progress.execution,
+                original=progress.original,
+                advice=progress.advice,
             ),
             claim_section(progress.claim_plan, progress.execution),
         )

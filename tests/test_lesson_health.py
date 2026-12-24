@@ -3,15 +3,25 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from typing import Any
 from unittest.mock import patch
 
 import pytest
 
 from reposentinel.agents import lesson_run
+from reposentinel.agents.lesson_health import claim_signals
 from reposentinel.agents.memory_sync import PRState
-from reposentinel.lessons.models import ExecutionReport, RunOutcome
+from reposentinel.lessons.claim_review import OVER_CAP
+from reposentinel.lessons.models import (
+    CheckedClaim,
+    ClaimAdvice,
+    ExecutionReport,
+    RunOutcome,
+)
+from reposentinel.lessons.progress import LessonProgress
 from reposentinel.services.run_health import HealthSignal, RunVerdict, evaluate_lesson
+from tests.test_claim_advice import SecondLook
 from tests.test_lesson_run import runs
 from tests.test_lesson_workflow import FAIL, Run
 
@@ -150,3 +160,39 @@ def test_failure_to_store_health_changes_nothing() -> None:
     assert asyncio.run(made.run_lesson())
     made._email.send_lesson_ready.assert_called_once()
     made._email.send_failure_notification.assert_not_called()
+
+
+def test_a_failed_second_look_is_degraded() -> None:
+    """FR-16, AC-22, NFR-3, SPEC-005: the lesson is ready, but the failure is not silent."""
+    look = SecondLook(RuntimeError("model gone"))
+    made = runs(replace(Run().workflow(), claim_advice=look))
+    assert asyncio.run(made.run_lesson())
+    expected = {"claim_advice_failed": "RuntimeError: model gone"}
+    assert health(made) == ("degraded", expected)
+
+
+def test_doubts_of_the_second_look_are_healthy() -> None:
+    """FR-16, AC-21, SPEC-005: the check worked, whatever it found."""
+    made = runs(replace(Run().workflow(), claim_advice=SecondLook()))
+    assert asyncio.run(made.run_lesson())
+    assert health(made) == ("healthy", {})
+
+
+def test_a_second_look_that_stopped_half_way_is_reported() -> None:
+    """FR-16, AC-22, SPEC-005: a central claim that was not checked must not look healthy."""
+    claim = CheckedClaim(
+        text="x is fast",
+        place="cell 3",
+        kind="comparison",
+        is_central=True,
+        verdict="unchecked",
+        evidence="not checked: no tokens left",
+    )
+    signals = claim_signals(LessonProgress(advice=ClaimAdvice(claims=(claim,))))
+    assert [s.name for s in signals] == ["claims_not_checked"]
+    assert "cell 3" in signals[0].detail and "no tokens left" in signals[0].detail
+
+    small = claim.model_copy(update={"is_central": False})
+    assert claim_signals(LessonProgress(advice=ClaimAdvice(claims=(small,))))
+    capped = claim.model_copy(update={"evidence": OVER_CAP})
+    assert claim_signals(LessonProgress(advice=ClaimAdvice(claims=(capped,)))) == []

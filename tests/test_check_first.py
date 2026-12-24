@@ -1,4 +1,4 @@
-"""What the reader of a pull request should check first (SPEC-005 FR-15, AC-20)."""
+"""What the reader of a pull request should check first (SPEC-005 FR-15, FR-16, AC-20 to AC-22)."""
 
 from __future__ import annotations
 
@@ -13,11 +13,12 @@ from markdown_it import MarkdownIt
 
 from reposentinel.curriculum.models import LessonFormat, PlacedOrder
 from reposentinel.lessons.check_first import MAX_ENTRIES, check_first, keep_claims
-from reposentinel.lessons.draft_pr import build_body
+from reposentinel.lessons.draft_pr import MAX_BODY_CHARS, build_body
 from reposentinel.lessons.models import (
     Cell,
     CheckedClaim,
     Claim,
+    ClaimAdvice,
     ExecutionReport,
     LessonDraft,
     OfficialPage,
@@ -72,10 +73,16 @@ def show(
     execution: ExecutionReport | None = PASSED,
     found: ResearchNotes | None = None,
     original: str | None = None,
+    advice: ClaimAdvice | None = None,
 ) -> str:
-    scored = ReviewReport(**SCORES)
     return check_first(
-        placed(), found or notes(), review or scored, draft or lesson("Text."), execution, original
+        placed(),
+        found or notes(),
+        review or ReviewReport(**SCORES),
+        draft or lesson("Text."),
+        execution,
+        original,
+        advice,
     )
 
 
@@ -227,6 +234,222 @@ def test_the_closest_lessons_are_listed_and_long_lists_are_cut() -> None:
     assert "cell 39" not in section and "more" in section
 
 
+def advise(*claims: CheckedClaim) -> ClaimAdvice:
+    return ClaimAdvice(claims=claims)
+
+
+def doubt(text: str, **changes: Any) -> CheckedClaim:
+    return checked(text, **({"verdict": "no", "evidence": f"why {text}"} | changes))
+
+
+FAST = "BM25 is faster than a scan."
+SCORED = ReviewReport(**SCORES, issues=(issue("small gap"), issue("bad idf", "blocker")))
+TODAY = """## Check these first
+
+The reviewer listed no claims, so these are the problems it reported and then sentences of the \
+lesson found by a word search, riskiest first. This list is not complete: an error can be \
+anywhere in the lesson.
+
+1. Blocker that the reviewer reported: `bad idf` (`cell 1`, source: the lesson itself)
+2. Minor issue of the reviewer: `small gap` (`cell 1`, source: the lesson itself)
+3. Comparison in the text: `BM25 is faster than a scan.` (`cell 1`, source: the lesson itself)
+
+**What the lesson only simulates**: a word search for "simulated", "mock", "fake" and similar \
+words found nothing.
+"""
+
+
+def test_without_advice_the_section_is_as_before() -> None:
+    """FR-15, FR-16, SPEC-005: the text of a run without a second look does not change."""
+    assert show(SCORED, lesson(FAST)).startswith(TODAY)
+
+
+@pytest.mark.parametrize(
+    "advice", [ClaimAdvice(failure="no tokens"), ClaimAdvice(claims=(doubt("other"),))]
+)
+def test_advice_is_not_used_if_the_reviewer_listed_claims(advice: ClaimAdvice) -> None:
+    """FR-16, SPEC-005: the claim reviewer decided, so its own claims are shown as before."""
+    review = report(doubt("wrong"), checked("fine"))
+    assert show(review, advice=advice) == show(review)
+    assert "why wrong" not in show(review)
+
+
+def test_a_failed_second_look_is_said_near_the_top() -> None:
+    """FR-16, AC-22, SPEC-005: one more line with the reason, and the rest is as before."""
+    section = show(SCORED, lesson(FAST), advice=ClaimAdvice(failure="no tokens left"))
+    head, warning, rest = section.split("\n\n", 2)
+    assert f"{head}\n\n{rest}" == show(SCORED, lesson(FAST))
+    assert "not checked" in warning and "did not finish: `no tokens left`" in warning
+    assert "No doubt" not in section and "found no doubt" not in section
+
+
+def test_doubts_come_first_with_their_reasons() -> None:
+    """FR-16, AC-21, SPEC-005: doubts, then blockers, minor issues and sentences of the lesson."""
+    advice = advise(
+        doubt("small", is_central=False, place="cell 8"),
+        doubt("maybe", verdict="unclear", kind="fact", source=URL, place="cell 4"),
+        checked("judged fine", evidence="seen"),
+        doubt("wrong", place="cell 7"),
+    )
+    section = show(SCORED, lesson(FAST), advice=advice)
+    found = entries(section)
+    wanted = ["wrong", "maybe", "small", "bad idf", "small gap"]
+    assert len(found) == MAX_ENTRIES
+    for line, text in zip(found, wanted, strict=True):
+        assert f"`{text}`" in line
+    assert "`cell 7`" in found[0] and "judged wrong" in found[0]
+    assert "not confirmed" in found[1] and f"source: <{URL}>" in found[1]
+    for line, text in zip(found[:3], wanted, strict=False):
+        assert line.endswith(f"Reason: `why {text}`")
+    assert "Reason" not in "".join(found[3:])
+    assert "judged fine" not in section and "More claims" not in section
+
+
+def test_sentences_of_the_lesson_fill_the_room_that_is_left() -> None:
+    """FR-16, AC-21, SPEC-005: a risk number of one group never beats the group before it."""
+    advice = advise(doubt("small", is_central=False, verdict="unclear"))
+    found = entries(show(SCORED, lesson(FAST), advice=advice))
+    assert ["small" in found[0], "bad idf" in found[1], "small gap" in found[2]] == [True] * 3
+    assert FAST in found[3] and len(found) == 4
+
+
+def test_the_introduction_says_what_the_advice_is_worth() -> None:
+    """FR-15, FR-16, AC-21, SPEC-005: advice, fallible, and not complete."""
+    intro = show(advice=advise(doubt("wrong"))).split("\n\n")[1]
+    for text in (
+        "second reviewer judged the claims of this lesson one by one",
+        "advice and it stopped nothing",
+        "can be wrong",
+        "doubted statements that were right",
+        "not complete",
+    ):
+        assert text in intro
+
+
+def test_one_statement_is_shown_once() -> None:
+    """FR-16, AC-21, SPEC-005: marks and case do not make it another; the worst verdict stays."""
+    advice = advise(
+        doubt("bm25 is **faster** than a `scan`", verdict="unclear", place="cell 3"),
+        doubt("BM25 is faster than a scan", place="cell 1"),
+    )
+    section = show(draft=lesson(FAST), advice=advice)
+    (only,) = entries(section)
+    assert "judged wrong" in only and "cell 3" not in section
+
+
+def test_statements_that_differ_in_a_sign_are_both_shown() -> None:
+    """FR-16, AC-21, SPEC-005: "x > 1" does not hide "x < 1"."""
+    assert len(entries(show(advice=advise(doubt("x > 1"), doubt("x < 1"))))) == 2
+
+
+@pytest.mark.parametrize(
+    ("count", "more", "hidden"), [(5, 0, 0), (6, 1, 0), (15, 10, 0), (18, 10, 3)]
+)
+def test_doubts_that_do_not_fit_are_listed_below(count: int, more: int, hidden: int) -> None:
+    """FR-16, AC-21, SPEC-005: up to ten more with place and text, then the number left out."""
+    doubts = [doubt(f"claim {n}", place=f"cell {n}") for n in range(count)]
+    section = show(advice=advise(*doubts))
+    assert [f"`claim {n}`" in line for n, line in enumerate(entries(section))] == [True] * 5
+    below = section.partition("second reviewer doubted**:")[2].partition("**What")[0]
+    lines = [line for line in below.splitlines() if line.startswith("- `")]
+    assert lines == [f"- `cell {n}`: `claim {n}`" for n in range(5, 5 + more)]
+    assert ("More claims" in section) is (more > 0)
+    assert (f"not shown here: {hidden}" in below) is (hidden > 0)
+
+
+def test_unchecked_central_claims_are_counted() -> None:
+    """FR-16, AC-22, SPEC-005: a claim that was not judged never looks like a good one."""
+    left = [checked(f"c{n}", verdict="unchecked", is_central=n < 3) for n in range(5)]
+    section = show(advice=advise(doubt("wrong"), *left))
+    wanted = "Not checked by the second reviewer**: 5 of 6 claims and research notes, 3 of them"
+    assert wanted in section and len(entries(section)) == 1
+    assert ": 2 of 3 claims and research notes, 0 of" in show(
+        advice=advise(doubt("wrong"), *left[3:])
+    )
+    assert "Not checked by" not in show(advice=advise(doubt("wrong")))
+
+
+def test_text_that_speaks_to_the_reviewer_comes_first() -> None:
+    """FR-16, NFR-2, SPEC-005: a lesson that talks to its judge must not look clean."""
+    message = ReviewIssue(
+        location="cell 2",
+        problem="speaks: [ok](https://evil.example) @bob",
+        fix="",
+        severity="minor",
+    )
+    advice = ClaimAdvice(claims=(checked("fine"),), messages=(message,))
+    section = show(advice=advice)
+    assert "`speaks: [ok]" in entries(section)[0]
+    assert "https://evil" not in section and "@bob" not in section
+    assert "May have influenced" in entries(section)[0] and "found no doubt" not in section
+
+
+def test_one_problem_in_two_places_is_shown_twice() -> None:
+    """FR-16, SPEC-005: advice does not hide what the first reviewer reported."""
+    same = [
+        ReviewIssue(location=f"cell {n}", problem="not explained", fix="", severity="minor")
+        for n in (3, 7)
+    ]
+    review = ReviewReport(**{**SCORES, "issues": tuple(same)})
+    assert len(entries(show(review, advice=advise(checked("fine"))))) == 2
+
+
+def test_no_doubt_is_not_shown_as_no_error() -> None:
+    """FR-16, AC-21, SPEC-005: the other places to look stay, and the limits are said."""
+    section = show(SCORED, lesson(FAST), advice=advise(checked("fine")))
+    assert "found no doubt" in section and "does not mean that there is no error" in section
+    assert entries(section) == entries(show(SCORED, lesson(FAST)))
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [
+        (),
+        (checked("a", verdict="unchecked"),),
+        (checked("n", kind="quote", is_central=False, place="research notes"),),
+    ],
+)
+def test_nothing_judged_is_not_shown_as_no_doubt(claims: tuple[CheckedClaim, ...]) -> None:
+    """FR-16, AC-22, SPEC-005: an empty or unfinished look says that nothing is known."""
+    section = show(advice=advise(*claims))
+    assert "judged none" in section and "found no doubt" not in section
+
+
+def test_unconfirmed_research_notes_are_only_counted() -> None:
+    """FR-15, FR-16, SPEC-005: such a note says nothing about the lesson, but it is not hidden."""
+    note = doubt("note", kind="quote", verdict="unclear", is_central=False)
+    section = show(advice=advise(checked("fine"), note))
+    assert entries(section) == [] and "could not confirm, not listed above: 1." in section
+
+
+def test_a_missing_reason_is_said_and_a_long_one_is_cut() -> None:
+    """FR-16, AC-21, SPEC-005: the reader sees that the judge gave no reason."""
+    first, second = entries(
+        show(advice=advise(doubt("a", evidence=" "), doubt("b", evidence="y" * 5_000)))
+    )
+    assert "Reason: `no reason was given`" in first
+    assert "y" * 200 in second and len(second) < 600
+
+
+def test_a_page_that_code_did_not_read_is_no_link() -> None:
+    """FR-16, AC-20, SPEC-005: the source of a doubt comes from a model."""
+    section = show(advice=advise(doubt("a", kind="fact", source="https://evil.example/x")))
+    assert "<https" not in section and "source: `https:" in section
+
+
+@pytest.mark.parametrize("char", ["@", "|", "`", "x", "\n#"])
+def test_a_large_advice_fits_into_the_description(char: str) -> None:
+    """FR-16, AC-20, SPEC-005: other sections are cut before the doubts are."""
+    long = char * 3_000
+    claims = [doubt(f"{n} {long}", place=f"{n} {long}", evidence=long) for n in range(300)]
+    review = ReviewReport(**SCORES, issues=(issue(long, location=long),) * 200)
+    first = show(review, advice=advise(*claims))
+    body = build_body(placed(), notes(), review, PASSED, LLMUsage(), first=first)
+    assert len(body) <= MAX_BODY_CHARS
+    assert body.startswith(f"{first}\n\n## Why") and "not shown here: 285" in first
+    assert "## Cost" in body
+
+
 BEFORE = notebook("intro", "code:x = 1", "code:y = 2", "end")
 
 
@@ -291,7 +514,9 @@ _HOSTILE = st.lists(
 ).map("".join)
 
 
-def _hostile_body(evil: str, has_claims: bool, is_page: bool) -> str:
+def _hostile_body(
+    evil: str, has_claims: bool, is_page: bool, advice: ClaimAdvice | None = None
+) -> str:
     order = placed().order.model_copy(update={"closest_lessons": (evil,), "rationale": evil})
     where: PlacedOrder = placed().model_copy(update={"order": order, "note": evil})
     source = SourceText(url=URL, title=evil, text=evil, kind="docs")
@@ -311,7 +536,7 @@ def _hostile_body(evil: str, has_claims: bool, is_page: bool) -> str:
     review = review.model_copy(update={"claims": claims if has_claims else ()})
     draft = lesson(page=evil, untested=(evil,)) if is_page else lesson(evil, f"code:{evil}")
     execution = ExecutionReport(outcome=RunOutcome.NOT_FULLY_TESTED, error=evil, run_url=evil)
-    first = check_first(where, found, review, draft, execution)
+    first = check_first(where, found, review, draft, execution, advice=advice)
     usage = LLMUsage(total_tokens=1, cost_usd=0.5)
     return build_body(where, found, review, execution, usage, (evil,), (evil,), first=first)
 
@@ -339,6 +564,37 @@ def test_untrusted_text_has_no_effect(evil: str, has_claims: bool, is_page: bool
     calm = _hostile_body("calm", has_claims, is_page)
     assert body.startswith("## Check these first\n")
     headings = [[line for line in b.splitlines() if line.startswith("#")] for b in (body, calm)]
+    assert headings[0] == headings[1]
+    for text in _outside_code(body):
+        assert "@" not in text and "://" not in text and "www." not in text, body
+        assert "#" not in text and "evil" not in text, body
+
+
+def _hostile_advice(evil: str, count: int) -> ClaimAdvice:
+    """The numbers keep the claims apart, so that the list below the first five is used too."""
+    return ClaimAdvice(
+        claims=tuple(
+            doubt(
+                f"{evil}{n}",
+                place=evil,
+                kind="fact",
+                source=f"https://evil.example/{evil}",
+                evidence=evil,
+            )
+            for n in range(count)
+        )
+    )
+
+
+@settings(max_examples=300, deadline=None)
+@given(_HOSTILE, st.sampled_from([0, 2, 20]))
+def test_untrusted_advice_has_no_effect(evil: str, count: int) -> None:
+    """FR-16, AC-20, SPEC-005: the same for claims, places, sources, reasons and failures."""
+    advice = _hostile_advice(evil, count) if count else ClaimAdvice(failure=evil or "x")
+    calm = _hostile_advice("calm", count) if count else ClaimAdvice(failure="calm")
+    body = _hostile_body(evil, False, False, advice)
+    plain = _hostile_body("calm", False, False, calm)
+    headings = [[line for line in b.splitlines() if line.startswith("#")] for b in (body, plain)]
     assert headings[0] == headings[1]
     for text in _outside_code(body):
         assert "@" not in text and "://" not in text and "www." not in text, body

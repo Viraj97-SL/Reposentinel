@@ -1,4 +1,4 @@
-"""What the reader of a pull request should check first (SPEC-005 FR-15, AC-20).
+"""What the reader of a pull request should check first (SPEC-005 FR-15, FR-16).
 
 One person reviews every lesson by hand, so the description opens with the places where an
 error is most likely. Code decides the order and no model is asked. The order is:
@@ -12,14 +12,16 @@ error is most likely. Code decides the order and no model is asked. The order is
 
 The score reviewer lists no claims. Then the order is: its blockers, its minor issues, sentences
 of the lesson that compare or promise something, and sentences with a version or a date, first
-those that no research note has. Every entry is copied from the review or the lesson.
+those that no research note has. If the claims got a second look as advice (FR-16), the claims it
+doubted come before all of these, in the order above and with the judge's reason. Every entry is
+copied from a review or the lesson.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
 
 from reposentinel.curriculum.models import LessonFormat, PlacedOrder
@@ -27,6 +29,7 @@ from reposentinel.lessons.claim_questions import lesson_parts
 from reposentinel.lessons.draft_pr import _code, _link
 from reposentinel.lessons.models import (
     CheckedClaim,
+    ClaimAdvice,
     ExecutionReport,
     LessonDraft,
     ResearchNotes,
@@ -39,6 +42,9 @@ from reposentinel.lessons.reader_safety import code_fences
 
 MAX_ENTRIES = 5
 _MAX_LINES = 5
+_MAX_MORE = 10
+_MAX_MORE_CHARS = 150
+_MAX_REASON_CHARS = 400
 _VERDICTS = {
     "no": "judged wrong or not shown",
     "unclear": "not confirmed",
@@ -46,8 +52,10 @@ _VERDICTS = {
     "yes": "judged correct",
 }
 _WORST_FIRST = tuple(_VERDICTS)
+_DOUBTED = ("no", "unclear")
 _NO_SOURCE = "none given"
 _THE_LESSON = "the lesson itself"
+_NOT_COMPLETE = "This list is not complete: an error can be anywhere in the lesson."
 
 _SIMULATED = re.compile(
     r"(?i)simulat|imitat|mock|fake|stub(?!born)|dummy|placeholder|pretend|hard-?coded"
@@ -87,6 +95,8 @@ class _Entry:
     text: str
     place: str
     source: str
+    # What the judge of the second look said. Untrusted.
+    reason: str = ""
 
 
 def check_first(
@@ -96,8 +106,12 @@ def check_first(
     draft: LessonDraft,
     report: ExecutionReport | None,
     original: str | None = None,
+    advice: ClaimAdvice | None = None,
 ) -> str:
-    """The section that opens the description. *original* is the lesson before an edit."""
+    """The section that opens the description. *original* is the lesson before an edit.
+
+    *advice* is the second look at the claims. It is not used if *review* has claims itself.
+    """
     if review.claims:
         found = [entry for claim in review.claims if (entry := _from_claim(claim))]
         origin = "Claims that the reviewer listed, riskiest first."
@@ -108,13 +122,16 @@ def check_first(
             "sentences of the lesson found by a word search, riskiest first."
         )
     known = {source.url for source in notes.sources}
-    chosen = sorted(dict.fromkeys(found), key=lambda entry: entry.risk)[:MAX_ENTRIES]
-    lines = [f"{n}. {_shown(entry, known)}" for n, entry in enumerate(chosen, 1)]
+    opening = [f"{origin} {_NOT_COMPLETE}", _numbered(_ranked(found), known)]
+    if advice is not None and not review.claims:
+        if advice.failure:
+            opening.insert(0, _not_checked(advice.failure))
+        else:
+            opening = _advised(advice, _ranked(found), known)
     return "\n\n".join(
         [
             "## Check these first",
-            f"{origin} This list is not complete: an error can be anywhere in the lesson.",
-            "\n".join(lines) or "No claim stood out. That does not mean that there is no error.",
+            *opening,
             _simulated(draft),
             _untested(draft, report),
             "**Closest lessons**, to check for repetition:",
@@ -123,12 +140,111 @@ def check_first(
     )
 
 
+def _ranked(found: Iterable[_Entry]) -> list[_Entry]:
+    return sorted(dict.fromkeys(found), key=lambda entry: entry.risk)
+
+
+def _numbered(ranked: Sequence[_Entry], known: set[str]) -> str:
+    lines = [f"{n}. {_shown(entry, known)}" for n, entry in enumerate(ranked[:MAX_ENTRIES], 1)]
+    return "\n".join(lines) or "No claim stood out. That does not mean that there is no error."
+
+
+def _not_checked(failure: str) -> str:
+    return (
+        "**The claims of this lesson were not checked one by one.** The second look at them did "
+        f"not finish: {_code(failure)}. So this section does not say whether they are right."
+    )
+
+
+def _advised(advice: ClaimAdvice, others: Sequence[_Entry], known: set[str]) -> list[str]:
+    """The opening with the doubts of the second look before the *others* (FR-16)."""
+    # The risks of the two groups are on different scales, so each group is ranked by itself.
+    doubts = _once(_ranked(_doubts(advice)))
+    seen = {_plain(entry) for entry in doubts}
+    listed = [*doubts, *(entry for entry in others if _plain(entry) not in seen)]
+    return [
+        f"{_about(advice, has_doubts=bool(doubts))} {_NOT_COMPLETE}",
+        _numbered(listed, known),
+        *_more_doubts(doubts[MAX_ENTRIES:]),
+        *_gaps(advice),
+    ]
+
+
+def _doubts(advice: ClaimAdvice) -> Iterator[_Entry]:
+    for issue in advice.messages:
+        why = "May have influenced the second reviewer"
+        yield _Entry(0, why, issue.problem, issue.location, _THE_LESSON)
+    for claim in advice.claims:
+        if claim.verdict in _DOUBTED and (entry := _from_claim(claim)):
+            yield replace(entry, reason=claim.evidence.strip() or "no reason was given")
+
+
+def _once(entries: Iterable[_Entry]) -> list[_Entry]:
+    """*entries* without a statement that an earlier one has, apart from marks and case."""
+    first: dict[str, _Entry] = {}
+    for entry in entries:
+        first.setdefault(_plain(entry), entry)
+    return list(first.values())
+
+
+def _plain(entry: _Entry) -> str:
+    text = entry.text.replace("`", "").replace("**", "")
+    return " ".join(text.split()).rstrip(" .!").casefold()
+
+
+def _about(advice: ClaimAdvice, *, has_doubts: bool) -> str:
+    is_judged = any(c.verdict != "unchecked" and c.kind != "quote" for c in advice.claims)
+    rest = (
+        "the problems that the first reviewer reported and then sentences of the lesson found "
+        "by a word search."
+    )
+    if not is_judged and not has_doubts:
+        return (
+            "A second reviewer should have judged the claims of this lesson one by one, but it "
+            f"judged none, so nothing is known about them. The list has {rest}"
+        )
+    about = (
+        "A second reviewer judged the claims of this lesson one by one. This is advice and it "
+        "stopped nothing. It can be wrong: in tests it also doubted statements that were right."
+    )
+    if has_doubts:
+        return f"{about} Its doubts come first, riskiest first. If there is room, then come {rest}"
+    return (
+        f"{about} It found no doubt in the claims that it judged, which does not mean that "
+        f"there is no error. The list has {rest}"
+    )
+
+
+def _more_doubts(left: Sequence[_Entry]) -> Iterator[str]:
+    """The doubts that did not fit into the numbered list, without their reasons."""
+    if not left:
+        return
+    lines = [f"- {_code(e.place)}: {_code(e.text, _MAX_MORE_CHARS)}" for e in left[:_MAX_MORE]]
+    if (hidden := len(left) - _MAX_MORE) > 0:
+        lines.append(f"- Doubted claims that are not shown here: {hidden}")
+    yield "**More claims that the second reviewer doubted**:"
+    yield "\n".join(lines)
+
+
+def _gaps(advice: ClaimAdvice) -> Iterator[str]:
+    """What the second look leaves open, so that its silence is not read as approval."""
+    if left := [claim for claim in advice.claims if claim.verdict == "unchecked"]:
+        central = sum(claim.is_central for claim in left)
+        yield (
+            f"**Not checked by the second reviewer**: {len(left)} of {len(advice.claims)} claims "
+            f"and research notes, {central} of them central."
+        )
+    if notes := sum(c.kind == "quote" and c.verdict == "unclear" for c in advice.claims):
+        yield f"Research notes that it could not confirm, not listed above: {notes}."
+
+
 def _shown(entry: _Entry, known: set[str]) -> str:
     is_own = entry.source in (_NO_SOURCE, _THE_LESSON)
     # Only a page that code has read becomes a link.
     link = _link(entry.source) if entry.source in known else _code(entry.source)
     source = entry.source if is_own else link
-    return f"{entry.why}: {_code(entry.text)} ({_code(entry.place)}, source: {source})"
+    reason = f". Reason: {_code(entry.reason, _MAX_REASON_CHARS)}" if entry.reason else ""
+    return f"{entry.why}: {_code(entry.text)} ({_code(entry.place)}, source: {source}){reason}"
 
 
 def _from_claim(claim: CheckedClaim) -> _Entry | None:
@@ -149,7 +265,7 @@ def _from_claim(claim: CheckedClaim) -> _Entry | None:
 
 def _risk(claim: CheckedClaim) -> tuple[int, str] | None:
     """The group of a claim in the order above, or None for one that is left out."""
-    is_doubted = claim.verdict in ("no", "unclear")
+    is_doubted = claim.verdict in _DOUBTED
     if claim.kind == "quote":
         # The lesson may rest on this note. Any other note says nothing about the lesson.
         return (5, "Research note") if claim.verdict == "no" else None
