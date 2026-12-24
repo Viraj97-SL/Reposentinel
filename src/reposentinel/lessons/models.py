@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from reposentinel.curriculum.models import Frozen, LessonFormat
 
@@ -79,14 +79,44 @@ class ReviewIssue(Frozen):
     severity: Literal["blocker", "minor"]
 
 
+# "unchecked" was never judged, for example because the tokens ran out.
+Verdict = Literal["yes", "no", "unclear", "unchecked"]
+
+
+class CheckedClaim(Frozen):
+    """One claim of a lesson and what the claim reviewer found (SPEC-005)."""
+
+    text: str
+    # A cell, a heading of a page, "whole lesson" or "research notes".
+    place: str
+    kind: Literal["code", "fact", "comparison", "safety", "objective", "quote"]
+    source: str | None = None
+    is_central: bool
+    verdict: Verdict = "unchecked"
+    evidence: str = ""
+
+
 class ReviewReport(Frozen):
-    # Each score is 1 to 5.
-    accuracy: int = Field(ge=1, le=5)
-    depth: int = Field(ge=1, le=5)
-    teaching: int = Field(ge=1, le=5)
-    grounding: int = Field(ge=1, le=5)
+    # Each score is 1 to 5, or all four are None: the claim reviewer gives no scores.
+    accuracy: int | None = Field(default=None, ge=1, le=5)
+    depth: int | None = Field(default=None, ge=1, le=5)
+    teaching: int | None = Field(default=None, ge=1, le=5)
+    grounding: int | None = Field(default=None, ge=1, le=5)
     issues: tuple[ReviewIssue, ...] = ()
+    # Empty for the score reviewer, and in lessons saved by older versions.
+    claims: tuple[CheckedClaim, ...] = ()
     passed: bool
+
+    @property
+    def is_scored(self) -> bool:
+        return self.accuracy is not None
+
+    @model_validator(mode="after")
+    def _all_scores_or_none(self) -> Self:
+        scores = (self.accuracy, self.depth, self.teaching, self.grounding)
+        if len({score is None for score in scores}) > 1:
+            raise ValueError("give all four scores or none")
+        return self
 
 
 class RunOutcome(StrEnum):

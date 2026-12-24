@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     # v2 only. "report" lists outdated code in the run email; "fix" also gives a broken
     # lesson the weekly slot (SPEC-004).
     outdated_lessons: Literal["off", "report", "fix"] = "off"
+    # v2 only. "claims" checks a lesson claim by claim (SPEC-005, ADR-0005).
+    lesson_reviewer: Literal["scores", "claims"] = "scores"
 
     # Repository
     github_repo_url: str = "https://github.com/yourusername/your-learning-repo"

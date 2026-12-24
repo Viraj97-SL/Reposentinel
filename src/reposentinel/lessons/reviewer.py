@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
 
 from pydantic import Field
 
 from reposentinel.curriculum.models import Frozen, LessonFormat, Operation, PlacedOrder
-from reposentinel.curriculum.outdated import KEEP_THE_REST
-from reposentinel.lessons.code_lines import LessonCode, missing_exercise_names
+from reposentinel.lessons.code_lines import LessonCode
 from reposentinel.lessons.llm import LessonLLM
 from reposentinel.lessons.models import (
     LessonDraft,
@@ -19,10 +17,18 @@ from reposentinel.lessons.models import (
     ReviewReport,
 )
 from reposentinel.lessons.notebook_edit import read_cells
+from reposentinel.lessons.review_checks import (
+    MAX_LESSON_CHARS,
+    ObjectiveCheck,
+    PromiseCheck,
+    broken_promises,
+    teaching_objectives,
+    unmet,
+    unsolved,
+)
 from reposentinel.utils.untrusted import clean_text, untrusted
 
 PASS_SCORE = 4
-_MAX_LESSON_CHARS = 100_000
 _MAX_OUTPUT_TOKENS = 6_000
 _MAX_AUDIT_TOKENS = 12_000
 _SCORES = ("accuracy", "depth", "teaching", "grounding")
@@ -95,23 +101,6 @@ that you do not know, list it as a minor issue, "check that this exists", and do
 for it."""
 
 
-class ObjectiveCheck(Frozen):
-    # The evidence comes first, so that the verdict follows from it.
-    number: int
-    evidence: str
-    is_met: bool
-
-
-class PromiseCheck(Frozen):
-    promise: str
-    location: str
-    code: str
-    evidence: str
-    is_new: bool
-    is_comparison: bool
-    is_kept: bool
-
-
 class ReviewAnswer(Frozen):
     """What the model may say. Whether the lesson passes is not its decision."""
 
@@ -142,10 +131,10 @@ async def review(
 ) -> ReviewReport:
     """Score *draft* against the notes. *original* is the lesson before an edit."""
     lesson = clean_text(_shown(draft, original))
-    if len(lesson) > _MAX_LESSON_CHARS:
+    if len(lesson) > MAX_LESSON_CHARS:
         raise LessonStoppedError("the lesson is too long to review in full")
     order = placed.order
-    objectives = [text for text in order.objectives if text != KEEP_THE_REST]
+    objectives = teaching_objectives(order)
     numbered = (f"{number}. {text}" for number, text in enumerate(objectives, 1))
     goal = "\n".join([order.title, *numbered])
     claims = "\n".join(
@@ -172,56 +161,10 @@ async def review(
         if not is_notebook:
             # A page never runs, so an assert would prove nothing.
             checks = tuple(c.model_copy(update={"is_comparison": False}) for c in checks)
-        broken = tuple(_broken(checks, code, is_edit))
+        broken = tuple(broken_promises(checks, code, is_edit))
     if is_notebook:
-        broken += tuple(_unsolved(draft.content, original))
-    return _decide(answer, (*_unmet(answer, objectives), *broken))
-
-
-def _unmet(answer: ReviewAnswer, objectives: Sequence[str]) -> Iterator[ReviewIssue]:
-    for number, objective in enumerate(objectives, 1):
-        checks = [check for check in answer.objectives if check.number == number]
-        if checks and all(check.is_met for check in checks):
-            continue
-        why = "; ".join(c.evidence for c in checks if not c.is_met) or "the reviewer found nothing"
-        yield ReviewIssue(
-            location="whole lesson",
-            problem=f"objective not met: {objective} ({why})",
-            fix="teach it with code that does it",
-            severity="blocker",
-        )
-
-
-def _broken(
-    promises: Sequence[PromiseCheck], code: LessonCode, is_edit: bool
-) -> Iterator[ReviewIssue]:
-    """A promise is kept only if the code said to keep it is really in the lesson."""
-    for check in promises:
-        is_untested = check.is_comparison and not check.code.lstrip().startswith("assert")
-        if check.is_kept and code.has(check.code) and not is_untested:
-            continue
-        why = "no line of code was found that does it" if check.is_kept else check.evidence
-        fix = "make the code do it, or say plainly what the code does and does not do"
-        if is_untested:
-            why = "no assert checks the result, so it may be false"
-            fix = "measure every side in the same way, and assert the result the lesson claims"
-        yield ReviewIssue(
-            location=check.location,
-            problem=f"the code does not do this: {check.promise} ({why})",
-            fix=fix,
-            # An edit is not refused for what it left alone.
-            severity="minor" if is_edit and not check.is_new else "blocker",
-        )
-
-
-def _unsolved(content: str, original: str | None) -> Iterator[ReviewIssue]:
-    if names := missing_exercise_names(content, original):
-        yield ReviewIssue(
-            location="Exercises",
-            problem=f"the exercises ask for names that no code has: {', '.join(names)}",
-            fix="make each solution do exactly what its exercise asks, or change the exercise",
-            severity="blocker",
-        )
+        broken += tuple(unsolved(draft.content, original))
+    return _decide(answer, (*unmet(answer.objectives, objectives), *broken))
 
 
 def _decide(answer: ReviewAnswer, undelivered: tuple[ReviewIssue, ...]) -> ReviewReport:

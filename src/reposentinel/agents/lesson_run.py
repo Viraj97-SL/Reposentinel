@@ -14,6 +14,7 @@ from reposentinel.agents.pipeline_log import log
 from reposentinel.curriculum.homes import load_curriculum
 from reposentinel.curriculum.models import PlacedOrder
 from reposentinel.curriculum.outdated import load_rules
+from reposentinel.lessons.claim_review import review_claims
 from reposentinel.lessons.draft_pr import DraftPR
 from reposentinel.lessons.hub import read_hub
 from reposentinel.lessons.llm import BudgetedLLM, LessonLLM
@@ -199,7 +200,7 @@ class LessonRuns(AnalysisNodes):
             snapshot=lambda: read_hub(repo, branch),
             trends=lambda: find_trends(finder, plan),
             research=notes_for,
-            review=review,
+            review=review_claims if self._s.lesson_reviewer == "claims" else review,
             publisher=DraftPR(repo, branch, curriculum),
             run_notebook=run_notebook,
             save=lambda steps: self._save_lesson(run_id, steps),
