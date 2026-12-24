@@ -7,11 +7,13 @@ lesson folders and index files, and to the bot's own ``reposentinel/`` branches.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from itertools import islice
 
 import requests
 from github import GithubException, InputGitTreeElement, UnknownObjectException
+from github.File import File
 from github.GitCommit import GitCommit
 from github.PullRequest import PullRequest
 from github.Repository import Repository
@@ -34,6 +36,12 @@ log = get_logger(__name__)
 BRANCH_PREFIX = "reposentinel/"
 _BRANCH_RE = re.compile(r"reposentinel/[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*")
 _SHARED_FILES = ("PROGRESS.md", "CHANGELOG.md", "requirements.txt", ".mkdocs/mkdocs.yml")
+# Anyone can open a pull request from a fork, so what forks reserve is bounded: at most
+# 10 x 3 lesson paths, about a quarter of today's 113 lessons. The oldest count, so new
+# ones cannot push out an honest one. One page of files is one request.
+MAX_FORK_PRS = 10
+MAX_FORK_PATHS = 3
+MAX_FORK_FILES = 100
 _FAIL_START = "<!-- reposentinel:failure -->"
 _FAIL_END = "<!-- /reposentinel:failure -->"
 _FAILURE_BLOCK = re.compile(rf"\n*{_FAIL_START}.*?{_FAIL_END}", re.DOTALL)
@@ -67,30 +75,53 @@ class DraftPR:
         return path in self._index_files or is_approved_path(path, self._curriculum)
 
     def open_paths(self) -> frozenset[str]:
-        """Files changed by open bot PRs, so a second one is not opened for them."""
+        """Files that open pull requests change, whoever opened them, so none is done twice.
+
+        A fork reserves only a few lesson paths: anyone can open one (SPEC-005 FR-7).
+        """
         paths: set[str] = set()
         with _github("list open pull requests"):
-            for pr in self._repo.get_pulls(state="open"):
-                if not self._is_ours(pr):
-                    continue
-                for file in pr.get_files():
-                    paths.add(file.filename)
-                    if isinstance(file.previous_filename, str):
-                        paths.add(file.previous_filename)
+            same_repo, forks = self._open_prs()
+            for pr in same_repo:
+                paths.update(_reserve(pr, _changed_paths(pr.get_files()), fork=False))
+            for pr in forks[:MAX_FORK_PRS]:
+                paths.update(_reserve(pr, self._fork_paths(pr), fork=True))
+        if ignored := forks[MAX_FORK_PRS:]:
+            log.warning("open_pr.forks_ignored", count=len(ignored), first=ignored[0].number)
         return frozenset(paths)
 
     def open_lessons(self) -> dict[str, str | None]:
-        """New lessons that wait in open bot PRs; ``None`` for one that cannot be read."""
+        """New lessons in open pull requests; ``None`` for one that cannot be read.
+
+        Both the names and the texts reach prompts, so forks are left out entirely.
+        """
         waiting: dict[str, str | None] = {}
         with _github("read the lessons in open pull requests"):
-            for pr in self._repo.get_pulls(state="open"):
-                if not self._is_ours(pr):
-                    continue
+            same_repo, _ = self._open_prs()
+            for pr in same_repo:
                 for file in pr.get_files():
                     is_lesson = is_approved_path(file.filename, self._curriculum)
                     if file.status == "added" and is_lesson:
                         waiting[file.filename] = self._read(file.filename, pr.head.sha)
         return waiting
+
+    def _open_prs(self) -> tuple[list[PullRequest], list[PullRequest]]:
+        """Open pull requests, oldest first: from this repository, and from forks."""
+        same_repo: list[PullRequest] = []
+        forks: list[PullRequest] = []
+        for pr in self._repo.get_pulls(state="open", sort="created", direction="asc"):
+            (same_repo if self._is_same_repo(pr) else forks).append(pr)
+        return same_repo, forks
+
+    def _fork_paths(self, pr: PullRequest) -> list[str]:
+        """The first lesson paths of a fork. One that GitHub cannot list must not stop a run."""
+        try:
+            changed = _changed_paths(islice(pr.get_files(), MAX_FORK_FILES))
+        except (GithubException, requests.RequestException) as exc:
+            log.warning("open_pr.fork_unreadable", number=pr.number, error=redact(str(exc)))
+            return []
+        lessons = [path for path in changed if is_approved_path(path, self._curriculum)]
+        return lessons[:MAX_FORK_PATHS]
 
     def _read(self, path: str, ref: str) -> str | None:
         found = self._repo.get_contents(path, ref=ref)
@@ -176,12 +207,13 @@ class DraftPR:
                 pr.convert_to_draft()
 
     def _is_ours(self, pr: PullRequest) -> bool:
+        """The bot's own pull requests, the only ones it may change."""
+        return pr.head.ref.startswith(BRANCH_PREFIX) and self._is_same_repo(pr)
+
+    def _is_same_repo(self, pr: PullRequest) -> bool:
+        """False for a fork, also one that was deleted since (it has no repository)."""
         repo = pr.head.repo
-        return (
-            pr.head.ref.startswith(BRANCH_PREFIX)
-            and repo is not None
-            and repo.full_name == self._repo.full_name
-        )
+        return repo is not None and repo.full_name == self._repo.full_name
 
     def _our_pr(self, pr_number: int) -> PullRequest:
         with _github("read the pull request"):
@@ -223,6 +255,19 @@ class DraftPR:
         ]
         tree = self._repo.create_git_tree(elements, base_tree=parent.tree)
         return self._repo.create_git_commit(message, tree, [parent])
+
+
+def _changed_paths(files: Iterable[File]) -> list[str]:
+    """Every path that *files* touch, with the old name of a renamed one."""
+    names = (name for file in files for name in (file.filename, file.previous_filename))
+    return [name for name in names if isinstance(name, str)]
+
+
+def _reserve(pr: PullRequest, paths: list[str], *, fork: bool) -> list[str]:
+    """Log who holds *paths*, so that an abandoned pull request can be found."""
+    if paths:
+        log.info("open_pr.reserves", number=pr.number, fork=fork, paths=paths)
+    return paths
 
 
 def _defuse(text: str) -> str:
