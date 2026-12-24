@@ -9,6 +9,7 @@ from reposentinel.curriculum.models import PlacedOrder
 from reposentinel.curriculum.outdated import Finding
 from reposentinel.lessons.claim_tests import ClaimPlan
 from reposentinel.lessons.models import ExecutionReport, LessonDraft, ResearchNotes, ReviewReport
+from reposentinel.lessons.recheck import Rechecks
 from reposentinel.lessons.rules import Rule
 from reposentinel.schemas.core import LLMUsage
 
@@ -70,3 +71,5 @@ class LessonProgress:
     rules: tuple[Rule, ...] = ()
     # None if claim tests are off (SPEC-005).
     claim_plan: ClaimPlan | None = None
+    # Merged lessons to look at again (SPEC-006). Their lines are in *outdated* too.
+    rechecks: Rechecks = field(default_factory=Rechecks)

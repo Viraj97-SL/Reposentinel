@@ -193,7 +193,7 @@ class EmailGateway:
         )
         if outdated:
             items = "".join(f"<li>{escape(_no_links(redact(line)))}</li>" for line in outdated)
-            body += f"<h4>Outdated code found in the repository</h4><ul>{items}</ul>"
+            body += f"<h4>Outdated code found, or lessons to re-check</h4><ul>{items}</ul>"
         subject = " ".join(f"[RepoSentinel] Lesson ready: {_no_links(title)}".split())[:150]
         try:
             self._send_html(subject, body)

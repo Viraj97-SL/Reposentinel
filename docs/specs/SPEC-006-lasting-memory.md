@@ -69,6 +69,7 @@ The bot forgets what matters most. A person corrects its lessons before merging,
 ## 8. Interfaces and data
 - Storage: the PostgreSQL database that already runs on Railway. No new service.
 - Tables: `lesson_corrections`, `lesson_rules`, `lesson_plans`, `decision_tokens`. `lesson_runs` gains the bot's last commit.
+- `lesson_checks` holds, for each merged lesson, when it was last checked and for which releases. `lesson_runs` cannot: its rows go after 90 days.
 - Corrections, rules and plans are kept when a run's logs are deleted after 90 days.
 - API: `GET` and `POST /decide` for the links; `GET /rules` and `POST /rules/{id}/retire` with the bearer token.
 - Settings: `LESSON_RECHECK`, `LESSON_PLAN` (`on` by default).
@@ -82,6 +83,10 @@ The bot forgets what matters most. A person corrects its lessons before merging,
 ## 10. Assumptions
 - The email address that receives the links belongs to the owner.
 - About 50 lessons a year: plain rows are enough.
+- FR-9, age: a lesson is listed 180 days after it was written, edited or re-checked. Documentation also changes without a major release.
+- FR-9, releases: a higher first number counts at once. Below 1.0 a higher second number counts too, but only after 90 days, since some packages have one every two weeks.
+- FR-9, edits: a changed file is noticed by its content in the next run, and counts from that day.
+- FR-10: any re-check of the last 28 days keeps the slot closed, whatever came of it. The same lesson waits 84 days. A re-check that a failed run left behind is continued as in SPEC-002.
 
 ## 11. Open questions
 None that block the work.
@@ -95,5 +100,5 @@ All tables are new, so an older version ignores them. Turn off with `LESSON_RECH
 | FR-1 to FR-3, FR-8 | AC-1 to AC-3, AC-8 | `test_corrections.py`, `test_lesson_rules.py`, `test_decisions.py` | Built |
 | FR-4 | AC-4 | `test_decisions.py`, `test_api.py`, `test_lesson_rules.py`, `test_corrections.py` | Built |
 | FR-5 to FR-7 | AC-5 to AC-7 | `test_lesson_rules.py`, `test_corrections.py`, `test_decisions.py` | Built |
-| FR-9, FR-10 | AC-9 to AC-11 | `test_recheck.py` | Planned |
+| FR-9, FR-10 | AC-9 to AC-11 | `test_recheck.py` | Built |
 | FR-11 to FR-13 | AC-12 to AC-15 | `test_lesson_plan.py` | Planned |

@@ -17,7 +17,7 @@ Each task starts with failing tests, on its own branch. Tasks of one wave touch 
 **Wave 2**
 - [x] T5 Claim review behind a switch (FR-10 to FR-12): `lessons/claim_review.py`
 - [x] T6 Corrections, rules and decision links (SPEC-006 FR-1 to FR-8): `lessons/corrections.py`, `lessons/rules.py`, `services/`, `api.py`
-- [ ] T7 Re-check queue (SPEC-006 FR-9, FR-10): `lessons/recheck.py`
+- [x] T7 Re-check queue (SPEC-006 FR-9, FR-10): `lessons/recheck.py`
 
 **Wave 3**
 - [x] T8 Claim tests (SPEC-005 FR-13, FR-14): `lessons/claim_tests.py`, `lessons/runner.py`, `target_repo/`

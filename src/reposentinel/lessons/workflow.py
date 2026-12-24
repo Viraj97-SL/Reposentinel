@@ -46,6 +46,7 @@ from reposentinel.lessons.models import (
 from reposentinel.lessons.notebook_edit import read_cells
 from reposentinel.lessons.packages import required_packages
 from reposentinel.lessons.progress import LessonProgress, Publisher
+from reposentinel.lessons.recheck import Recheck
 from reposentinel.lessons.repairs import Repairs
 from reposentinel.lessons.resume import (
     MAX_RUNS,
@@ -111,6 +112,8 @@ class LessonWorkflow:
     saved: SavedLesson | None = None
     # Set when lessons are checked for outdated code.
     repairs: Repairs | None = None
+    # Set when merged lessons are looked at again (SPEC-006, FR-9).
+    recheck: Recheck | None = None
     # Receives each version that was turned down, and why (SPEC-005, FR-8).
     keep_rejected: Callable[[LessonDraft, str], None] = field(default=lambda draft, reason: None)
     # Rules the owner approved. The ones that fit the lesson are used (SPEC-006, FR-5).
@@ -174,6 +177,8 @@ class LessonWorkflow:
         reason = reason_not_to_continue(self.saved, hub, self.curriculum, open_paths, waiting)
         if self.saved.fixes and self.repairs is None:
             reason = "it fixes outdated code, and that check is now off"
+        if self.saved.placed.is_recheck and not (self.recheck and self.recheck.is_fixing):
+            reason = "it checks a merged lesson again, and that is now off"
         progress.is_choice_made = True
         if reason:
             log.warning("lesson.saved_lesson_dropped", reason=reason)
@@ -209,6 +214,9 @@ class LessonWorkflow:
         if self.repairs is not None:
             found = await asyncio.to_thread(self.repairs.inspect, hub)
             progress.outdated = self.repairs.report(found)
+        if self.recheck is not None:
+            progress.rechecks = await self.recheck.inspect(hub)
+            progress.outdated += progress.rechecks.lines
         placed = await self._restore(progress, hub) or await self._choose(
             progress, hub, focus, found
         )
@@ -301,6 +309,11 @@ class LessonWorkflow:
             if fix is not None:
                 progress.placed, progress.fixes = fix
                 return progress.placed
+        if self.recheck is not None:
+            again = self.recheck.choose(progress.rechecks, repo_map, self.curriculum, open_paths)
+            if again is not None:
+                progress.placed = again
+                return again
         text = render_repo_map(repo_map, REPO_MAP_CHARS)
         trends = await self.trends()
         orders = await propose(

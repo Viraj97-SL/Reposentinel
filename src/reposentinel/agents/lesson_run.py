@@ -11,7 +11,12 @@ from datetime import UTC, datetime
 from typing import Any
 
 from reposentinel.agents.analysis_nodes import AnalysisNodes
-from reposentinel.agents.lesson_health import call_signals, notebook_signals, plan_signals
+from reposentinel.agents.lesson_health import (
+    call_signals,
+    notebook_signals,
+    plan_signals,
+    recheck_signals,
+)
 from reposentinel.agents.lesson_learning import LEARN_TIMEOUT_SECONDS, Learner
 from reposentinel.agents.memory_sync import SYNC_TIMEOUT_SECONDS, read_pr_state, sync_memory
 from reposentinel.agents.pipeline_log import log
@@ -25,6 +30,7 @@ from reposentinel.lessons.hub import read_hub
 from reposentinel.lessons.llm import BudgetedLLM, LessonLLM
 from reposentinel.lessons.models import ExecutionReport, LessonDraft, ResearchNotes
 from reposentinel.lessons.progress import LessonProgress
+from reposentinel.lessons.recheck import Recheck
 from reposentinel.lessons.repairs import RETRY_AFTER_DAYS, Repairs
 from reposentinel.lessons.researcher import research
 from reposentinel.lessons.resume import SavedLesson
@@ -39,6 +45,7 @@ from reposentinel.schemas.pipeline_state import PipelineState
 from reposentinel.services.email_gateway import EmailGateway
 from reposentinel.services.github_client import GitHubClient
 from reposentinel.services.lesson_calls import LessonCallLog
+from reposentinel.services.lesson_checks import LessonChecks
 from reposentinel.services.lesson_memory import LessonMemory
 from reposentinel.services.run_health import HealthSignal, evaluate_lesson
 from reposentinel.services.state_store import connect_with_retry
@@ -77,6 +84,8 @@ def lesson_record(progress: LessonProgress, usage: LLMUsage) -> dict[str, Any]:
         # Read back by ``StateStore.recent_fixes``.
         order = {**order, "fixes": sorted({f.rule_id for f in progress.fixes})}
         order = {**order, "rules": [rule.id for rule in progress.rules]}
+        # Read back by ``LessonChecks``: the notes are not kept.
+        order["versions"] = {p.technology: p.version for p in notes.official} if notes else {}
     return {
         "status": "ready" if progress.ready else "stopped",
         "pr_number": progress.pr_number,
@@ -326,6 +335,7 @@ class LessonRuns(AnalysisNodes):
             saved=saved,
             repairs=self._repairs(),
             rules=rules,
+            recheck=self._recheck(finder),
             on_step=on_step,
             keep_rejected=keep_rejected,
             claim_tests=ClaimTests(self._s.lesson_token_limit, deadline)
@@ -344,6 +354,17 @@ class LessonRuns(AnalysisNodes):
             is_fixing=mode == "fix",
         )
 
+    def _recheck(self, finder: SourceFinder) -> Recheck | None:
+        mode = self._s.lesson_recheck
+        if mode == "off":
+            return None
+        return Recheck(
+            store=LessonChecks(self._store, self._s.github_repo_url),
+            latest=finder.latest_version,
+            today=datetime.now(UTC).date(),
+            is_fixing=mode == "fix",
+        )
+
     def _finish_lesson(
         self,
         run_id: str,
@@ -352,7 +373,7 @@ class LessonRuns(AnalysisNodes):
         signals: list[HealthSignal],
     ) -> bool:
         """Store the evidence, send exactly one email, then record the run's health."""
-        signals = [*signals, *notebook_signals(progress)]
+        signals = [*signals, *notebook_signals(progress), *recheck_signals(progress)]
         try:
             self._store.save_lesson_run(run_id, lesson_record(progress, usage))
         except Exception as exc:
@@ -367,7 +388,7 @@ class LessonRuns(AnalysisNodes):
             self._record_health(run_id, error, signals)
             if progress.outdated:
                 lines = "\n".join(progress.outdated)
-                error += f"\n\nOutdated code found in the repository:\n{lines}"
+                error += f"\n\nOutdated code found, or lessons to re-check:\n{lines}"
             self._email.send_failure_notification(run_id, error)
             return False
         self._update_status(run_id, PipelineStatus.COMPLETED)
