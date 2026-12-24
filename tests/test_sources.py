@@ -187,3 +187,9 @@ async def test_text_is_cleaned_and_capped() -> None:
     hidden = "vis\u200bible\U000e0041" + "x" * MAX_SOURCE_CHARS
     (source,) = await find([hit("https://example.com/a", hidden)], down)
     assert source.text.startswith("visiblex") and len(source.text) == MAX_SOURCE_CHARS
+
+
+@pytest.mark.parametrize("hidden", ["\u3164", "\u115f", "\u1160", "\uffa0", "\u034f"])
+def test_characters_that_show_nothing_are_removed(hidden: str) -> None:
+    """SPEC-006 FR-3: they could carry text past the owner who approves a rule."""
+    assert clean_text(f"a{hidden}b") == "ab"

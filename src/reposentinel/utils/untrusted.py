@@ -6,8 +6,16 @@ import re
 import unicodedata
 
 _TAG_RE = re.compile(r"(?i)<(\s*/?\s*untrusted)")
-# Variation selectors are not "format" characters but can carry hidden text.
-_HIDDEN_RANGES = ((0xFE00, 0xFE0F), (0xE0000, 0xE01EF))
+# Not "format" characters, but they show nothing and can carry hidden text: the grapheme
+# joiner, the Hangul fillers, variation selectors and tags.
+_HIDDEN_RANGES = (
+    (0x034F, 0x034F),
+    (0x115F, 0x1160),
+    (0x3164, 0x3164),
+    (0xFE00, 0xFE0F),
+    (0xFFA0, 0xFFA0),
+    (0xE0000, 0xE01EF),
+)
 
 
 def untrusted(label: str, text: str) -> str:

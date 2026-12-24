@@ -107,6 +107,11 @@ class ClaimPlan(Frozen):
     # Why nothing is tested, if so.
     reason: str = ""
 
+    @property
+    def is_usable(self) -> bool:
+        """Whether there is a test to run."""
+        return not self.reason and any(test.code and not test.problem for test in self.tests)
+
 
 @dataclass(frozen=True)
 class ClaimTests:

@@ -12,7 +12,7 @@ from datetime import date
 from functools import cached_property, lru_cache
 from itertools import zip_longest
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import yaml
 from pydantic import Field, ValidationError, model_validator
@@ -28,6 +28,11 @@ _MAX_NAME_CHARS = 60
 _AMBIGUOUS = re.compile(r"[\\\s\x00-\x1f\x7f]")
 # Anyone can publish on these, so only a path on them can be official.
 _SHARED_HOSTS = ("github.com", "gitlab.com", "github.io", "huggingface.co", "readthedocs.io")
+
+# Parts of a project's own address where anyone can write.
+_FORUMS = {"forum", "forums", "community", "discuss", "discussions"}
+# What only the project can write in its repository. A commit's address can show a fork's.
+_REPOSITORY_PAGES = re.compile(r"(?:wiki(?:/.*)?|(?:blob|tree)/(?:main|master)(?:/.*)?)?")
 
 
 class OfficialDocsError(ValueError):
@@ -52,6 +57,21 @@ def is_under(url: str, place: str) -> bool:
     if ".." in segments:
         return False
     return not folder or f"{parts.path}/".startswith(f"/{folder}/")
+
+
+def _is_written_by_project(url: str, place: str) -> bool:
+    """Whether only the project can publish *url*, which is under *place* (SPEC-005, AC-6).
+
+    A subdomain is not enough: ``discuss.`` and ``discourse.`` are open to everyone.
+    """
+    parts = urlsplit(url)
+    host, _, folder = place.partition("/")
+    if (parts.hostname or "").lower() not in (host, f"www.{host}"):
+        return False
+    path = unquote(parts.path)
+    if host == "github.com":
+        return bool(_REPOSITORY_PAGES.fullmatch(path.removeprefix(f"/{folder}").strip("/")))
+    return _FORUMS.isdisjoint(path.lower().split("/"))
 
 
 class Technology(Frozen):
@@ -81,7 +101,9 @@ class Technology(Frozen):
         return (self.name, *self.aliases)
 
     def is_official(self, url: str) -> bool:
-        return url.startswith("https://") and any(is_under(url, host) for host in self.hosts)
+        return url.startswith("https://") and any(
+            is_under(url, host) and _is_written_by_project(url, host) for host in self.hosts
+        )
 
 
 class OfficialDocs(Frozen):

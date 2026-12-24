@@ -36,7 +36,7 @@ Whoever opens a pull request already decides what runs in this job: the notebook
 - Negative / accepted trade-offs:
   - Quality is unmeasured: only fake models have written tests. A wrong test can call a true claim broken, which is one reason why the results are only advice.
   - "Held" means one test and one break, not proof for every input.
-  - The tests share a machine and a user with the job. Code that sets out to stop the runner itself could still make the job fail, exactly as a notebook can. It cannot change the uploaded result.
+  - The tests share a machine and a user with the job. Code that sets out to stop the runner itself could still make the job fail, exactly as a notebook can. Ordinary code cannot change the uploaded result, but hostile code with control of the machine could replace it, as a notebook can already forge its own.
   - The job takes up to 5 minutes longer. Lessons that load slowly get fewer tests.
   - Cells run without Jupyter for claim tests. A lesson that needs more of it than magics, `display` and top-level `await` is reported as not run.
 - Rollback: `CLAIM_TESTS=off`. The new runner files can stay.

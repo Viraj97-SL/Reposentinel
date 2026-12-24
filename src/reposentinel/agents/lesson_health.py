@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+from reposentinel.curriculum.models import LessonFormat
 from reposentinel.lessons.models import RunOutcome
 from reposentinel.lessons.progress import LessonProgress
 from reposentinel.services.run_health import HealthSignal
@@ -34,9 +35,39 @@ def notebook_signals(progress: LessonProgress) -> list[HealthSignal]:
 
 
 def recheck_signals(progress: LessonProgress) -> list[HealthSignal]:
-    """Merged lessons could not be looked at again (SPEC-006, NFR-3)."""
-    failure = progress.rechecks.failure
-    return [HealthSignal(name="recheck_failed", detail=failure)] if failure else []
+    """Merged lessons, or new releases, could not be looked at (SPEC-006, NFR-3)."""
+    if failure := progress.rechecks.failure:
+        return [HealthSignal(name="recheck_failed", detail=failure)]
+    if names := progress.rechecks.unchecked:
+        return [HealthSignal(name="releases_not_checked", detail=", ".join(names)[:1000])]
+    return []
+
+
+def claim_signals(progress: LessonProgress) -> list[HealthSignal]:
+    """Central claims that nobody checked, and claim tests that did not run (SPEC-005)."""
+    signals = []
+    claims = progress.review.claims if progress.review else ()
+    left = [claim for claim in claims if claim.is_central and claim.verdict == "unchecked"]
+    if left:
+        detail = f"{len(left)} central claims, first: {left[0].place}: {left[0].evidence}"
+        signals.append(HealthSignal(name="claims_not_checked", detail=detail))
+    if reason := _why_no_claim_tests(progress):
+        signals.append(HealthSignal(name="claim_tests_not_run", detail=reason))
+    return signals
+
+
+def _why_no_claim_tests(progress: LessonProgress) -> str:
+    plan, report = progress.claim_plan, progress.execution
+    # A page has no code that runs, so nothing is missing.
+    if plan is None or (progress.draft and progress.draft.format is LessonFormat.MARKDOWN):
+        return ""
+    if plan.reason:
+        return plan.reason
+    if not plan.is_usable:
+        return "no usable test was written"
+    if report is None or report.claim_tests and not report.claim_tests.reason:
+        return ""
+    return report.claim_tests.reason if report.claim_tests else "the runner reported no result"
 
 
 def call_signals(failures: Sequence[str]) -> list[HealthSignal]:

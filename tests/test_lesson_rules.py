@@ -37,6 +37,7 @@ from reposentinel.lessons.rules import (
 )
 from reposentinel.schemas.core import LLMUsage
 from reposentinel.services.email_gateway import EmailGateway
+from reposentinel.services.lesson_calls import ModelCall
 from tests.test_lesson_author import notes, placed
 from tests.test_lesson_workflow import FAIL, PASS, Run
 from tests.test_reviewer import Model as ReviewModel
@@ -466,3 +467,37 @@ def test_a_page_records_its_head_and_goes_on_without_it() -> None:
     assert progress.head_sha == "head-1"
     workflow.publisher.head_sha = MagicMock(side_effect=LessonStoppedError("502"))  # type: ignore[method-assign]
     workflow._note_head(progress, 7)
+
+
+# -- Seams found in review ---------------------------------------------------
+
+
+async def test_a_lesson_that_passed_before_a_rule_is_reviewed_with_it() -> None:
+    """SPEC-006 FR-5: its number was stored as used although no model had seen it."""
+    first = Run()
+    first.publisher.publish = MagicMock(side_effect=LessonStoppedError("GitHub is down"))  # type: ignore[method-assign]
+    await first.workflow().run("focus", 2_700)
+    for known, times in (((), 1), ((5,), 0)):
+        run, _, reviews = run_with(rule(5))
+        run.saved = first.saves[-1].model_copy(update={"reviewed_rules": known})
+        assert (await run.workflow().run("focus", 2_700)).ready
+        assert len(reviews) == times
+
+
+async def test_every_rule_call_is_recorded_with_its_tokens() -> None:
+    """SPEC-005 FR-8: answered, unusable and failed calls."""
+    calls: list[ModelCall] = []
+
+    async def ask(answer: str, error: Exception | None = None) -> None:
+        model, build = rule_model(RULE_TOKEN_LIMIT, answer)
+        build.return_value.ainvoke.side_effect = error
+        model._record = calls.append
+        await model.ask("system", "user", DraftAnswer, 6_000)
+
+    await ask(json.dumps({"error_types": [], "rules": []}))
+    for answer, error in (("not JSON", None), ("", RuntimeError("503"))):
+        with pytest.raises(LessonStoppedError):
+            await ask(answer, error)
+    assert [call.failure is None for call in calls] == [True, False, False]
+    assert [call.usage.total_tokens for call in calls] == [500, 500, 0]
+    assert calls[0].input == "user" and calls[0].prompt.startswith("system")

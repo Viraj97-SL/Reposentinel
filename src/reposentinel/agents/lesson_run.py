@@ -13,6 +13,7 @@ from typing import Any
 from reposentinel.agents.analysis_nodes import AnalysisNodes
 from reposentinel.agents.lesson_health import (
     call_signals,
+    claim_signals,
     notebook_signals,
     plan_signals,
     recheck_signals,
@@ -44,7 +45,7 @@ from reposentinel.schemas.core import LLMUsage, PipelineStatus
 from reposentinel.schemas.pipeline_state import PipelineState
 from reposentinel.services.email_gateway import EmailGateway
 from reposentinel.services.github_client import GitHubClient
-from reposentinel.services.lesson_calls import LessonCallLog
+from reposentinel.services.lesson_calls import LessonCallLog, ModelCall
 from reposentinel.services.lesson_checks import LessonChecks
 from reposentinel.services.lesson_memory import LessonMemory
 from reposentinel.services.run_health import HealthSignal, evaluate_lesson
@@ -121,7 +122,13 @@ class LessonRuns(AnalysisNodes):
             self._prepare_connections(run_id, self._lesson_config())
             # Before the planner reads memory.
             signals = await self._sync_memory(run_id, deadline)
-            signals = [*signals, *await self._learn(deadline)]
+
+            def add_rule_call(call: ModelCall) -> None:
+                """These calls have a limit of their own, and count for the run's too (NFR-1)."""
+                calls.add_call(call)
+                llm.usage = llm.usage + call.usage
+
+            signals = [*signals, *await self._learn(deadline, add_rule_call)]
             rules, rule_signals = self._approved_rules()
             signals = [*signals, *rule_signals]
             saved = self._saved_lesson()
@@ -187,7 +194,9 @@ class LessonRuns(AnalysisNodes):
         self._store.log_event(run_id, "memory_sync_failed", {"errors": failures})
         return [HealthSignal(name="memory_sync_failed", detail="; ".join(failures)[:1000])]
 
-    async def _learn(self, deadline: float) -> list[HealthSignal]:
+    async def _learn(
+        self, deadline: float, record: Callable[[ModelCall], None]
+    ) -> list[HealthSignal]:
         """Corrections and new rules (SPEC-006). A problem never stops this run."""
         if not self._s.memory_enabled:
             return []
@@ -195,7 +204,7 @@ class LessonRuns(AnalysisNodes):
             LessonMemory(self._store),
             self._email,
             lambda: self._gh.repo,
-            lambda used: RuleModel(self._s, RULE_TOKEN_LIMIT - used),
+            lambda used: RuleModel(self._s, RULE_TOKEN_LIMIT - used, record=record),
             self._s.github_repo_url,
         )
         return await learner.run(min(LEARN_TIMEOUT_SECONDS, deadline - time.monotonic()))
@@ -373,7 +382,12 @@ class LessonRuns(AnalysisNodes):
         signals: list[HealthSignal],
     ) -> bool:
         """Store the evidence, send exactly one email, then record the run's health."""
-        signals = [*signals, *notebook_signals(progress), *recheck_signals(progress)]
+        signals = [
+            *signals,
+            *notebook_signals(progress),
+            *recheck_signals(progress),
+            *claim_signals(progress),
+        ]
         try:
             self._store.save_lesson_run(run_id, lesson_record(progress, usage))
         except Exception as exc:

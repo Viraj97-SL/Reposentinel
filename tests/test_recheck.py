@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock
 import psycopg2
 import pytest
 
+from reposentinel.agents.lesson_health import recheck_signals
 from reposentinel.agents.lesson_run import lesson_record
 from reposentinel.config.settings import Settings
 from reposentinel.curriculum.models import Operation
@@ -34,6 +35,7 @@ from reposentinel.lessons.recheck import (
 )
 from reposentinel.lessons.repairs import Repairs
 from reposentinel.lessons.resume import content_hash
+from reposentinel.lessons.review_checks import teaching_objectives
 from reposentinel.schemas.core import LLMUsage
 from reposentinel.services.lesson_checks import LessonChecks
 from reposentinel.services.state_store import StateStore
@@ -481,3 +483,17 @@ def test_rechecks_are_read_back_whatever_came_of_them(store: StateStore) -> None
     found = LessonChecks(store, repo).attempts(84)
     assert list(found) == ["a.md"]
     assert 9 <= (datetime.now(UTC).date() - found["a.md"]).days <= 11
+
+
+def test_instructions_of_a_recheck_are_not_judged_as_objectives() -> None:
+    """SPEC-006 FR-10: no cell can "do" them, so every re-check could be refused."""
+    placed = weekly_run(due()).go().placed
+    assert placed is not None and placed.is_recheck and placed.order.objectives
+    assert teaching_objectives(placed) == []
+    assert teaching_objectives(placed.model_copy(update={"is_recheck": False})) != []
+
+
+def test_releases_that_were_not_checked_show_in_the_health() -> None:
+    """SPEC-006 NFR-3."""
+    (signal,) = recheck_signals(LessonProgress(rechecks=Rechecks(unchecked=("LangChain",))))
+    assert signal.name == "releases_not_checked" and "LangChain" in signal.detail

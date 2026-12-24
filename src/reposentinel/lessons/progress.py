@@ -69,6 +69,8 @@ class LessonProgress:
     # The bot's last commit in the pull request, and the approved rules used (SPEC-006).
     head_sha: str | None = None
     rules: tuple[Rule, ...] = ()
+    # The numbers of the rules that the passed review knew.
+    reviewed_rules: tuple[int, ...] = ()
     # None if claim tests are off (SPEC-005).
     claim_plan: ClaimPlan | None = None
     # Merged lessons to look at again (SPEC-006). Their lines are in *outdated* too.

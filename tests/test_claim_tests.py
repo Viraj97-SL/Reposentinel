@@ -9,14 +9,16 @@ import json
 import re
 import zlib
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
+from reposentinel.agents.lesson_health import claim_signals
 from reposentinel.config.settings import Settings
+from reposentinel.lessons import claim_tests
 from reposentinel.lessons.claim_mutations import Mutation, mutations
 from reposentinel.lessons.claim_section import claim_section
 from reposentinel.lessons.claim_tests import (
@@ -40,6 +42,7 @@ from reposentinel.lessons.models import (
     LessonStoppedError,
     ReviewReport,
 )
+from reposentinel.lessons.progress import LessonProgress
 from reposentinel.schemas.core import LLMUsage
 from tests.test_claim_review import Model, answer, claim
 from tests.test_claim_review import run as run_review
@@ -296,6 +299,11 @@ def test_breaking_code_never_crashes(source: str, line: str) -> None:
         ast.parse(re.sub(r"(?m)^(\s*)[!%].*$", r"\1pass", version))
 
 
+def test_a_stray_character_does_not_crash_the_review() -> None:
+    """SPEC-005 NFR-2: Python 3.12's tokenizer raises UnicodeDecodeError here."""
+    assert find_lines("\r\x80", "x = 1") == ()
+
+
 def test_a_docstring_does_not_shift_the_lines() -> None:
     assert find_lines('def f():\n    """a\n    b\n    """\n    return go(1)', "return go(1)") == (
         5,
@@ -425,3 +433,33 @@ async def test_a_run_that_is_stopped_is_not_held_up() -> None:
     """NFR-1: the run's own time limit still works during the call."""
     with pytest.raises(asyncio.CancelledError):
         await plan(Writer(error=asyncio.CancelledError()))
+
+
+def _named(progress: LessonProgress) -> dict[str, str]:
+    return {signal.name: signal.detail for signal in claim_signals(progress)}
+
+
+def test_a_description_without_room_says_so_and_shows_in_the_health() -> None:
+    """FR-14: the tests were dropped with only a log line, and the runner was blamed."""
+    run = with_claims(Run())
+    with patch.object(claim_tests, "MAX_BODY", 10):
+        result = run.go()
+    assert result.ready and "did not fit" in (run.publisher.ready[0] or "")
+    assert "did not fit" in _named(result)["claim_tests_not_run"]
+
+
+def test_claim_tests_that_ran_leave_the_run_healthy() -> None:
+    """FR-14: whatever they found, they are advice."""
+    held = ClaimTestResult(id=0, outcome=ClaimOutcome.BROKEN)
+    assert _named(with_claims(Run(), held).go()) == {}
+    silent = with_claims(Run())
+    silent.runs = [PASS]
+    assert "no result" in _named(silent.go())["claim_tests_not_run"]
+
+
+def test_a_central_claim_that_nobody_checked_degrades_the_run() -> None:
+    """SPEC-005 FR-10: the lesson may pass, but not silently."""
+    left = checked(verdict="unchecked", evidence="no tokens left")
+    progress = LessonProgress(review=reviewed(left, checked()))
+    assert "1 central claims" in _named(progress)["claims_not_checked"]
+    assert _named(LessonProgress(review=reviewed(checked()))) == {}

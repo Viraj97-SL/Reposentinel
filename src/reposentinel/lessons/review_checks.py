@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
 
-from reposentinel.curriculum.models import Frozen, WorkOrder
+from reposentinel.curriculum.models import Frozen, PlacedOrder
 from reposentinel.curriculum.outdated import KEEP_THE_REST
 from reposentinel.lessons.code_lines import LessonCode, missing_exercise_names
 from reposentinel.lessons.models import ReviewIssue
@@ -33,9 +33,14 @@ class PromiseCheck(Frozen):
     is_kept: bool
 
 
-def teaching_objectives(order: WorkOrder) -> list[str]:
-    """The objectives that a reviewer can judge: it never sees the lesson before an edit."""
-    return [text for text in order.objectives if text != KEEP_THE_REST]
+def teaching_objectives(placed: PlacedOrder) -> list[str]:
+    """The objectives that a reviewer can judge: it never sees the lesson before an edit.
+
+    Those of a re-check only tell the author how to edit, and no cell can "do" them.
+    """
+    if placed.is_recheck:
+        return []
+    return [text for text in placed.order.objectives if text != KEEP_THE_REST]
 
 
 def unmet(answers: Sequence[ObjectiveCheck], objectives: Sequence[str]) -> Iterator[ReviewIssue]:

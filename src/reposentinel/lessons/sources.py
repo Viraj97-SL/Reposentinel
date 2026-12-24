@@ -50,8 +50,10 @@ _STOPWORDS = {"and", "or", "the", "a", "an", "of", "for", "in", "to", "with", "u
 # Hugging Face hosts paper pages next to its documentation.
 _PAPER_PAGES = "huggingface.co/papers"
 # Ranking: score = weight of the kind + recency (0 to 1) - listicle penalty.
-# Docs outrank papers whatever their age (SPEC-005): most doc pages carry no date.
-_KIND_WEIGHT = {"docs": 4.0, "paper": 3.0, "repository": 1.5, "article": 1.0, "video": 0.5}
+# Listed documentation outranks papers whatever its age (SPEC-005): most doc pages carry no
+# date. Other pages of the kind "docs" do not: anyone can publish on some of those hosts.
+_OFFICIAL_WEIGHT = 4.0
+_KIND_WEIGHT = {"docs": 2.0, "paper": 3.0, "repository": 1.5, "article": 1.0, "video": 0.5}
 _RECENCY_YEARS = 5
 _LISTICLE_RE = re.compile(r"(?i)\b(?:top|best)\s+\d+\b|^\s*\d+\s+(?:best|ways|tips|tools|things)")
 _KIND_HOSTS: tuple[tuple[SourceKind, tuple[str, ...]], ...] = (
@@ -165,7 +167,9 @@ def score_source(source: SourceText, year: int) -> float:
     age = max(0, year - int(found[0])) if found else _RECENCY_YEARS / 2
     recency = max(0.0, 1 - age / _RECENCY_YEARS)
     penalty = 1.0 if _LISTICLE_RE.search(source.title) else 0.0
-    return _KIND_WEIGHT[source.kind] + recency - penalty
+    is_official = load_official_docs().documents(source.url)
+    weight = _OFFICIAL_WEIGHT if is_official else _KIND_WEIGHT[source.kind]
+    return weight + recency - penalty
 
 
 class WebSourceFinder:

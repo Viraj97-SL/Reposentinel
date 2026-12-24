@@ -165,6 +165,7 @@ class LessonWorkflow:
                 runs=progress.runs + 1,
                 usage=self.usage() + progress.earlier,
                 fixes=progress.fixes,
+                reviewed_rules=progress.reviewed_rules,
             )
         )
 
@@ -188,7 +189,7 @@ class LessonWorkflow:
         progress.placed, progress.notes = saved.placed, saved.notes
         progress.draft, progress.review = saved.draft, saved.review
         progress.runs, progress.earlier = saved.runs, saved.usage
-        progress.fixes = saved.fixes
+        progress.fixes, progress.reviewed_rules = saved.fixes, saved.reviewed_rules
         return saved.placed
 
     def _flag_pr(self, progress: LessonProgress) -> None:
@@ -241,8 +242,10 @@ class LessonWorkflow:
             self._save(progress)
         is_reviewed = progress.review is not None and progress.review.passed
         # A saved lesson may have passed before a rule was approved.
-        if not is_reviewed or self._broken_rule(progress, progress.draft, original):
+        has_new_rule = not {r.id for r in progress.rules} <= set(progress.reviewed_rules)
+        if not is_reviewed or has_new_rule or self._broken_rule(progress, progress.draft, original):
             await self._review(progress, placed, notes, original, MAX_REVISIONS)
+            progress.reviewed_rules = tuple(rule.id for rule in progress.rules)
             self._save(progress)
 
         if self.claim_tests is not None:
@@ -465,7 +468,11 @@ class LessonWorkflow:
         body = self._body(progress)
         if self.claim_tests is None or progress.claim_plan is None:
             return body
-        return self.claim_tests.attach(body, progress.claim_plan, _need(progress.draft))
+        sent = self.claim_tests.attach(body, progress.claim_plan, _need(progress.draft))
+        if sent == body and progress.claim_plan.is_usable:
+            reason = "the tests did not fit into the description"
+            progress.claim_plan = progress.claim_plan.model_copy(update={"reason": reason})
+        return sent
 
     def _body(self, progress: LessonProgress) -> str:
         placed, notes = _need(progress.placed), _need(progress.notes)

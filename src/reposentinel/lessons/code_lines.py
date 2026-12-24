@@ -90,8 +90,9 @@ def _words(code: str) -> Iterator[tuple[tuple[int, int], tuple[int, int]]]:
                 continue
             waiting = token if is_line_start and token.type == tokenize.STRING else None
             is_line_start = token.type in _LAYOUT
-    except (tokenize.TokenError, SyntaxError):
-        # Part of a statement, or a shell example: what was found so far still counts.
+    except (tokenize.TokenError, SyntaxError, UnicodeDecodeError):
+        # Part of a statement, or a shell example: what was found so far still counts. The last
+        # error comes from Python 3.12 itself, for a stray character after a carriage return.
         return
 
 

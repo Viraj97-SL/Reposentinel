@@ -138,7 +138,7 @@ async def review(
     if len(lesson) > MAX_LESSON_CHARS:
         raise LessonStoppedError("the lesson is too long to review in full")
     order = placed.order
-    objectives = teaching_objectives(order)
+    objectives = teaching_objectives(placed)
     numbered = (f"{number}. {text}" for number, text in enumerate(objectives, 1))
     goal = "\n".join([order.title, *numbered])
     claims = "\n".join(

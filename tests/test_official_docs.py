@@ -27,7 +27,13 @@ from reposentinel.lessons.models import LessonStoppedError, ResearchNotes, Sourc
 from reposentinel.lessons.package_versions import latest_version
 from reposentinel.lessons.researcher import ClaimList, research
 from reposentinel.lessons.resume import SavedLesson
-from reposentinel.lessons.sources import WebSourceFinder, kind_of
+from reposentinel.lessons.sources import (
+    _KIND_WEIGHT,
+    _OFFICIAL_WEIGHT,
+    WebSourceFinder,
+    kind_of,
+    score_source,
+)
 from tests.test_lesson_author import notes, placed
 
 DOCS = load_official_docs()
@@ -235,6 +241,56 @@ def test_subdomains_and_paths() -> None:
     for url in ("pgvector/pgvector-evil", "evil/pgvector", "pgvector/pgvector/../../evil/x"):
         assert not is_under(f"https://github.com/{url}", "github.com/pgvector/pgvector")
     assert not is_under("https://github.com/a/b/%2e%2e/c", "github.com/a/b")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://discuss.kubernetes.io/t/how-to/1",
+        "https://discourse.matplotlib.org/t/how-to/1",
+        "https://sqlite.org/forum/forumpost/1",
+        "https://www.sqlite.org/Forum/forumpost/1",
+        "https://github.com/pgvector/pgvector/issues/999",
+        "https://github.com/facebookresearch/faiss/discussions/999",
+        "https://github.com/bentoml/BentoML/pull/9/files",
+        "https://github.com/bentoml/BentoML/blob/0123456789abcdef0123456789abcdef01234567/README.md",
+        "https://github.com/bentoml/BentoML/blob/main-evil/README.md",
+        "https://github.com/bentoml/BentoML/%69ssues/9",
+        "https://github.com/bentoml/BentoML//issues/9",
+    ],
+)
+def test_a_page_that_anyone_can_write_is_not_official(url: str) -> None:
+    """SPEC-005 AC-6: issues, forums and commits of forks sit on the project's own address."""
+    assert not DOCS.documents(url)
+    assert _KIND_WEIGHT[kind_of(url)] < _OFFICIAL_WEIGHT
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.sqlite.org/lang_with.html",
+        "https://github.com/pgvector/pgvector",
+        "https://github.com/pgvector/pgvector/blob/master/README.md",
+        "https://github.com/facebookresearch/faiss/wiki/Faiss-indexes",
+        "https://github.com/bentoml/BentoML/tree/main/examples",
+    ],
+)
+def test_the_project_s_own_pages_stay_official(url: str) -> None:
+    """SPEC-005 FR-4."""
+    assert DOCS.documents(url)
+
+
+def test_only_listed_documentation_outranks_a_paper() -> None:
+    """SPEC-005 FR-6: anyone can publish on readthedocs.io or huggingface.co."""
+
+    def rank(url: str) -> float:
+        page = SourceText(url=url, title="A page", text="x", kind=kind_of(url))
+        return score_source(page, 2026)
+
+    paper = rank("https://arxiv.org/abs/2401.00001")
+    assert rank(SPEC) > paper
+    for url in ("https://anyone.readthedocs.io/", "https://huggingface.co/anyone/model"):
+        assert rank("https://blog.example/x") < rank(url) < paper
 
 
 # Research

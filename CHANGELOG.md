@@ -34,6 +34,7 @@ Format: Keep a Changelog. Versioning: SemVer.
 - Research keeps real quotes from pages with links or escaped characters inside a sentence.
 - A lesson waiting in any open pull request is not written a second time, whoever opened it.
 - An edit no longer joins the lines of lists that it did not change.
+- A stray control character in a code cell no longer crashes the review.
 - Topic memory works with every reviewer, and a failed memory update shows in the run's health.
 - Truncated or failed model output can no longer overwrite existing files.
 - QA checks that could not run no longer count as passed.

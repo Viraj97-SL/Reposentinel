@@ -117,7 +117,7 @@ async def review_claims(
     parts = lesson_parts(draft, original)
     if sum(len(part.text) for part in parts) > MAX_LESSON_CHARS:
         raise LessonStoppedError("the lesson is too long to review in full")
-    objectives = teaching_objectives(placed.order)
+    objectives = teaching_objectives(placed)
     is_notebook = draft.format is LessonFormat.NOTEBOOK
     # A repair of a new lesson has no old faults: this run wrote all of it.
     is_edit = original is not None and placed.order.operation is not Operation.CREATE

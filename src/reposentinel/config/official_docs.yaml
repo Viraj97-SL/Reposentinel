@@ -1,7 +1,8 @@
 # Technologies that lessons may teach, and their official documentation (SPEC-005, FR-4).
 # A lesson reads "pages" before it searches, and stops if it can read none of them.
-# hosts: a host name, which also covers its subdomains, or a host and a path on sites that
-#   other people can publish on too (github.com, huggingface.co, *.github.io).
+# hosts: a host name (which also covers "www.", but no other subdomain), or a host and a path
+#   on sites that other people can publish on too (github.com, huggingface.co, *.github.io).
+#   Forums, issues and discussions never count, nor does a commit of a repository.
 # package: the PyPI project whose version is recorded. Left out where the technology is not
 #   a Python package: a client's version says nothing about the server.
 # in_titles: false if a title that holds the name does not mean that the lesson teaches it.
@@ -289,7 +290,7 @@ technologies:
   checked: 2026-12-24
 - name: DVC
   aliases: [Data Version Control]
-  hosts: [dvc.org]
+  hosts: [doc.dvc.org]
   pages:
   - https://doc.dvc.org/start/data-pipelines/data-pipelines
   - https://doc.dvc.org/start
