@@ -112,7 +112,7 @@ Measured on 23 December 2026:
 | Placement and duplicate check | 30 of 30 on the regression set, but 20 of 24 on other titles ([report](docs/evals/reports/2026-12-23.md)) |
 | Lessons in the learning hub | 6 new lessons and 1 repaired lesson merged, for example [reinforcement learning](https://github.com/Viraj97-SL/AI-ML-DS-Learning-Hub/pull/39) and [MCP](https://github.com/Viraj97-SL/AI-ML-DS-Learning-Hub/pull/33) |
 
-To compare the two lesson reviewers on six real lessons with 81 known errors, run this with `GEMINI_API_KEY` set. It uses at most 1,800,000 tokens for each reviewer, and has not been run with a real model yet:
+To compare the two lesson reviewers on six real lessons with 81 known errors, run this with `GEMINI_API_KEY` set. It uses at most 1,800,000 tokens for each reviewer. On 24 December 2026, `claims` caught 23 errors for $1.30 but turned down 4 of 6 corrected lessons; `scores` caught 5 for $0.69 and turned down 2 ([claims](docs/evals/reports/2026-12-24-1406-lessons-claims.md), [scores](docs/evals/reports/2026-12-24-1406-lessons-scores.md)). So `scores` decides and `claims` only advises:
 
 ```bash
 python -m reposentinel.evals.lesson_benchmark --reviewer scores
@@ -208,6 +208,7 @@ Settings come from environment variables, or from `.env` locally. [`.env.example
 | `LESSON_RECHECK` | See [Lessons that get old](#lessons-that-get-old) |
 | `LESSON_PLAN` | `on` plans the next lesson on Wednesdays, when `RUN_MODE=auto`. Needs `MEMORY_ENABLED`; the reject and narrow links need the API service and `API_BASE_URL`. Default: `on` |
 | `LESSON_REVIEWER` | `scores` (default) gives marks for the whole lesson. `claims` checks what it says claim by claim |
+| `CLAIM_ADVICE` | `on` (default) checks each claim of a finished lesson and lists the doubts in the pull request, as advice. Only with `LESSON_REVIEWER=scores`. About $0.10 a lesson |
 | `CLAIM_TESTS` | `on` adds hidden tests that try to break the lesson's claims about its code. Needs `LESSON_REVIEWER=claims` and the current files of [`target_repo/`](target_repo/README.md). Default: `off` |
 | `API_BASE_URL` | Address of the API service, used in the links of emails |
 | `WORKFLOW_VERSION` | `v2` is the workflow on this page. `v1` goes back to the [old one](docs/WORKFLOW_V1.md) |

@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     lesson_reviewer: Literal["scores", "claims"] = "scores"
     # Set by Railway on each deployment, and stored with every model call (SPEC-005).
     railway_git_commit_sha: str = ""
+    # v2 only. "on" checks the claims of a lesson that the "scores" reviewer passed, and lists
+    # the doubts in the pull request. It never stops a lesson (SPEC-005, FR-16).
+    claim_advice: Literal["off", "on"] = "on"
     # v2 only. "on" tests the claims that the "claims" reviewer found (SPEC-005, ADR-0007).
     claim_tests: Literal["off", "on"] = "off"
 

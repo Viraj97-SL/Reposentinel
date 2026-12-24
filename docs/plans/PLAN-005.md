@@ -26,7 +26,8 @@ Each task starts with failing tests, on its own branch. Tasks of one wave touch 
 
 **Close**
 - [x] T11 Code and security review, threat model, README, full checks
-- [ ] T12 (owner) Run the benchmark for both reviewers; choose `LESSON_REVIEWER`
+- [x] T12 Run the benchmark for both reviewers: `scores` stays, see SPEC-005 section 12
+- [x] T13 Claim review as advice (SPEC-005 FR-16): `lessons/claim_advice.py`, `lessons/check_first.py`
 
 ## New dependencies
 None.

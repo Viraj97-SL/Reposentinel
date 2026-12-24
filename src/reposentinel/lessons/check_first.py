@@ -27,6 +27,7 @@ from reposentinel.lessons.claim_questions import lesson_parts
 from reposentinel.lessons.draft_pr import _code, _link
 from reposentinel.lessons.models import (
     CheckedClaim,
+    ClaimAdvice,
     ExecutionReport,
     LessonDraft,
     ResearchNotes,
@@ -96,6 +97,7 @@ def check_first(
     draft: LessonDraft,
     report: ExecutionReport | None,
     original: str | None = None,
+    advice: ClaimAdvice | None = None,
 ) -> str:
     """The section that opens the description. *original* is the lesson before an edit."""
     if review.claims:

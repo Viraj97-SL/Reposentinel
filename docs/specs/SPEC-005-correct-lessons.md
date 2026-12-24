@@ -51,6 +51,7 @@ The reviewer gave 5 of 5 on every score to all nine bot pull requests of 2026-12
 | FR-13 | For at most five central claims about the lesson's code, the system MUST write claim tests from the claim and the names in the code, and a mutation. They run in the existing job without secrets | P1 |
 | FR-14 | Claim test results are advice: they appear in the pull request and MUST NOT block or repair a lesson. A test that also fails on nothing, or cannot run, is reported as invalid | P1 |
 | FR-15 | The pull request MUST open with "Check these first": at most five claims with cell and source, what is simulated, what was not tested, and the closest lessons. It MUST say that the list is not complete | P0 |
+| FR-16 | When the `scores` reviewer decides, the claim review MUST look at the finished lesson once more, after its notebook ran (`CLAIM_ADVICE`, on by default). Its doubts are advice: they open "Check these first" with the judge's reason, and MUST NOT stop, change or repair the lesson | P0 |
 
 ## 6. Acceptance criteria
 - AC-1 (FR-1): Given the set, When it is loaded, Then all six pairs parse, differ, and every label names a lesson, a type and a place that exists in the generated version.
@@ -73,6 +74,9 @@ The reviewer gave 5 of 5 on every score to all nine bot pull requests of 2026-12
 - AC-18 (FR-13): Given an old runner script in the learning repo, When a lesson runs, Then its result is still read, and the tests are reported as not run.
 - AC-19 (FR-14): Given failing claim tests, Then the pull request is still marked ready and shows them.
 - AC-20 (FR-15): Given a ready lesson, Then the first section of its pull request is the list, with no working link, mention or HTML from untrusted text.
+- AC-21 (FR-16): Given a passed lesson whose claim review judges central claims `no`, Then the pull request is marked ready, nothing is rewritten, and the doubts come first with their reasons.
+- AC-22 (FR-16, NFR-1, NFR-3): Given the claim review fails, or has no tokens or time left, Then the pull request is still marked ready, says that the claims were not checked, and the run is degraded.
+- AC-23 (FR-16): Given `LESSON_REVIEWER=claims`, `CLAIM_ADVICE=off` or a failed notebook, Then no second look is asked for.
 
 ## 7. Non-functional requirements
 | ID | Category | Requirement |
@@ -88,7 +92,7 @@ The reviewer gave 5 of 5 on every score to all nine bot pull requests of 2026-12
 - `WorkOrder.technologies`; `ResearchNotes.official`.
 - Table `lesson_calls`, one row for each model call, 90 days, removed with its run. Table `lesson_drafts`, one row for each rejected version of a lesson, kept the same way: no single call holds a whole draft.
 - `run-lessons.yml` scripts: claim tests arrive in the pull request's description, and results use schema version 2. Added to the learning repo by its maintainer in a separate pull request.
-- Settings: `LESSON_REVIEWER`, `CLAIM_TESTS`, `OUTDATED_LESSONS` (new default).
+- Settings: `LESSON_REVIEWER`, `CLAIM_ADVICE`, `CLAIM_TESTS`, `OUTDATED_LESSONS` (new default).
 
 ## 9. Edge cases and failure modes
 - An abandoned pull request blocks a topic: the run's log names the pull request.
@@ -109,7 +113,9 @@ None that block the work.
 2. Run the benchmark for both reviewers. Switch to `claims` if it catches more and does not reject more corrected lessons.
 3. Add the new runner scripts to the learning repo, then set `CLAIM_TESTS=on`.
 
-Rollback: set `LESSON_REVIEWER=scores`, `CLAIM_TESTS=off`, `OUTDATED_LESSONS=off`. The database only gains tables.
+Rollback: set `LESSON_REVIEWER=scores`, `CLAIM_ADVICE=off`, `CLAIM_TESTS=off`, `OUTDATED_LESSONS=off`. The database only gains tables.
+
+**Benchmark of 2026-12-24** ([scores](../evals/reports/2026-12-24-1406-lessons-scores.md), [claims](../evals/reports/2026-12-24-1406-lessons-claims.md)): `claims` caught 23 of 81 errors and `scores` 5 of 81, but `claims` also rejected 4 of 6 corrected lessons and `scores` 2 of 6. By the rule in step 2, `scores` stays the default and decides, and `claims` advises (FR-16).
 
 ## 13. Traceability
 | Requirement | Acceptance criteria | Tests | Status |
@@ -122,3 +128,4 @@ Rollback: set `LESSON_REVIEWER=scores`, `CLAIM_TESTS=off`, `OUTDATED_LESSONS=off
 | FR-10 to FR-12 | AC-14 to AC-16 | `test_claim_review.py` | Built |
 | FR-13, FR-14 | AC-17 to AC-19 | `test_claim_tests.py`, `test_claim_tests_script.py`, `test_run_lessons_script.py` | Built |
 | FR-15 | AC-20 | `test_check_first.py`, `test_draft_pr.py` | Built |
+| FR-16 | AC-21 to AC-23 | `test_claim_advice.py`, `test_check_first.py`, `test_lesson_health.py` | Built |

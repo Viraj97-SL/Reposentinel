@@ -511,7 +511,13 @@ class LessonWorkflow:
             progress.new_packages,
             progress.fixes,
             check_first(
-                placed, notes, review, draft, progress.execution, original=progress.original
+                placed,
+                notes,
+                review,
+                draft,
+                progress.execution,
+                original=progress.original,
+                advice=progress.advice,
             ),
             claim_section(progress.claim_plan, progress.execution),
         )

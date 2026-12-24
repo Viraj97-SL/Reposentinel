@@ -138,6 +138,14 @@ class ReviewReport(Frozen):
         return self
 
 
+class ClaimAdvice(Frozen):
+    """A second look at a lesson that already passed, for the reader only (SPEC-005, FR-16)."""
+
+    claims: tuple[CheckedClaim, ...] = ()
+    # Why there is no second look. Shown, so that it never looks like "nothing was found".
+    failure: str = ""
+
+
 class RunOutcome(StrEnum):
     PASSED = "passed"
     FAILED = "failed"
