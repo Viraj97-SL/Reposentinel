@@ -47,6 +47,7 @@ def claim_signals(progress: LessonProgress) -> list[HealthSignal]:
     """Claims that nobody checked, and claim tests that did not run (SPEC-005)."""
     signals = []
     claims = progress.review.claims if progress.review else ()
+    claims += progress.advice.claims if progress.advice else ()
     left = [claim for claim in claims if claim.is_central and claim.verdict == "unchecked"]
     if left:
         detail = f"{len(left)} central claims, first: {left[0].place}: {left[0].evidence}"

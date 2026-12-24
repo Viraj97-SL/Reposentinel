@@ -10,8 +10,15 @@ from unittest.mock import patch
 import pytest
 
 from reposentinel.agents import lesson_run
+from reposentinel.agents.lesson_health import claim_signals
 from reposentinel.agents.memory_sync import PRState
-from reposentinel.lessons.models import ExecutionReport, RunOutcome
+from reposentinel.lessons.models import (
+    CheckedClaim,
+    ClaimAdvice,
+    ExecutionReport,
+    RunOutcome,
+)
+from reposentinel.lessons.progress import LessonProgress
 from reposentinel.services.run_health import HealthSignal, RunVerdict, evaluate_lesson
 from tests.test_claim_advice import SecondLook
 from tests.test_lesson_run import runs
@@ -168,3 +175,18 @@ def test_doubts_of_the_second_look_are_healthy() -> None:
     made = runs(replace(Run().workflow(), claim_advice=SecondLook()))
     assert asyncio.run(made.run_lesson())
     assert health(made) == ("healthy", {})
+
+
+def test_a_second_look_that_stopped_half_way_is_reported() -> None:
+    """FR-16, AC-22, SPEC-005: a central claim that was not checked must not look healthy."""
+    claim = CheckedClaim(
+        text="x is fast",
+        place="cell 3",
+        kind="comparison",
+        is_central=True,
+        verdict="unchecked",
+        evidence="not checked: no tokens left",
+    )
+    signals = claim_signals(LessonProgress(advice=ClaimAdvice(claims=(claim,))))
+    assert [s.name for s in signals] == ["claims_not_checked"]
+    assert "cell 3" in signals[0].detail and "no tokens left" in signals[0].detail
