@@ -19,6 +19,7 @@ from reposentinel.curriculum.homes import load_curriculum
 from reposentinel.curriculum.models import PlacedOrder
 from reposentinel.curriculum.outdated import load_rules
 from reposentinel.lessons.claim_review import review_claims
+from reposentinel.lessons.claim_tests import ClaimTests
 from reposentinel.lessons.draft_pr import DraftPR
 from reposentinel.lessons.hub import read_hub
 from reposentinel.lessons.llm import BudgetedLLM, LessonLLM
@@ -54,6 +55,7 @@ _STATUS = {
     "revising": PipelineStatus.SYNTHESIZING,
     "repairing": PipelineStatus.SYNTHESIZING,
     "reviewing": PipelineStatus.VALIDATING,
+    "writing claim tests": PipelineStatus.VALIDATING,
     "running the notebook": PipelineStatus.VALIDATING,
     "opening the pull request": PipelineStatus.PUBLISHING,
     "asking for review": PipelineStatus.PUBLISHING,
@@ -290,12 +292,21 @@ class LessonRuns(AnalysisNodes):
         repo, branch = self._gh.repo, self._s.target_branch
         curriculum = load_curriculum()
         finder = WebSourceFinder(self._s)
+        has_claim_tests = self._s.claim_tests == "on"
 
         async def notes_for(model: LessonLLM, placed: PlacedOrder) -> ResearchNotes:
             return await research(model, finder, placed)
 
         async def run_notebook(head: str, path: str) -> ExecutionReport:
-            return await wait_for_run(repo, head, path, deadline, time.monotonic, asyncio.sleep)
+            return await wait_for_run(
+                repo,
+                head,
+                path,
+                deadline,
+                time.monotonic,
+                asyncio.sleep,
+                has_claim_tests=has_claim_tests,
+            )
 
         def on_step(step: str) -> None:
             llm.step = step
@@ -317,6 +328,9 @@ class LessonRuns(AnalysisNodes):
             rules=rules,
             on_step=on_step,
             keep_rejected=keep_rejected,
+            claim_tests=ClaimTests(self._s.lesson_token_limit, deadline)
+            if has_claim_tests
+            else None,
         )
 
     def _repairs(self) -> Repairs | None:

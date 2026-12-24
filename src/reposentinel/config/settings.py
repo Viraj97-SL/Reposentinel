@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, Self
 from urllib.parse import unquote, urlsplit
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _MIN_SECRET_LENGTH = 8
@@ -17,6 +17,8 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
+        # An error about two settings would otherwise print all of them, keys included.
+        hide_input_in_errors=True,
     )
 
     # Pipeline. "auto" only checks the keys on a Wednesday, and runs on other days.
@@ -35,6 +37,8 @@ class Settings(BaseSettings):
     lesson_reviewer: Literal["scores", "claims"] = "scores"
     # Set by Railway on each deployment, and stored with every model call (SPEC-005).
     railway_git_commit_sha: str = ""
+    # v2 only. "on" tests the claims that the "claims" reviewer found (SPEC-005, ADR-0007).
+    claim_tests: Literal["off", "on"] = "off"
 
     # Repository
     github_repo_url: str = "https://github.com/yourusername/your-learning-repo"
@@ -82,6 +86,12 @@ class Settings(BaseSettings):
     synthesis_max_tokens: int = 8192  # higher headroom for in-place merge prompts
     log_retention_days: int = 90
     search_retention_days: int = 30
+
+    @model_validator(mode="after")
+    def _claim_tests_need_claims(self) -> Self:
+        if self.claim_tests == "on" and self.lesson_reviewer != "claims":
+            raise ValueError("CLAIM_TESTS=on needs LESSON_REVIEWER=claims, which finds the claims")
+        return self
 
     def secret_values(self) -> list[str]:
         """Every configured credential, for exact-match log redaction."""

@@ -113,6 +113,13 @@ def install(specs: list[str]) -> dict[str, str]:
     return versions
 
 
+def code_env() -> dict[str, str]:
+    """The few variables that a notebook may see. None of them is a token."""
+    keep = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "HTTPS_PROXY", "HTTP_PROXY",
+            "NO_PROXY", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE")  # fmt: skip
+    return {k: os.environ[k] for k in keep if k in os.environ} | {"MPLBACKEND": "Agg"}
+
+
 class NbKernel:
     """A real Jupyter kernel that sees none of the job's environment."""
 
@@ -123,10 +130,7 @@ class NbKernel:
         self._client = NotebookClient(
             self._nb, kernel_name="python3", resources={"metadata": {"path": str(cwd)}}
         )
-        keep = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "HTTPS_PROXY", "HTTP_PROXY",
-                "NO_PROXY", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE")  # fmt: skip
-        env = {k: os.environ[k] for k in keep if k in os.environ} | {"MPLBACKEND": "Agg"}
-        self._context = self._client.setup_kernel(env=env)
+        self._context = self._client.setup_kernel(env=code_env())
         self._context.__enter__()
 
     def execute(self, source: str, index: int, timeout: float) -> None:

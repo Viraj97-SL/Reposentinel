@@ -20,7 +20,7 @@ Each task starts with failing tests, on its own branch. Tasks of one wave touch 
 - [ ] T7 Re-check queue (SPEC-006 FR-9, FR-10): `lessons/recheck.py`
 
 **Wave 3**
-- [ ] T8 Claim tests (SPEC-005 FR-13, FR-14): `lessons/claim_tests.py`, `lessons/runner.py`, `target_repo/`
+- [x] T8 Claim tests (SPEC-005 FR-13, FR-14): `lessons/claim_tests.py`, `lessons/runner.py`, `target_repo/`
 - [x] T9 "Check these first" (FR-15): `lessons/draft_pr.py`
 - [ ] T10 Wednesday plan (SPEC-006 FR-11 to FR-13): `lessons/lesson_plan.py`, `agents/`
 

@@ -111,6 +111,8 @@ class CheckedClaim(Frozen):
     is_central: bool
     verdict: Verdict = "unchecked"
     evidence: str = ""
+    # The line said to prove it, only if the lesson's code really has it.
+    code: str = ""
 
 
 class ReviewReport(Frozen):
@@ -143,9 +145,37 @@ class RunOutcome(StrEnum):
     TIMED_OUT = "timed out"
 
 
+class ClaimOutcome(StrEnum):
+    """What a hidden test found out about one claim (SPEC-005, FR-13)."""
+
+    HELD = "held"
+    BROKEN = "broken"
+    NOT_PROVEN = "not proven"
+    INVALID = "invalid"
+    NOT_RUN = "not run"
+
+
+class ClaimTestResult(Frozen):
+    """One claim test in the runner's result file. Mirrors ``claim_tests.py``."""
+
+    id: int = Field(ge=0, le=100)
+    outcome: ClaimOutcome
+    detail: str = Field(default="", max_length=500)
+    # Which of the test's mutations was tried last.
+    mutation: int | None = Field(default=None, ge=0, le=100)
+
+
+class ClaimTestReport(Frozen):
+    # Why no test ran at all, if so.
+    reason: str = Field(default="", max_length=300)
+    results: tuple[ClaimTestResult, ...] = Field(default=(), max_length=5)
+
+
 class ExecutionReport(Frozen):
     outcome: RunOutcome
     run_url: str | None = None
     failed_cell: int | None = None
     error: str | None = None
     skipped_cells: tuple[int, ...] = ()
+    # Advice only (FR-14). None if claim tests were not asked for.
+    claim_tests: ClaimTestReport | None = None

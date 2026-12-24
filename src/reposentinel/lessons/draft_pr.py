@@ -187,6 +187,12 @@ class DraftPR:
         with _github("read the pull request"):
             return pr.head.sha
 
+    def update_body(self, pr_number: int, body: str) -> None:
+        """Replace the description. This starts no notebook run; the next commit does."""
+        pr = self._our_pr(pr_number)
+        with _github("update the description"):
+            pr.edit(body=redact(body))
+
     def mark_ready(self, pr_number: int, body: str | None = None) -> None:
         """Ask for review, optionally replacing the body with the final evidence."""
         pr = self._our_pr(pr_number)
@@ -318,8 +324,9 @@ def build_body(
     new_packages: Sequence[str] = (),
     fixes: Sequence[Finding] = (),
     first: str = "",
+    claim_tests: str = "",
 ) -> str:
-    """The PR description: *first* (what to check), why, fixes, sources, scores, run result, new packages and cost."""
+    """The PR description. *first* says what to check, *claim_tests* how the claims did."""
     sections = (
         first,
         _why(placed),
@@ -327,6 +334,7 @@ def build_body(
         _sources(notes),
         _scores(review),
         _run_result(report, untested_notes, placed.format),
+        claim_tests,
         _packages(new_packages),
         f"## Cost\n\n{usage.total_tokens:,} tokens, about ${usage.cost_usd:.2f}",
         "Opened by RepoSentinel. A person reviews and merges; nothing merges by itself.",

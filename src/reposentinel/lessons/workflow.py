@@ -28,6 +28,8 @@ from reposentinel.curriculum.outdated import Finding
 from reposentinel.curriculum.repo_map import build_repo_map, render_repo_map
 from reposentinel.lessons.author import write_lesson
 from reposentinel.lessons.check_first import check_first, keep_claims
+from reposentinel.lessons.claim_section import claim_section
+from reposentinel.lessons.claim_tests import ClaimTests
 from reposentinel.lessons.code_lines import already_reviewed
 from reposentinel.lessons.draft_pr import BRANCH_PREFIX, build_body
 from reposentinel.lessons.hub import HubSnapshot
@@ -113,6 +115,8 @@ class LessonWorkflow:
     keep_rejected: Callable[[LessonDraft, str], None] = field(default=lambda draft, reason: None)
     # Rules the owner approved. The ones that fit the lesson are used (SPEC-006, FR-5).
     rules: Sequence[Rule] = ()
+    # Set when the claims about the lesson's code are tested (SPEC-005).
+    claim_tests: ClaimTests | None = None
 
     async def run(self, focus: str, timeout: float) -> LessonProgress:
         """Make one lesson. Never raises for a stopped lesson: read ``error``."""
@@ -233,12 +237,16 @@ class LessonWorkflow:
             await self._review(progress, placed, notes, original, MAX_REVISIONS)
             self._save(progress)
 
+        if self.claim_tests is not None:
+            self._enter(progress, "writing claim tests")
+            draft, review = _need(progress.draft), _need(progress.review)
+            progress.claim_plan = await self.claim_tests.plan(self.llm, draft, review, self.usage())
         self._enter(progress, "opening the pull request")
         number = progress.pr_number = self.publisher.publish(
             self._files(progress, placed, hub),
             hub.sha,
             _pr_title(placed),
-            self._body(progress),
+            self._body_to_run(progress),
             _branch(placed),
         )
         # From here the pull request holds the work.
@@ -395,6 +403,7 @@ class LessonWorkflow:
             # A repair changes reviewed text, so the change is reviewed, with no revision.
             reviewed = already_reviewed(draft.content, progress.draft.content)
             await self._review(progress, placed, notes, original, 0, reviewed)
+            self._resend_claim_tests(progress, number)
             files = self._files(progress, placed, hub)
             head = progress.head_sha = self.publisher.amend(number, files, head, hub.sha)
 
@@ -427,6 +436,24 @@ class LessonWorkflow:
         )
         return {**restored, **changed}
 
+    def _resend_claim_tests(self, progress: LessonProgress, number: int) -> None:
+        """Before the commit: its run reads the description as it is at that moment."""
+        if self.claim_tests is None or progress.claim_plan is None:
+            return
+        progress.claim_plan = self.claim_tests.refit(progress.claim_plan, _need(progress.draft))
+        try:
+            self.publisher.update_body(number, self._body_to_run(progress))
+        except LessonStoppedError as exc:
+            # The runner refuses the old tests, as they belong to another version (FR-14).
+            log.warning("claim_tests.not_sent", error=str(exc))
+
+    def _body_to_run(self, progress: LessonProgress) -> str:
+        """The description while the notebook runs. The final one no longer holds the tests."""
+        body = self._body(progress)
+        if self.claim_tests is None or progress.claim_plan is None:
+            return body
+        return self.claim_tests.attach(body, progress.claim_plan, _need(progress.draft))
+
     def _body(self, progress: LessonProgress) -> str:
         placed, notes = _need(progress.placed), _need(progress.notes)
         review, draft = _need(progress.review), _need(progress.draft)
@@ -442,6 +469,7 @@ class LessonWorkflow:
             check_first(
                 placed, notes, review, draft, progress.execution, original=progress.original
             ),
+            claim_section(progress.claim_plan, progress.execution),
         )
 
 

@@ -15,6 +15,7 @@ from reposentinel.curriculum.coverage import CoverageAnswer
 from reposentinel.curriculum.homes import load_curriculum
 from reposentinel.curriculum.models import Operation, WorkOrder
 from reposentinel.lessons.author import CellEditPlan, Outline, SectionCells
+from reposentinel.lessons.claim_tests import ClaimTests
 from reposentinel.lessons.code_lines import already_reviewed
 from reposentinel.lessons.draft_pr import DraftPR
 from reposentinel.lessons.hub import HubSnapshot
@@ -101,6 +102,8 @@ class FakePublisher:
         self.failed: list[str] = []
         self.waiting: dict[str, str | None] = {}
         self.failed_bodies: list[str | None] = []
+        # (new description, commits so far)
+        self.updated: list[tuple[str, int]] = []
 
     def open_paths(self) -> frozenset[str]:
         return frozenset(self.waiting)
@@ -116,6 +119,9 @@ class FakePublisher:
         assert base_sha == "base"
         self.amended.append((files, expected_head))
         return f"head-{len(self.amended) + 1}"
+
+    def update_body(self, pr_number, body) -> None:
+        self.updated.append((body, len(self.amended)))
 
     def head_sha(self, pr_number) -> str:
         return "head-1"
@@ -154,6 +160,7 @@ class Run:
         self.saved: SavedLesson | None = None
         self.repairs: Repairs | None = None
         self.keep_rejected: Callable[[LessonDraft, str], None] = lambda draft, reason: None
+        self.claim_tests: ClaimTests | None = None
         self.files: dict[str, str | None] = {**hub(), RAG: old_notebook(), "x.png": None}
 
     async def _research(self, llm, placed):
@@ -186,6 +193,7 @@ class Run:
             saved=self.saved,
             repairs=self.repairs,
             keep_rejected=self.keep_rejected,
+            claim_tests=self.claim_tests,
         )
 
     def go(self, timeout: float = 2_700) -> LessonProgress:
