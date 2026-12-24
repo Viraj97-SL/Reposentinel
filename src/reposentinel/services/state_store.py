@@ -14,6 +14,7 @@ import psycopg2
 import psycopg2.extras
 
 from reposentinel.schemas.core import ApprovalStatus, PipelineStatus
+from reposentinel.services.lesson_memory_schema import LESSON_MEMORY_DDL
 from reposentinel.utils.logging import get_logger
 from reposentinel.utils.redact import redact, redact_value
 
@@ -299,6 +300,7 @@ class StateStore:
         up to date (e.g. adding ON DELETE CASCADE to run_id foreign keys)."""
         with self._cursor_tx() as cur:
             cur.execute(_DDL)
+            cur.execute(LESSON_MEMORY_DDL)
             cur.execute(_CASCADE_MIGRATION)
         log.info("state_store.schema_ready")
 
@@ -421,8 +423,8 @@ class StateStore:
             cur.execute(
                 """INSERT INTO lesson_runs
                        (run_id, status, pr_number, work_order_json, sources_json, review_json,
-                        execution_json, total_tokens, cost_usd, error)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                        execution_json, total_tokens, cost_usd, error, bot_commit)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                 (
                     run_id,
                     record["status"],
@@ -434,6 +436,7 @@ class StateStore:
                     record.get("total_tokens", 0),
                     record.get("cost_usd", 0.0),
                     redact(record["error"]) if record.get("error") else None,
+                    record.get("bot_commit"),
                 ),
             )
 

@@ -1,11 +1,13 @@
 # Threat Model
-Covers the current pipeline and the SPEC-001 changes. "Built" means in the working tree and tested, not yet deployed.
+Covers the current pipeline, the SPEC-001 changes, and corrections and rules (SPEC-006). "Built" means in the working tree and tested, not yet deployed.
 
 ## Assets
-GitHub App private key or token, Gemini, Tavily and YouTube keys, SMTP and database credentials, the integrity of the public learning repo, model budget, maintainer email address.
+GitHub App private key or token, Gemini, Tavily and YouTube keys, SMTP and database credentials, the integrity of the public learning repo, the approved rules (they steer every later lesson), model budget, maintainer email address.
 
 ## Trust boundaries
-Internet to API; API and pipeline to Postgres; pipeline to Gemini; pipeline to web sources (untrusted); pipeline to GitHub; draft PR to GitHub Actions (untrusted code, new in SPEC-001).
+Internet to API; API and pipeline to Postgres; pipeline to Gemini; pipeline to web sources (untrusted); pipeline to GitHub; draft PR to GitHub Actions (untrusted code, new in SPEC-001); merged pull request to stored corrections, and from there through a model to a proposed rule (untrusted until the owner approves it, SPEC-006); approved rule to the system prompts of the author and the reviewer.
+
+Data stores added by SPEC-006: `lesson_corrections` (changed cells), `lesson_rules` and `decision_tokens` (hashes only). Public links added: `GET` and `POST /decide`.
 
 ## STRIDE
 | Threat | Component | Scenario | Control | Status |
@@ -23,8 +25,14 @@ Internet to API; API and pipeline to Postgres; pipeline to Gemini; pipeline to w
 | Denial of service | Notebook runner | A fork PR at the same commit replaces our run | Only runs from the learning repo itself count | Built |
 | Tampering | Notebook runner | A pull request replaces the runner scripts | Scripts are read from the base branch | Built |
 | Information disclosure | Result download | Token sent to the storage host on redirect | The signed link is fetched without the token | Built |
+| Tampering | Rules | A correction carries an instruction or a link, so that a harmful rule steers every later lesson | Only pull requests of the bot's own branches, merged by an account with write access (checked through GitHub, fails closed); the drafting model sees only the tagged correction and has no tools; code refuses links, tags, hidden characters and long texts; no rule is used before the owner approves it. A harmful rule that reads well can still be approved: retire it with `POST /rules/{id}/retire` | Built, gap accepted |
+| Tampering | Rules | The owner approves one text and another is used | One stored text, never edited, is shown in the email and on the page and put in the prompts; the text check is shown too | Built |
+| Spoofing | Decision links | A leaked, guessed or scanned link approves a rule | Random 256-bit tokens, stored hashed, bound to one rule and one action; `GET` changes nothing; one use ends every link of that rule; they expire after 14 days. Whoever reads the owner's mailbox can approve | Built, gap accepted |
+| Elevation of privilege | Rules | A rule tells a model to skip a safety check | Paths, links, code safety and the pass decision stay in code; the prompt says that rules never change them and that official sources win | Built |
+| Information disclosure | Corrections | Names or addresses of people are stored | The merger's name is never stored or put in an error; email addresses and secrets are masked. A name that a person typed into the lesson itself is stored with that cell | Built, gap accepted |
 | Denial of service | API | Request flood | Rate limit and body size limit | Built |
 | Tampering | Readers | A lesson teaches something false, by mistake or because of a source | Quotes must be in the source; promises, comparisons and exercises are checked by code; a person reads the diff. Wrong prose can still pass | Built, gap accepted |
+| Denial of service | Model budget | A huge correction, or drafting that fails again and again | At most 20,000 tokens for each merged lesson over all tries, 3 tries, 5 lessons and 4 minutes for each run; a call cut off by the time limit counts in full | Built |
 | Denial of service | Model budget | Runaway repair loop | At most 2 repairs and 1 revision; hard token and time limits | Built for v2 |
 | Elevation of privilege | Link checker | Link points at an internal address | Address check on every redirect. DNS rebinding remains | Built, small gap accepted |
 | Elevation of privilege | Dependencies | Malicious or vulnerable package | Lock file, pip-audit, Dependabot, pinned actions | Built |

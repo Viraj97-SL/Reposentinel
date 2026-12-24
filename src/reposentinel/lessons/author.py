@@ -183,7 +183,9 @@ class _Writer:
         notes: ResearchNotes,
         existing: str | None,
         feedback: str,
+        rules: str = "",
     ) -> None:
+        self.system = _SYSTEM + rules
         self.llm = llm
         self.placed = placed
         self.notes = notes
@@ -199,7 +201,7 @@ class _Writer:
             "minutes, objectives and 3 to 7 teaching sections. Do not list exercises or "
             "references; they are added for you. Plan at least 180 lines of code in total."
         )
-        return await self.llm.ask(_SYSTEM, f"{task}\n\n{self.brief}", Outline, _OUTLINE_TOKENS)
+        return await self.llm.ask(self.system, f"{task}\n\n{self.brief}", Outline, _OUTLINE_TOKENS)
 
     async def sections(self, outline: Outline) -> list[Cell]:
         plans = [*outline.sections, _EXERCISES]
@@ -223,7 +225,7 @@ class _Writer:
                     self.brief,
                 ]
             )
-            answer = await self.llm.ask(_SYSTEM, user, SectionCells, _ANSWER_TOKENS)
+            answer = await self.llm.ask(self.system, user, SectionCells, _ANSWER_TOKENS)
             cells += [self.links.cell(c) for c in answer.cells]
             done += [p.title for p in batch]
         return cells
@@ -308,7 +310,7 @@ class _Writer:
 
     async def _applied(self, user: str, schema: type[Plan], apply: Callable[[Plan], str]) -> str:
         """Ask for edits and apply them. Edits that are refused go back to the model once."""
-        plan = await self.llm.ask(_SYSTEM, user, schema, _ANSWER_TOKENS)
+        plan = await self.llm.ask(self.system, user, schema, _ANSWER_TOKENS)
         try:
             return apply(plan)
         except LessonStoppedError as exc:
@@ -316,7 +318,7 @@ class _Writer:
             refused = untrusted("refused", str(exc))
         # Nothing was applied, so all edits are needed again.
         retry = f"{user}\n\nYour last edits were refused. Answer with all edits again.\n{refused}"
-        return apply(await self.llm.ask(_SYSTEM, retry, schema, _ANSWER_TOKENS))
+        return apply(await self.llm.ask(self.system, retry, schema, _ANSWER_TOKENS))
 
     def violations(self, content: str) -> list[ContractViolation]:
         """What this draft breaks, ignoring what untouched parts already broke."""
@@ -380,13 +382,15 @@ async def write_lesson(
     notes: ResearchNotes,
     existing: str | None,
     feedback: str = "",
+    rules: str = "",
 ) -> LessonDraft:
     """A complete lesson that meets the contract, or ``LessonStoppedError``.
 
     With *existing* set (deepen, or a repair of an earlier draft) only chosen cells or
-    sections change. Contract violations go back to the model once.
+    sections change. Contract violations go back to the model once. *rules* is the text of
+    ``rules.prompt_block``: approved rules, added to every system prompt.
     """
-    writer = _Writer(llm, placed, notes, existing, feedback)
+    writer = _Writer(llm, placed, notes, existing, feedback, rules)
     content = await writer.draft()
     violations = writer.violations(content)
     if violations:

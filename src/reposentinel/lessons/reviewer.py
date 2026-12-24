@@ -139,8 +139,12 @@ async def review(
     draft: LessonDraft,
     notes: ResearchNotes,
     original: str | None = None,
+    rules: str = "",
 ) -> ReviewReport:
-    """Score *draft* against the notes. *original* is the lesson before an edit."""
+    """Score *draft* against the notes. *original* is the lesson before an edit.
+
+    *rules* is the text of ``rules.prompt_block``: approved rules for this lesson, or "".
+    """
     lesson = clean_text(_shown(draft, original))
     if len(lesson) > _MAX_LESSON_CHARS:
         raise LessonStoppedError("the lesson is too long to review in full")
@@ -158,7 +162,7 @@ async def review(
             untrusted("lesson", lesson),
         ]
     )
-    system = f"{_SYSTEM}\n\n{_DATED.format(today=datetime.now(UTC).date())}"
+    system = f"{_SYSTEM}\n\n{_DATED.format(today=datetime.now(UTC).date())}{rules}"
     answer = await llm.ask(system, user, ReviewAnswer, _MAX_OUTPUT_TOKENS)
     # Asked together with the scores, the model checked only a few promises.
     broken: tuple[ReviewIssue, ...] = ()

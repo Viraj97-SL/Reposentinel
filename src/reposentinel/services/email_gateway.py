@@ -15,6 +15,7 @@ from html import escape
 from typing import Any
 
 from reposentinel.config.settings import Settings
+from reposentinel.lessons.rules import Rule
 from reposentinel.schemas.core import ApprovalStatus
 from reposentinel.services.run_health import RunHealth
 from reposentinel.services.state_store import StateStore
@@ -198,6 +199,35 @@ class EmailGateway:
             self._send_html(subject, body)
         except Exception as exc:
             log.error("email_gateway.lesson_notify_failed", error=str(exc))
+            return False
+        return True
+
+    def send_new_rules(self, rules: Sequence[tuple[Rule, dict[str, str]]]) -> bool:
+        """Ask the owner about each rule, with one token for each action. False if not sent."""
+        base = f"{self._s.api_base_url.rstrip('/')}/decide?token="
+        parts = []
+        for rule, tokens in rules:
+            lines = "".join(
+                f"<li><strong>{escape(name)}:</strong> {escape(value)}</li>"
+                for name, value in rule.shown()
+            )
+            links = " &nbsp; ".join(
+                f'<a href="{escape(base + token, quote=True)}">{escape(action.capitalize())}</a>'
+                for action, token in tokens.items()
+            )
+            parts.append(f"<ul>{lines}</ul><p>{links}</p><hr/>")
+        body = (
+            "<h3>New rules from your corrections</h3>"
+            "<p>A model proposed these after you changed a lesson. An approved rule is given, "
+            "exactly as it stands here, to the author and the reviewer of every lesson it "
+            "applies to. Without an answer it is not used.</p>"
+            f"<hr/>{''.join(parts)}"
+            "<p>Each link opens a page that asks you to confirm.</p>"
+        )
+        try:
+            self._send_html(f"[RepoSentinel] {len(parts)} new rules to approve or reject", body)
+        except Exception as exc:
+            log.error("email_gateway.rules_notify_failed", error=str(exc))
             return False
         return True
 

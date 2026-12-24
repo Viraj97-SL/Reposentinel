@@ -110,6 +110,7 @@ def build_chat_llm(
     max_output_tokens: int | None = None,
     temperature: float | None = None,
     json_mode: bool = False,
+    thinking_tokens: int = THINKING_HEADROOM_TOKENS,
 ) -> BaseChatModel:
     """Build the configured chat model.
 
@@ -120,6 +121,7 @@ def build_chat_llm(
         temperature: overrides ``settings.temperature`` when given.
         json_mode: ask Gemini for ``application/json`` output. Ignored for
             OpenAI, whose JSON mode cannot return a top-level array.
+        thinking_tokens: headroom for Gemini. 0 makes ``max_output_tokens`` a hard cap.
     """
     resolved_tokens = (
         max_output_tokens if max_output_tokens is not None else settings.max_tokens_per_call
@@ -129,7 +131,7 @@ def build_chat_llm(
     if settings.provider == "gemini":
         kwargs: dict[str, Any] = {
             "model": settings.model_name,
-            "max_output_tokens": resolved_tokens + THINKING_HEADROOM_TOKENS,
+            "max_output_tokens": resolved_tokens + thinking_tokens,
             "google_api_key": settings.gemini_api_key or None,
             "timeout": REQUEST_TIMEOUT_SECONDS,
             "max_retries": 3,

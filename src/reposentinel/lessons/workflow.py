@@ -11,9 +11,9 @@ import asyncio
 import re
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
-from typing import TypeVar
+from typing import Protocol, TypeVar
 
 from reposentinel.curriculum.architect import propose
 from reposentinel.curriculum.coverage import redirect_if_covered
@@ -50,6 +50,7 @@ from reposentinel.lessons.resume import (
     content_hash,
     reason_not_to_continue,
 )
+from reposentinel.lessons.rules import Rule, broken_check, prompt_block, select_rules
 from reposentinel.schemas.core import LLMUsage
 from reposentinel.utils.content_safety import slugify
 from reposentinel.utils.logging import get_logger
@@ -66,10 +67,21 @@ REPO_MAP_CHARS = 60_000
 _RUNNABLE = {RunOutcome.PASSED, RunOutcome.NOT_FULLY_TESTED}
 
 Research = Callable[[LessonLLM, PlacedOrder], Awaitable[ResearchNotes]]
-Review = Callable[
-    [LessonLLM, PlacedOrder, LessonDraft, ResearchNotes, str | None], Awaitable[ReviewReport]
-]
 RunNotebook = Callable[[str, str], Awaitable[ExecutionReport]]
+
+
+class Review(Protocol):
+    """Any reviewer. *rules* is text to add to the end of its system prompt."""
+
+    def __call__(
+        self,
+        llm: LessonLLM,
+        placed: PlacedOrder,
+        draft: LessonDraft,
+        notes: ResearchNotes,
+        original: str | None = None,
+        rules: str = "",
+    ) -> Awaitable[ReviewReport]: ...
 
 
 _FALSE_CLAIM = (
@@ -96,6 +108,8 @@ class LessonWorkflow:
     saved: SavedLesson | None = None
     # Set when lessons are checked for outdated code.
     repairs: Repairs | None = None
+    # Rules the owner approved. The ones that fit the lesson are used (SPEC-006, FR-5).
+    rules: Sequence[Rule] = ()
 
     async def run(self, focus: str, timeout: float) -> LessonProgress:
         """Make one lesson. Never raises for a stopped lesson: read ``error``."""
@@ -191,6 +205,7 @@ class LessonWorkflow:
         placed = await self._restore(progress, hub) or await self._choose(
             progress, hub, focus, found
         )
+        progress.rules = select_rules(self.rules, placed.path)
         original = None
         if placed.order.operation is Operation.DEEPEN:
             original = hub.files.get(placed.path)
@@ -206,9 +221,11 @@ class LessonWorkflow:
         notes = progress.notes
         if progress.draft is None:
             self._enter(progress, "writing")
-            progress.draft = await write_lesson(self.llm, placed, notes, original)
+            progress.draft = await self._write(progress, notes, original)
             self._save(progress)
-        if progress.review is None or not progress.review.passed:
+        is_reviewed = progress.review is not None and progress.review.passed
+        # A saved lesson may have passed before a rule was approved.
+        if not is_reviewed or self._broken_rule(progress, progress.draft, original):
             await self._review(progress, placed, notes, original, MAX_REVISIONS)
             self._save(progress)
 
@@ -224,9 +241,40 @@ class LessonWorkflow:
         self.save(None)
         if placed.format is LessonFormat.NOTEBOOK:
             await self._run_and_repair(progress, placed, notes, original, hub, deadline)
+        else:
+            self._note_head(progress, number)
         self._enter(progress, "asking for review")
         self.publisher.mark_ready(number, self._body(progress))
         progress.ready = True
+
+    def _note_head(self, progress: LessonProgress, number: int) -> None:
+        """Needed only to learn from corrections, so a failure does not stop the lesson."""
+        try:
+            progress.head_sha = self.publisher.head_sha(number)
+        except LessonStoppedError as exc:
+            log.warning("lesson.head_not_read", pr_number=number, error=str(exc))
+
+    async def _write(
+        self,
+        progress: LessonProgress,
+        notes: ResearchNotes,
+        existing: str | None,
+        feedback: str = "",
+    ) -> LessonDraft:
+        placed, rules = _need(progress.placed), prompt_block(progress.rules)
+        return await write_lesson(self.llm, placed, notes, existing, feedback, rules)
+
+    async def _ask_reviewer(
+        self,
+        progress: LessonProgress,
+        draft: LessonDraft,
+        notes: ResearchNotes,
+        original: str | None,
+    ) -> ReviewReport:
+        placed, rules = _need(progress.placed), prompt_block(progress.rules)
+        if not rules:
+            return await self.review(self.llm, placed, draft, notes, original)
+        return await self.review(self.llm, placed, draft, notes, original, rules=rules)
 
     async def _choose(
         self, progress: LessonProgress, hub: HubSnapshot, focus: str, found: tuple[Finding, ...]
@@ -272,9 +320,10 @@ class LessonWorkflow:
             self._enter(progress, "reviewing")
             draft = _need(progress.draft)
             problem = self._outdated_left(progress, draft, original)
+            problem = problem or self._broken_rule(progress, draft, original)
             if problem is None:
-                report = rejected or await self.review(
-                    self.llm, placed, draft, notes, reviewed or original
+                report = rejected or await self._ask_reviewer(
+                    progress, draft, notes, reviewed or original
                 )
                 rejected = None
                 progress.review = report
@@ -290,7 +339,7 @@ class LessonWorkflow:
                 progress.is_rejected = True
                 raise LessonStoppedError(problem)
             self._enter(progress, "revising")
-            progress.draft = await write_lesson(self.llm, placed, notes, draft.content, problem)
+            progress.draft = await self._write(progress, notes, draft.content, problem)
             progress.review = None
 
     def _outdated_left(
@@ -300,6 +349,12 @@ class LessonWorkflow:
         if self.repairs is None:
             return None
         return self.repairs.problem(draft.content, draft.path, progress.fixes, original)
+
+    def _broken_rule(
+        self, progress: LessonProgress, draft: LessonDraft, original: str | None
+    ) -> str | None:
+        """Text checks are for code, not for the reviewer's judgement (SPEC-006, FR-6)."""
+        return broken_check(progress.rules, draft.content, draft.path, original)
 
     async def _run_and_repair(
         self,
@@ -311,7 +366,7 @@ class LessonWorkflow:
         deadline: float,
     ) -> None:
         number = _need(progress.pr_number)
-        head = self.publisher.head_sha(number)
+        head = progress.head_sha = self.publisher.head_sha(number)
         for repairs in range(MAX_REPAIRS + 1):
             self._enter(progress, "running the notebook")
             report = progress.execution = await self.run_notebook(head, placed.path)
@@ -328,11 +383,12 @@ class LessonWorkflow:
             self._enter(progress, "repairing")
             feedback = f"Cell {report.failed_cell} failed when run: {report.error}\n{_FALSE_CLAIM}"
             draft = _need(progress.draft)
-            progress.draft = await write_lesson(self.llm, placed, notes, draft.content, feedback)
+            progress.draft = await self._write(progress, notes, draft.content, feedback)
             # A repair changes reviewed text, so the change is reviewed, with no revision.
             reviewed = already_reviewed(draft.content, progress.draft.content)
             await self._review(progress, placed, notes, original, 0, reviewed)
-            head = self.publisher.amend(number, self._files(progress, placed, hub), head, hub.sha)
+            files = self._files(progress, placed, hub)
+            head = progress.head_sha = self.publisher.amend(number, files, head, hub.sha)
 
     def _files(
         self, progress: LessonProgress, placed: PlacedOrder, hub: HubSnapshot

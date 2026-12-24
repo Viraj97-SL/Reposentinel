@@ -11,6 +11,7 @@ from typing import Any
 
 from reposentinel.agents.analysis_nodes import AnalysisNodes
 from reposentinel.agents.lesson_health import notebook_signals, plan_signals
+from reposentinel.agents.lesson_learning import LEARN_TIMEOUT_SECONDS, Learner
 from reposentinel.agents.memory_sync import SYNC_TIMEOUT_SECONDS, read_pr_state, sync_memory
 from reposentinel.agents.pipeline_log import log
 from reposentinel.curriculum.homes import load_curriculum
@@ -25,6 +26,8 @@ from reposentinel.lessons.repairs import RETRY_AFTER_DAYS, Repairs
 from reposentinel.lessons.researcher import research
 from reposentinel.lessons.resume import SavedLesson
 from reposentinel.lessons.reviewer import review
+from reposentinel.lessons.rule_model import RULE_TOKEN_LIMIT, RuleModel
+from reposentinel.lessons.rules import Rule
 from reposentinel.lessons.runner import wait_for_run
 from reposentinel.lessons.sources import SourceFinder, WebSourceFinder
 from reposentinel.lessons.workflow import LessonWorkflow
@@ -32,6 +35,7 @@ from reposentinel.schemas.core import LLMUsage, PipelineStatus
 from reposentinel.schemas.pipeline_state import PipelineState
 from reposentinel.services.email_gateway import EmailGateway
 from reposentinel.services.github_client import GitHubClient
+from reposentinel.services.lesson_memory import LessonMemory
 from reposentinel.services.run_health import HealthSignal, evaluate_lesson
 from reposentinel.utils.logging import bind_run_context, clear_run_context
 
@@ -66,6 +70,7 @@ def lesson_record(progress: LessonProgress, usage: LLMUsage) -> dict[str, Any]:
     if order is not None:
         # Read back by ``StateStore.recent_fixes``.
         order = {**order, "fixes": sorted({f.rule_id for f in progress.fixes})}
+        order = {**order, "rules": [rule.id for rule in progress.rules]}
     return {
         "status": "ready" if progress.ready else "stopped",
         "pr_number": progress.pr_number,
@@ -76,6 +81,8 @@ def lesson_record(progress: LessonProgress, usage: LLMUsage) -> dict[str, Any]:
         "total_tokens": usage.total_tokens,
         "cost_usd": usage.cost_usd,
         "error": progress.error,
+        # Empty: there is a pull request, but its commit is not known.
+        "bot_commit": progress.head_sha or ("" if progress.pr_number else None),
     }
 
 
@@ -98,6 +105,9 @@ class LessonRuns(AnalysisNodes):
             self._prepare_connections(run_id, self._lesson_config())
             # Before the planner reads memory.
             signals = await self._sync_memory(run_id, deadline)
+            signals = [*signals, *await self._learn(deadline)]
+            rules, rule_signals = self._approved_rules()
+            signals = [*signals, *rule_signals]
             saved = self._saved_lesson()
             plan: dict[str, Any] = {}
             if saved is None:
@@ -106,7 +116,7 @@ class LessonRuns(AnalysisNodes):
                 )
                 llm.usage = llm.usage + LLMUsage(total_tokens=planner_tokens)
                 signals = [*signals, *planner_signals]
-            workflow = self._lesson_workflow(run_id, llm, plan, deadline, saved)
+            workflow = self._lesson_workflow(run_id, llm, plan, deadline, saved, rules)
             left = max(deadline - time.monotonic(), 1.0)
             is_started = True
             progress = await workflow.run(json.dumps(plan), left)
@@ -140,6 +150,29 @@ class LessonRuns(AnalysisNodes):
             return []
         self._store.log_event(run_id, "memory_sync_failed", {"errors": failures})
         return [HealthSignal(name="memory_sync_failed", detail="; ".join(failures)[:1000])]
+
+    async def _learn(self, deadline: float) -> list[HealthSignal]:
+        """Corrections and new rules (SPEC-006). A problem never stops this run."""
+        if not self._s.memory_enabled:
+            return []
+        learner = Learner(
+            LessonMemory(self._store),
+            self._email,
+            lambda: self._gh.repo,
+            lambda used: RuleModel(self._s, RULE_TOKEN_LIMIT - used),
+            self._s.github_repo_url,
+        )
+        return await learner.run(min(LEARN_TIMEOUT_SECONDS, deadline - time.monotonic()))
+
+    def _approved_rules(self) -> tuple[tuple[Rule, ...], list[HealthSignal]]:
+        if not self._s.memory_enabled:
+            return (), []
+        try:
+            return LessonMemory(self._store).active_rules(self._s.github_repo_url), []
+        except Exception as exc:
+            log.error("lesson_run.rules_not_read", error=str(exc)[:300])
+            detail = f"the lesson was written without them: {type(exc).__name__}: {exc}"
+            return (), [HealthSignal(name="rules_not_read", detail=detail[:1000])]
 
     def _record_health(self, run_id: str, error: str | None, signals: list[HealthSignal]) -> None:
         """One verdict per run. Failing to store it never changes the run's result."""
@@ -225,6 +258,7 @@ class LessonRuns(AnalysisNodes):
         plan: dict[str, Any],
         deadline: float,
         saved: SavedLesson | None = None,
+        rules: tuple[Rule, ...] = (),
     ) -> LessonWorkflow:
         repo, branch = self._gh.repo, self._s.target_branch
         curriculum = load_curriculum()
@@ -249,6 +283,7 @@ class LessonRuns(AnalysisNodes):
             save=lambda steps: self._save_lesson(run_id, steps),
             saved=saved,
             repairs=self._repairs(),
+            rules=rules,
             on_step=lambda step: self._update_status(
                 run_id, _STATUS.get(step, PipelineStatus.ANALYZING), step
             ),

@@ -92,8 +92,8 @@ All tables are new, so an older version ignores them. Turn off with `LESSON_RECH
 ## 13. Traceability
 | Requirement | Acceptance criteria | Tests | Status |
 |---|---|---|---|
-| FR-1 to FR-3, FR-8 | AC-1 to AC-3, AC-8 | `test_corrections.py` | Planned |
-| FR-4 | AC-4 | `test_decisions.py`, `test_api.py` | Planned |
-| FR-5 to FR-7 | AC-5 to AC-7 | `test_lesson_rules.py` | Planned |
+| FR-1 to FR-3, FR-8 | AC-1 to AC-3, AC-8 | `test_corrections.py`, `test_lesson_rules.py`, `test_decisions.py` | Built |
+| FR-4 | AC-4 | `test_decisions.py`, `test_api.py`, `test_lesson_rules.py`, `test_corrections.py` | Built |
+| FR-5 to FR-7 | AC-5 to AC-7 | `test_lesson_rules.py`, `test_corrections.py`, `test_decisions.py` | Built |
 | FR-9, FR-10 | AC-9 to AC-11 | `test_recheck.py` | Planned |
 | FR-11 to FR-13 | AC-12 to AC-15 | `test_lesson_plan.py` | Planned |
