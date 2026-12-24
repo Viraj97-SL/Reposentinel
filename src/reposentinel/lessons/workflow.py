@@ -96,6 +96,8 @@ class LessonWorkflow:
     saved: SavedLesson | None = None
     # Set when lessons are checked for outdated code.
     repairs: Repairs | None = None
+    # Receives each version that was turned down, and why (SPEC-005, FR-8).
+    keep_rejected: Callable[[LessonDraft, str], None] = field(default=lambda draft, reason: None)
 
     async def run(self, focus: str, timeout: float) -> LessonProgress:
         """Make one lesson. Never raises for a stopped lesson: read ``error``."""
@@ -286,6 +288,7 @@ class LessonWorkflow:
                 # An earlier review says nothing about this draft.
                 progress.review = rejected = None
                 left, rescans = rescans, rescans - 1
+            self.keep_rejected(draft, problem)
             if left == 0:
                 progress.is_rejected = True
                 raise LessonStoppedError(problem)
@@ -316,8 +319,10 @@ class LessonWorkflow:
             self._enter(progress, "running the notebook")
             report = progress.execution = await self.run_notebook(head, placed.path)
             if report.outcome in _RUNNABLE:
-                _check_enough_ran(_need(progress.draft), report)
+                self._check_enough_ran(_need(progress.draft), report)
                 return
+            if report.outcome is RunOutcome.FAILED:
+                self.keep_rejected(_need(progress.draft), f"the notebook failed: {report.error}")
             repairable = report.outcome is RunOutcome.FAILED and report.failed_cell is not None
             if not repairable or repairs == MAX_REPAIRS:
                 raise LessonStoppedError(f"the notebook {report.outcome.value}: {report.error}")
@@ -333,6 +338,14 @@ class LessonWorkflow:
             reviewed = already_reviewed(draft.content, progress.draft.content)
             await self._review(progress, placed, notes, original, 0, reviewed)
             head = self.publisher.amend(number, self._files(progress, placed, hub), head, hub.sha)
+
+    def _check_enough_ran(self, draft: LessonDraft, report: ExecutionReport) -> None:
+        """A lesson whose code was mostly skipped has not been tested in any useful sense."""
+        code = sum(cell.kind == "code" for cell in read_cells(draft.content))
+        if len(report.skipped_cells) * 2 > code:
+            problem = f"only {code - len(report.skipped_cells)} of {code} code cells ran in full"
+            self.keep_rejected(draft, problem)
+            raise LessonStoppedError(problem)
 
     def _files(
         self, progress: LessonProgress, placed: PlacedOrder, hub: HubSnapshot
@@ -373,15 +386,6 @@ def _need(value: T | None) -> T:
     if value is None:
         raise LessonStoppedError("a step ran before the one it depends on")
     return value
-
-
-def _check_enough_ran(draft: LessonDraft, report: ExecutionReport) -> None:
-    """A lesson whose code was mostly skipped has not been tested in any useful sense."""
-    code = sum(cell.kind == "code" for cell in read_cells(draft.content))
-    if len(report.skipped_cells) * 2 > code:
-        raise LessonStoppedError(
-            f"only {code - len(report.skipped_cells)} of {code} code cells ran in full"
-        )
 
 
 def _issues(report: ReviewReport) -> str:

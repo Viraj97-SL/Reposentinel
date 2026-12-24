@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, Field
 
 from reposentinel.curriculum.models import Frozen, LessonFormat, Operation, PlacedOrder
+from reposentinel.lessons.code_layout import keep_layout
 from reposentinel.lessons.contract import (
     check_markdown,
     check_notebook,
@@ -138,6 +139,12 @@ def _fenced(code: str) -> str:
     longest = max((len(run) for run in re.findall(r"`+", code)), default=0)
     fence = "`" * max(3, longest + 1)
     return f"{fence}python\n{code}\n{fence}"
+
+
+def _same_layout(old: Cell, new: Cell) -> Cell:
+    if old.kind != "code" or new.kind != "code":
+        return new
+    return Cell(kind="code", source=keep_layout(old.source, new.source))
 
 
 class _Links:
@@ -270,9 +277,8 @@ class _Writer:
         return await self._edit_page(content, task)
 
     async def _edit_cells(self, content: str, task: str) -> str:
-        numbered = "\n\n".join(
-            f"[cell {i}] ({c.kind})\n{c.source}" for i, c in enumerate(read_cells(content))
-        )
+        old = read_cells(content)
+        numbered = "\n\n".join(f"[cell {i}] ({c.kind})\n{c.source}" for i, c in enumerate(old))
         ask = (
             f"{task}\nAnswer with cell edits. 'index' is the number shown. Use 'replace' or "
             "'insert_after', target each index once, and never replace the badge cell. To correct "
@@ -280,11 +286,15 @@ class _Writer:
         )
         user = f"{ask}\n\n{untrusted('current lesson', numbered)}\n\n{self.brief}"
 
+        def cleaned(edit: CellEdit) -> CellEdit:
+            cells = [self.links.cell(cell) for cell in edit.cells]
+            # An index that does not exist is refused later, with its reason.
+            if edit.action == "replace" and edit.index < len(old):
+                cells = [_same_layout(old[edit.index], cell) for cell in cells]
+            return edit.model_copy(update={"cells": tuple(cells)})
+
         def apply(plan: CellEditPlan) -> str:
-            edits = [
-                e.model_copy(update={"cells": tuple(self.links.cell(c) for c in e.cells)})
-                for e in plan.edits
-            ]
+            edits = [cleaned(edit) for edit in plan.edits]
             return apply_cell_edits(content, edits)
 
         return await self._applied(user, CellEditPlan, apply)

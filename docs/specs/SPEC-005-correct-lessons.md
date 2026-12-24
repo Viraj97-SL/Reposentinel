@@ -86,7 +86,7 @@ The reviewer gave 5 of 5 on every score to all nine bot pull requests of 2026-12
 - `docs/evals/lessons/`: the six pairs and `labels.yaml`. Command: `python -m reposentinel.evals.lesson_benchmark`.
 - `config/official_docs.yaml`: name, aliases, hosts, pages, optional PyPI package, date checked.
 - `WorkOrder.technologies`; `ResearchNotes.official`.
-- Table `lesson_calls`, one row for each model call, 90 days, removed with its run.
+- Table `lesson_calls`, one row for each model call, 90 days, removed with its run. Table `lesson_drafts`, one row for each rejected version of a lesson, kept the same way: no single call holds a whole draft.
 - `run-lessons.yml` scripts: claim tests arrive in the pull request's description, and results use schema version 2. Added to the learning repo by its maintainer in a separate pull request.
 - Settings: `LESSON_REVIEWER`, `CLAIM_TESTS`, `OUTDATED_LESSONS` (new default).
 
@@ -109,7 +109,7 @@ None that block the work.
 2. Run the benchmark for both reviewers. Switch to `claims` if it catches more and does not reject more corrected lessons.
 3. Add the new runner scripts to the learning repo, then set `CLAIM_TESTS=on`.
 
-Rollback: set `LESSON_REVIEWER=scores`, `CLAIM_TESTS=off`, `OUTDATED_LESSONS=off`. The database only gains a table.
+Rollback: set `LESSON_REVIEWER=scores`, `CLAIM_TESTS=off`, `OUTDATED_LESSONS=off`. The database only gains tables.
 
 ## 13. Traceability
 | Requirement | Acceptance criteria | Tests | Status |

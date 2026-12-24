@@ -6,11 +6,12 @@ import asyncio
 import json
 import time
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
 from reposentinel.agents.analysis_nodes import AnalysisNodes
-from reposentinel.agents.lesson_health import notebook_signals, plan_signals
+from reposentinel.agents.lesson_health import call_signals, notebook_signals, plan_signals
 from reposentinel.agents.memory_sync import SYNC_TIMEOUT_SECONDS, read_pr_state, sync_memory
 from reposentinel.agents.pipeline_log import log
 from reposentinel.curriculum.homes import load_curriculum
@@ -19,7 +20,7 @@ from reposentinel.curriculum.outdated import load_rules
 from reposentinel.lessons.draft_pr import DraftPR
 from reposentinel.lessons.hub import read_hub
 from reposentinel.lessons.llm import BudgetedLLM, LessonLLM
-from reposentinel.lessons.models import ExecutionReport, ResearchNotes
+from reposentinel.lessons.models import ExecutionReport, LessonDraft, ResearchNotes
 from reposentinel.lessons.progress import LessonProgress
 from reposentinel.lessons.repairs import RETRY_AFTER_DAYS, Repairs
 from reposentinel.lessons.researcher import research
@@ -32,7 +33,9 @@ from reposentinel.schemas.core import LLMUsage, PipelineStatus
 from reposentinel.schemas.pipeline_state import PipelineState
 from reposentinel.services.email_gateway import EmailGateway
 from reposentinel.services.github_client import GitHubClient
+from reposentinel.services.lesson_calls import LessonCallLog
 from reposentinel.services.run_health import HealthSignal, evaluate_lesson
+from reposentinel.services.state_store import connect_with_retry
 from reposentinel.utils.logging import bind_run_context, clear_run_context
 
 _TREND_LIMIT = 8
@@ -90,7 +93,8 @@ class LessonRuns(AnalysisNodes):
         run_id = str(uuid.uuid4())
         bind_run_context(run_id)
         deadline = time.monotonic() + self._s.global_timeout_minutes * 60
-        llm = BudgetedLLM(self._s, self._s.lesson_token_limit, deadline)
+        calls = self._call_log(run_id)
+        llm = BudgetedLLM(self._s, self._s.lesson_token_limit, deadline, record=calls.add_call)
         saved: SavedLesson | None = None
         is_started = False
         signals: list[HealthSignal] = []
@@ -102,14 +106,24 @@ class LessonRuns(AnalysisNodes):
             plan: dict[str, Any] = {}
             if saved is None:
                 plan, planner_tokens, planner_signals = await self._plan_for_lesson(
-                    run_id, deadline
+                    run_id, deadline, calls
                 )
                 llm.usage = llm.usage + LLMUsage(total_tokens=planner_tokens)
                 signals = [*signals, *planner_signals]
-            workflow = self._lesson_workflow(run_id, llm, plan, deadline, saved)
+            workflow = self._lesson_workflow(
+                run_id,
+                llm,
+                plan,
+                deadline,
+                saved,
+                keep_rejected=lambda draft, reason: calls.add_rejected_draft(
+                    draft.path, draft.content, reason
+                ),
+            )
             left = max(deadline - time.monotonic(), 1.0)
             is_started = True
             progress = await workflow.run(json.dumps(plan), left)
+            signals = [*signals, *await self._calls_stored(calls)]
             return self._finish_lesson(run_id, progress, llm.usage, signals)
         except Exception as exc:
             log.exception("lesson_run.failed")
@@ -117,6 +131,7 @@ class LessonRuns(AnalysisNodes):
                 self._save_lesson(run_id, saved)
             error = f"{type(exc).__name__}: {exc}"
             self._update_status(run_id, PipelineStatus.FAILED, error_log=error)
+            signals = [*signals, *await self._calls_stored(calls)]
             self._record_health(run_id, error, signals)
             self._email.send_failure_notification(run_id, error)
             return False
@@ -124,6 +139,14 @@ class LessonRuns(AnalysisNodes):
             self._store.close()
             self._memory.close()
             clear_run_context()
+
+    def _call_log(self, run_id: str) -> LessonCallLog:
+        url = self._s.database_url
+        return LessonCallLog(run_id, self._s.code_version, lambda: connect_with_retry(url))
+
+    async def _calls_stored(self, calls: LessonCallLog) -> list[HealthSignal]:
+        """Wait for the last model calls to be stored, and say what is missing."""
+        return call_signals(await asyncio.to_thread(calls.finish))
 
     async def _sync_memory(self, run_id: str, deadline: float) -> list[HealthSignal]:
         """Remember the lessons a person has merged. A problem never stops this run."""
@@ -181,9 +204,10 @@ class LessonRuns(AnalysisNodes):
         }
 
     async def _plan_for_lesson(
-        self, run_id: str, deadline: float
+        self, run_id: str, deadline: float, calls: LessonCallLog
     ) -> tuple[dict[str, Any], int, list[HealthSignal]]:
         """The plan, its tokens and what went wrong with it, within the run's time."""
+        self._planner.record_call = calls.add_call
         plan, tokens = await asyncio.wait_for(
             self._lesson_plan(run_id), deadline - time.monotonic()
         )
@@ -225,6 +249,7 @@ class LessonRuns(AnalysisNodes):
         plan: dict[str, Any],
         deadline: float,
         saved: SavedLesson | None = None,
+        keep_rejected: Callable[[LessonDraft, str], None] = lambda draft, reason: None,
     ) -> LessonWorkflow:
         repo, branch = self._gh.repo, self._s.target_branch
         curriculum = load_curriculum()
@@ -235,6 +260,10 @@ class LessonRuns(AnalysisNodes):
 
         async def run_notebook(head: str, path: str) -> ExecutionReport:
             return await wait_for_run(repo, head, path, deadline, time.monotonic, asyncio.sleep)
+
+        def on_step(step: str) -> None:
+            llm.step = step
+            self._update_status(run_id, _STATUS.get(step, PipelineStatus.ANALYZING), step)
 
         return LessonWorkflow(
             llm=llm,
@@ -249,9 +278,8 @@ class LessonRuns(AnalysisNodes):
             save=lambda steps: self._save_lesson(run_id, steps),
             saved=saved,
             repairs=self._repairs(),
-            on_step=lambda step: self._update_status(
-                run_id, _STATUS.get(step, PipelineStatus.ANALYZING), step
-            ),
+            on_step=on_step,
+            keep_rejected=keep_rejected,
         )
 
     def _repairs(self) -> Repairs | None:

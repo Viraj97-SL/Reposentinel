@@ -20,6 +20,7 @@ from reposentinel.lessons.models import (
     Cell,
     CellEdit,
     ExecutionReport,
+    LessonDraft,
     LessonStoppedError,
     ReviewIssue,
     ReviewReport,
@@ -148,6 +149,7 @@ class Run:
         self.saves: list[SavedLesson | None] = []
         self.saved: SavedLesson | None = None
         self.repairs: Repairs | None = None
+        self.keep_rejected: Callable[[LessonDraft, str], None] = lambda draft, reason: None
         self.files: dict[str, str | None] = {**hub(), RAG: old_notebook(), "x.png": None}
 
     async def _research(self, llm, placed):
@@ -179,6 +181,7 @@ class Run:
             save=self.saves.append,
             saved=self.saved,
             repairs=self.repairs,
+            keep_rejected=self.keep_rejected,
         )
 
     def go(self, timeout: float = 2_700) -> LessonProgress:

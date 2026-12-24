@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -14,6 +15,7 @@ from pydantic import BaseModel
 from reposentinel.agents.base import BaseAgent
 from reposentinel.config.settings import Settings
 from reposentinel.schemas.core import AgentContext, AgentOutput, AgentStatus, LLMUsage
+from reposentinel.services.lesson_calls import ModelCall
 from reposentinel.services.llm_factory import build_chat_llm, extract_usage
 from reposentinel.services.memory_store import MemoryStore
 from reposentinel.utils.llm_output import parse_json_object, response_text
@@ -75,6 +77,8 @@ class PlannerAgent(BaseAgent):
         # this and post_run_analyst's equivalent were the only two agents
         # whose LLM-response parsing had no log line and no counter at all.
         self._last_parse_failed = False
+        # A lesson run stores this call with its others (SPEC-005, FR-8).
+        self.record_call: Callable[[ModelCall], None] = lambda call: None
 
     @property
     def name(self) -> str:
@@ -96,18 +100,33 @@ class PlannerAgent(BaseAgent):
 
         usage = LLMUsage()
         self._last_parse_failed = False
+        prompt = _PROMPT_TMPL.format(prior_summary=prior_summary)
+        raw, failure = "", "the run stopped before the answer came"
         try:
-            prompt = _PROMPT_TMPL.format(prior_summary=prior_summary)
             response = await self._llm.ainvoke(
                 [SystemMessage(content=_SYSTEM), HumanMessage(content=prompt)]
             )
             usage = extract_usage(response, self._s.model_name)
             raw = response_text(response)
             plan = self._parse_plan(raw, skip_topics)
+            failure = "the plan could not be read" if self._last_parse_failed else ""
         except Exception as exc:
+            failure = f"{type(exc).__name__}: {exc}"
             log.warning("planner.llm_failed_using_default", error=str(exc))
             plan = self._default_plan(skip_topics)
             self._last_parse_failed = True
+        finally:
+            self.record_call(
+                ModelCall(
+                    step="planning",
+                    prompt=_SYSTEM,
+                    input=prompt,
+                    model=self._s.model_name,
+                    answer=raw,
+                    failure=failure or None,
+                    usage=usage,
+                )
+            )
 
         plan["llm_parse_failures"] = 1 if self._last_parse_failed else 0
 

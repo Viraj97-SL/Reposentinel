@@ -234,16 +234,28 @@ def test_a_failed_run_also_lists_the_findings() -> None:
 
 
 def test_the_setting_decides_what_happens() -> None:
-    """AC-16: off by default, and then nothing is scanned."""
+    """AC-16; SPEC-005 FR-9 changed the default from "off" to "report"."""
     made = runs(None)
+    assert not made._repairs().is_fixing
+    made._s = made._s.model_copy(update={"outdated_lessons": "off"})
     assert made._repairs() is None
     made._store.recent_fixes.assert_not_called()
-    made._s = made._s.model_copy(update={"outdated_lessons": "report"})
-    assert not made._repairs().is_fixing
     made._s = made._s.model_copy(update={"outdated_lessons": "fix"})
     made._store.recent_fixes.return_value = frozenset({("a", "b")})
     fixing = made._lesson_workflow("run", MagicMock(), {}, 99.0).repairs
     assert fixing.is_fixing and fixing.tried == {("a", "b")}
+
+
+def test_without_a_setting_outdated_code_is_listed_and_not_repaired() -> None:
+    """SPEC-005 FR-9, AC-13."""
+    run = broken_run()
+    made = runs(None)
+    run.repairs = made._repairs()
+    made._lesson_workflow = MagicMock(return_value=run.workflow())
+    assert asyncio.run(made.run_lesson())
+    (line,) = made._email.send_lesson_ready.call_args.args[3]
+    assert RAG in line and "langchain.text_splitter" in line
+    assert all(RAG not in files for files, *_ in run.publisher.published)
 
 
 def test_findings_in_the_email_carry_no_markup_or_links() -> None:
