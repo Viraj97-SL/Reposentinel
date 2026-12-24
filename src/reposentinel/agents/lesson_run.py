@@ -67,6 +67,7 @@ _STATUS = {
     "reviewing": PipelineStatus.VALIDATING,
     "writing claim tests": PipelineStatus.VALIDATING,
     "running the notebook": PipelineStatus.VALIDATING,
+    "checking the claims for the reader": PipelineStatus.VALIDATING,
     "opening the pull request": PipelineStatus.PUBLISHING,
     "asking for review": PipelineStatus.PUBLISHING,
 }
@@ -313,6 +314,7 @@ class LessonRuns(AnalysisNodes):
         curriculum = load_curriculum()
         finder = WebSourceFinder(self._s)
         has_claim_tests = self._s.claim_tests == "on"
+        has_advice = self._s.claim_advice == "on" and self._s.lesson_reviewer == "scores"
 
         async def notes_for(model: LessonLLM, placed: PlacedOrder) -> ResearchNotes:
             return await research(model, finder, placed)
@@ -355,6 +357,7 @@ class LessonRuns(AnalysisNodes):
             plans=LessonPlans(self._store, self._s.github_repo_url)
             if self._s.uses_lesson_plans
             else None,
+            claim_advice=review_claims if has_advice else None,
         )
 
     def _repairs(self) -> Repairs | None:

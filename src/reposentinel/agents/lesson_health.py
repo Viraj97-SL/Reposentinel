@@ -44,7 +44,7 @@ def recheck_signals(progress: LessonProgress) -> list[HealthSignal]:
 
 
 def claim_signals(progress: LessonProgress) -> list[HealthSignal]:
-    """Central claims that nobody checked, and claim tests that did not run (SPEC-005)."""
+    """Claims that nobody checked, and claim tests that did not run (SPEC-005)."""
     signals = []
     claims = progress.review.claims if progress.review else ()
     left = [claim for claim in claims if claim.is_central and claim.verdict == "unchecked"]
@@ -53,6 +53,8 @@ def claim_signals(progress: LessonProgress) -> list[HealthSignal]:
         signals.append(HealthSignal(name="claims_not_checked", detail=detail))
     if reason := _why_no_claim_tests(progress):
         signals.append(HealthSignal(name="claim_tests_not_run", detail=reason))
+    if progress.advice and progress.advice.failure:
+        signals.append(HealthSignal(name="claim_advice_failed", detail=progress.advice.failure))
     return signals
 
 
