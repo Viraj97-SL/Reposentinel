@@ -147,6 +147,21 @@ def test_a_shutdown_takes_the_slot_only_when_it_is_close(days: int, is_chosen: b
     assert bool(chosen({RAG: lesson(call)}, rules=(rule,))) is is_chosen
 
 
+def test_a_fix_reads_the_rule_and_then_the_official_documentation() -> None:
+    """SPEC-005 FR-3: an order written by code names its technology too."""
+    intro = Cell(kind="markdown", source="# LangGraph Agents")
+    broken = build_notebook([intro, Cell(kind="code", source=OLD)], RAG)
+    run = Run()
+    run.files[RAG] = broken
+    run.repairs = repairs()
+    run.go()
+    saved = run.saves[0]
+    assert saved is not None and saved.placed.order.technologies == ("LangGraph",)
+    rule = next(r for r in RULES if r.id == "langchain-text-splitter")
+    assert saved.placed.read_first[0] == rule.source
+    assert "langgraph" in saved.placed.read_first[1]
+
+
 def test_a_mere_deprecation_does_not_take_the_slot() -> None:
     files: dict[str, str | None] = {RAG: lesson("from llama_index.core import KnowledgeGraphIndex")}
     assert chosen(files) == ()
