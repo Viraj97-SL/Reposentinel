@@ -160,3 +160,31 @@ class TestPlannerAgent:
         mock_llm.ainvoke.side_effect = Exception("force default plan path")
         output = await agent.execute(ctx)
         assert output.data["skip_topics"] == ["Deep Learning"]
+
+
+def test_a_merged_lesson_that_only_just_passed_reaches_the_prompt() -> None:
+    """AC-23 (FR-15): 4 of 5 on every score is stored as 80, below the skip limit."""
+    now = datetime.now(UTC)
+    known = {
+        "Hybrid Retrieval": {"best_quality_score": 80.0, "last_covered_at": now},
+        "Unreviewed Merge": {"best_quality_score": 0.0, "last_covered_at": now.isoformat()},
+        "Old Topic": {"best_quality_score": 100.0, "last_covered_at": now - timedelta(days=60)},
+    }
+    planner = PlannerAgent.__new__(PlannerAgent)
+    summary = planner._summarise_prior({"known_topics": known}, [])
+    assert "Hybrid Retrieval (80)" in summary
+    assert "Unreviewed Merge (0)" in summary
+    assert "Old Topic" not in summary
+
+
+def test_recently_covered_topics_are_newest_first_and_bounded() -> None:
+    """AC-23 (FR-15): many merges must not grow the prompt without limit."""
+    now = datetime.now(UTC)
+    known = {
+        f"Topic {n:02d}": {"best_quality_score": 90, "last_covered_at": now - timedelta(hours=n)}
+        for n in range(30)
+    }
+    planner = PlannerAgent.__new__(PlannerAgent)
+    summary = planner._summarise_prior({"known_topics": known}, [])
+    assert summary.index("Topic 00") < summary.index("Topic 19")
+    assert "Topic 20" not in summary

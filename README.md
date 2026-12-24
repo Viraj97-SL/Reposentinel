@@ -80,7 +80,7 @@ All roles use the same Gemini model, but in separate calls, each with one narrow
 
 - **Unfinished work:** a lesson that stops halfway is saved, and the next run continues it.
 - **Lesson records:** sources, review scores, notebook result and cost of each lesson. Repairs tried in the last 28 days are not repeated.
-- **Topic history:** the planner reads what the earlier pipeline covered. The current workflow does not add to it. It avoids duplicates by reading the learning repository itself.
+- **Topic history:** when you merge a lesson pull request, the next run records the topic, and the planner reads it. A closed pull request is not recorded. Duplicates are also avoided by reading the learning repository itself.
 
 ## Technology
 
@@ -204,8 +204,10 @@ A push to `main` deploys to production. The tables are created on the first star
 |---|---|
 | `GET /health` | Whether the database answers, and the status of the last run. Public |
 | `GET /runs`, `GET /runs/{run_id}` | Runs with their status and errors |
+| `GET /runs/{run_id}/health` | `healthy`, `degraded` or `failed`, with the reasons |
+| `GET /knowledge` | Topics recorded as covered |
 
-These need `Authorization: Bearer $API_AUTH_TOKEN`, except `/health`. The other endpoints (`/metrics`, `/knowledge`, `/runs/{run_id}/health` and `/approve`) mainly serve the [old workflow](docs/WORKFLOW_V1.md#monitoring-api).
+These need `Authorization: Bearer $API_AUTH_TOKEN`, except `/health`. The other endpoints (`/metrics` and `/approve`) serve the [old workflow](docs/WORKFLOW_V1.md#monitoring-api).
 
 The sources, review scores, notebook result and cost of each lesson are in the `lesson_runs` table. The API does not show them yet.
 

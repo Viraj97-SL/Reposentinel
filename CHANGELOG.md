@@ -10,6 +10,8 @@ Format: Keep a Changelog. Versioning: SemVer.
 - Outdated-code detector, off by default (`OUTDATED_LESSONS`): it finds lessons that teach removed APIs or retired models, and can repair a broken one instead of adding a new lesson.
 - Duplicate checks: a topic that a lesson already covers becomes an edit of that lesson.
 - `lesson_runs` table with the work order, sources, scores, run result and cost of each lesson.
+- Topic memory for the lesson workflow: a merged lesson pull request is recorded as covered at the next run; a closed one is not.
+- A health verdict (healthy, degraded or failed) for every lesson run.
 - Spec-driven project kit: CLAUDE.md, slash commands, spec, ADR, threat model, test strategy and PR templates.
 - Failure emails for startup and publishing errors, a Gemini key check, and a GitHub token expiry warning.
 ### Changed

@@ -10,6 +10,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from reposentinel.agents.analysis_nodes import AnalysisNodes
+from reposentinel.agents.lesson_health import notebook_signals, plan_signals
+from reposentinel.agents.memory_sync import SYNC_TIMEOUT_SECONDS, read_pr_state, sync_memory
 from reposentinel.agents.pipeline_log import log
 from reposentinel.curriculum.homes import load_curriculum
 from reposentinel.curriculum.models import PlacedOrder
@@ -30,6 +32,7 @@ from reposentinel.schemas.core import LLMUsage, PipelineStatus
 from reposentinel.schemas.pipeline_state import PipelineState
 from reposentinel.services.email_gateway import EmailGateway
 from reposentinel.services.github_client import GitHubClient
+from reposentinel.services.run_health import HealthSignal, evaluate_lesson
 from reposentinel.utils.logging import bind_run_context, clear_run_context
 
 _TREND_LIMIT = 8
@@ -90,32 +93,63 @@ class LessonRuns(AnalysisNodes):
         llm = BudgetedLLM(self._s, self._s.lesson_token_limit, deadline)
         saved: SavedLesson | None = None
         is_started = False
+        signals: list[HealthSignal] = []
         try:
             self._prepare_connections(run_id, self._lesson_config())
+            # Before the planner reads memory.
+            signals = await self._sync_memory(run_id, deadline)
             saved = self._saved_lesson()
             plan: dict[str, Any] = {}
             if saved is None:
-                plan, planner_tokens = await asyncio.wait_for(
-                    self._lesson_plan(run_id), deadline - time.monotonic()
+                plan, planner_tokens, planner_signals = await self._plan_for_lesson(
+                    run_id, deadline
                 )
                 llm.usage = llm.usage + LLMUsage(total_tokens=planner_tokens)
+                signals = [*signals, *planner_signals]
             workflow = self._lesson_workflow(run_id, llm, plan, deadline, saved)
             left = max(deadline - time.monotonic(), 1.0)
             is_started = True
             progress = await workflow.run(json.dumps(plan), left)
-            return self._finish_lesson(run_id, progress, llm.usage)
+            return self._finish_lesson(run_id, progress, llm.usage, signals)
         except Exception as exc:
             log.exception("lesson_run.failed")
             if saved is not None and not is_started:
                 self._save_lesson(run_id, saved)
             error = f"{type(exc).__name__}: {exc}"
             self._update_status(run_id, PipelineStatus.FAILED, error_log=error)
+            self._record_health(run_id, error, signals)
             self._email.send_failure_notification(run_id, error)
             return False
         finally:
             self._store.close()
             self._memory.close()
             clear_run_context()
+
+    async def _sync_memory(self, run_id: str, deadline: float) -> list[HealthSignal]:
+        """Remember the lessons a person has merged. A problem never stops this run."""
+        if not self._s.memory_enabled:
+            return []
+        failures = await sync_memory(
+            self._store,
+            self._memory,
+            lambda number: read_pr_state(self._gh.repo, number),
+            self._s.github_repo_url,
+            min(SYNC_TIMEOUT_SECONDS, deadline - time.monotonic()),
+        )
+        if not failures:
+            return []
+        self._store.log_event(run_id, "memory_sync_failed", {"errors": failures})
+        return [HealthSignal(name="memory_sync_failed", detail="; ".join(failures)[:1000])]
+
+    def _record_health(self, run_id: str, error: str | None, signals: list[HealthSignal]) -> None:
+        """One verdict per run. Failing to store it never changes the run's result."""
+        health = evaluate_lesson(error, signals)
+        try:
+            self._store.save_run_health(
+                run_id, health.verdict.value, [s.model_dump() for s in health.signals]
+            )
+        except Exception as exc:
+            log.error("lesson_run.health_save_failed", error=str(exc)[:300])
 
     def _saved_lesson(self) -> SavedLesson | None:
         """A lesson that an earlier run could not finish. A problem here costs only time."""
@@ -145,6 +179,16 @@ class LessonRuns(AnalysisNodes):
             "token_limit": self._s.lesson_token_limit,
             "started_at": datetime.now(UTC).isoformat(),
         }
+
+    async def _plan_for_lesson(
+        self, run_id: str, deadline: float
+    ) -> tuple[dict[str, Any], int, list[HealthSignal]]:
+        """The plan, its tokens and what went wrong with it, within the run's time."""
+        plan, tokens = await asyncio.wait_for(
+            self._lesson_plan(run_id), deadline - time.monotonic()
+        )
+        # Without memory there is no planner, by choice.
+        return plan, tokens, plan_signals(plan) if self._s.memory_enabled else []
 
     async def _lesson_plan(self, run_id: str) -> tuple[dict[str, Any], int]:
         """The planner's focus and the tokens it used. A lesson is possible without it."""
@@ -221,18 +265,27 @@ class LessonRuns(AnalysisNodes):
             is_fixing=mode == "fix",
         )
 
-    def _finish_lesson(self, run_id: str, progress: LessonProgress, usage: LLMUsage) -> bool:
-        """Store the evidence, then send exactly one email."""
+    def _finish_lesson(
+        self,
+        run_id: str,
+        progress: LessonProgress,
+        usage: LLMUsage,
+        signals: list[HealthSignal],
+    ) -> bool:
+        """Store the evidence, send exactly one email, then record the run's health."""
+        signals = [*signals, *notebook_signals(progress)]
         try:
             self._store.save_lesson_run(run_id, lesson_record(progress, usage))
         except Exception as exc:
             log.error("lesson_run.save_failed", error=str(exc))
             self._store.log_event(run_id, "lesson_save_failed", {"error": str(exc)})
+            signals = [*signals, HealthSignal(name="lesson_record_not_saved", detail=str(exc))]
         if not progress.ready or progress.placed is None:
             error = progress.error or "the lesson did not finish"
             if progress.pr_number:
                 error += f" (draft PR #{progress.pr_number})"
             self._update_status(run_id, PipelineStatus.FAILED, progress.step, error)
+            self._record_health(run_id, error, signals)
             if progress.outdated:
                 lines = "\n".join(progress.outdated)
                 error += f"\n\nOutdated code found in the repository:\n{lines}"
@@ -244,4 +297,6 @@ class LessonRuns(AnalysisNodes):
         title = progress.placed.order.title
         if not self._email.send_lesson_ready(title, url, tested, progress.outdated):
             self._store.log_event(run_id, "lesson_email_failed", {"pr_url": url})
+            signals = [*signals, HealthSignal(name="email_not_sent", detail=url)]
+        self._record_health(run_id, None, signals)
         return True

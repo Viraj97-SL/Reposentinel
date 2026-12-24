@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import uuid
 from collections.abc import Iterator
 
 import pytest
 
+from reposentinel.agents.memory_sync import PRState, sync_memory
 from reposentinel.schemas.core import PipelineStatus
+from reposentinel.services.memory_store import MemoryStore
 from reposentinel.services.state_store import StateStore
 
 URL = os.environ.get("TEST_DATABASE_URL", "")
@@ -122,3 +125,69 @@ def test_recent_fixes_are_read_back(store: StateStore) -> None:
             (run_id,),
         )
     assert not {item for item in store.recent_fixes(28) if item[0] == lesson}
+
+
+def lesson_pr(store: StateStore, repo_url: str, number: int, **record: object) -> str:
+    run_id = str(uuid.uuid4())
+    store.create_run(run_id, {"workflow": "v2", "repo_url": repo_url})
+    store.save_lesson_run(run_id, {"status": "stopped", "pr_number": number, **record})
+    return run_id
+
+
+def numbers(store: StateStore, repo_url: str, limit: int = 10) -> list[int]:
+    return [row["pr_number"] for row in store.pending_lesson_prs(repo_url, limit)]
+
+
+def test_pull_requests_wait_for_an_outcome(store: StateStore) -> None:
+    """SPEC-001 FR-15, AC-23, AC-24: one row per PR, of this repository only."""
+    repo = f"https://github.com/o/{uuid.uuid4().hex}"
+    lesson_pr(store, repo, 1, review={"accuracy": 4})
+    lesson_pr(store, f"{repo}.git/", 1)
+    lesson_pr(store, repo, 2)
+    lesson_pr(store, f"{repo}-other", 3)
+    store.save_lesson_run(lesson_pr(store, repo, 4), {"status": "stopped"})
+    rows = {row["pr_number"]: row for row in store.pending_lesson_prs(repo, 10)}
+    assert sorted(rows) == [1, 2, 4] and rows[1]["review_json"] == {"accuracy": 4}
+    store.set_lesson_pr_outcome(repo, 1, "merged")
+    store.set_lesson_pr_outcome(repo, 4, "closed")
+    assert numbers(store, repo) == [2]
+    assert numbers(store, f"{repo}-other") == [3]
+
+
+def test_checked_pull_requests_go_to_the_back(store: StateStore) -> None:
+    """SPEC-001 FR-15, AC-25: PRs left open must not hide the newer ones."""
+    repo = f"https://github.com/o/{uuid.uuid4().hex}"
+    lesson_pr(store, repo, 1)
+    lesson_pr(store, repo, 2)
+    assert numbers(store, repo, 1) == [1]
+    store.mark_lesson_pr_checked(repo, 1)
+    assert numbers(store, repo, 1) == [2]
+
+
+def test_merged_lesson_reaches_memory_once(store: StateStore) -> None:
+    """SPEC-001 FR-15, AC-23, AC-26: with the real memory tables."""
+    repo = f"https://github.com/o/{uuid.uuid4().hex}"
+    title = f"Retrieval {uuid.uuid4().hex}"
+    order = {"path": "a.ipynb", "order": {"title": title, "operation": "create"}}
+    review = {"accuracy": 5, "depth": 5, "teaching": 4, "grounding": 4}
+    lesson_pr(store, repo, 9, work_order=order, review=review)
+    memory = MemoryStore(URL)
+    try:
+        for _ in range(2):
+            found = asyncio.run(sync_memory(store, memory, lambda n: PRState.MERGED, repo, 30))
+            assert found == []
+        assert len(memory.get_topic_history(title)) == 1
+        assert memory.get_repo_knowledge([title])[title]["best_quality_score"] == 90.0
+    finally:
+        memory.close()
+
+
+def test_run_health_is_stored_redacted(store: StateStore) -> None:
+    """SPEC-001 FR-16, AC-28."""
+    run_id = str(uuid.uuid4())
+    store.create_run(run_id, {"workflow": "v2"})
+    signal = {"name": "lesson_not_ready", "detail": "bad key ghp_" + "a" * 30}
+    store.save_run_health(run_id, "failed", [signal])
+    found = store.get_run_health(run_id)
+    assert found is not None and found["verdict"] == "failed"
+    assert "ghp_" not in found["signals_json"][0]["detail"]

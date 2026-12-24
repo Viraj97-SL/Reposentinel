@@ -35,6 +35,8 @@ _RUN_ID_CHILD_TABLES = (
 _RUN_SURELY_OVER_HOURS = 3
 _CONNECT_ATTEMPTS = 4
 _CONNECT_TIMEOUT_SECONDS = 10
+# A repository URL in SQL, without a trailing slash or ".git", as _repo_key makes it.
+_STORED_REPO = r"lower(regexp_replace(r.config_snapshot->>'repo_url', '(\.git)?/*$', ''))"
 # Notice a dropped connection within a minute: a run can wait on GitHub for a long time.
 _KEEPALIVE = {
     "keepalives": 1,
@@ -192,6 +194,9 @@ CREATE TABLE IF NOT EXISTS lesson_runs (
     error           TEXT,
     created_at      TIMESTAMP   DEFAULT NOW()
 );
+-- What a person did with the pull request, 'merged' or 'closed'. NULL until then.
+ALTER TABLE lesson_runs ADD COLUMN IF NOT EXISTS pr_outcome VARCHAR(20);
+ALTER TABLE lesson_runs ADD COLUMN IF NOT EXISTS pr_checked_at TIMESTAMP;
 
 -- Finished steps of a lesson that has no pull request yet. Goes with its run.
 CREATE TABLE IF NOT EXISTS lesson_progress (
@@ -233,6 +238,10 @@ END $$;
 _CASCADE_MIGRATION = _CASCADE_MIGRATION_TEMPLATE.format(  # nosec B608
     tables=", ".join(f"'{t}'" for t in _RUN_ID_CHILD_TABLES)
 )
+
+
+def _repo_key(repo_url: str) -> str:
+    return repo_url.rstrip("/").removesuffix(".git").lower()
 
 
 class StateStore:
@@ -427,6 +436,47 @@ class StateStore:
                     redact(record["error"]) if record.get("error") else None,
                 ),
             )
+
+    def pending_lesson_prs(self, repo_url: str, limit: int) -> list[dict[str, Any]]:
+        """One row for each PR of *repo_url* without an outcome, longest unchecked first."""
+        # nosec B608 -- _STORED_REPO is a literal; every value is a parameter.
+        sql = f"""
+            SELECT * FROM (
+                SELECT DISTINCT ON (l.pr_number) l.lesson_id, l.run_id, l.pr_number,
+                       l.work_order_json, l.review_json, l.pr_checked_at
+                FROM lesson_runs l JOIN pipeline_runs r ON r.run_id = l.run_id
+                WHERE l.pr_number IS NOT NULL AND l.pr_outcome IS NULL AND {_STORED_REPO} = %s
+                ORDER BY l.pr_number, (l.work_order_json IS NULL), (l.review_json IS NULL),
+                         l.lesson_id DESC
+            ) AS pending
+            ORDER BY pr_checked_at NULLS FIRST, lesson_id
+            LIMIT %s
+        """  # nosec B608
+        with self._cursor_tx() as cur:
+            cur.execute(sql, (_repo_key(repo_url), limit))
+            return [dict(row) for row in cur.fetchall()]
+
+    def set_lesson_pr_outcome(self, repo_url: str, pr_number: int, outcome: str) -> None:
+        """Record the person's decision on every row of this PR."""
+        # nosec B608 -- _STORED_REPO is a literal; every value is a parameter.
+        sql = f"""
+            UPDATE lesson_runs AS l SET pr_outcome = %s, pr_checked_at = NOW()
+            FROM pipeline_runs AS r
+            WHERE r.run_id = l.run_id AND l.pr_number = %s AND {_STORED_REPO} = %s
+        """  # nosec B608
+        with self._cursor_tx() as cur:
+            cur.execute(sql, (outcome, pr_number, _repo_key(repo_url)))
+
+    def mark_lesson_pr_checked(self, repo_url: str, pr_number: int) -> None:
+        """Note that the PR was looked at and still has no outcome."""
+        # nosec B608 -- _STORED_REPO is a literal; every value is a parameter.
+        sql = f"""
+            UPDATE lesson_runs AS l SET pr_checked_at = NOW()
+            FROM pipeline_runs AS r
+            WHERE r.run_id = l.run_id AND l.pr_number = %s AND {_STORED_REPO} = %s
+        """  # nosec B608
+        with self._cursor_tx() as cur:
+            cur.execute(sql, (pr_number, _repo_key(repo_url)))
 
     def recent_fixes(self, days: int) -> frozenset[tuple[str, str]]:
         """``(path, rule id)`` of outdated code that a lesson run tried to fix lately."""

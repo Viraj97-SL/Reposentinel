@@ -23,6 +23,8 @@ log = get_logger(__name__)
 
 _FRESH_DAYS = 30
 _SKIP_QUALITY = 85.0
+# Bounds the prompt when many lessons are merged in a month.
+_MAX_RECENT_TOPICS = 20
 
 _SYSTEM = (
     "You are a strategic planner for an AI-driven learning repository curator. "
@@ -135,11 +137,15 @@ class PlannerAgent(BaseAgent):
     # ------------------------------------------------------------------
 
     def _derive_skip_topics(self, prior: dict[str, Any]) -> list[str]:
-        known = prior.get("known_topics", {})
-        skip = []
+        return [
+            topic for topic, _, quality in self._recent_topics(prior) if quality >= _SKIP_QUALITY
+        ]
+
+    def _recent_topics(self, prior: dict[str, Any]) -> list[tuple[str, datetime, float]]:
+        """Topics covered lately, whatever their score, in the order they were given."""
         now = datetime.now(UTC)
-        for topic, info in known.items():
-            quality = info.get("best_quality_score", 0)
+        recent = []
+        for topic, info in prior.get("known_topics", {}).items():
             last_covered = info.get("last_covered_at")
             if not last_covered:
                 continue
@@ -147,17 +153,19 @@ class PlannerAgent(BaseAgent):
                 last_covered = datetime.fromisoformat(last_covered)
             if last_covered.tzinfo is None:
                 last_covered = last_covered.replace(tzinfo=UTC)
-            days_ago = (now - last_covered).days
-            if days_ago <= _FRESH_DAYS and quality >= _SKIP_QUALITY:
-                skip.append(topic)
-        return skip
+            if (now - last_covered).days <= _FRESH_DAYS:
+                recent.append((topic, last_covered, info.get("best_quality_score") or 0))
+        return recent
 
     def _summarise_prior(self, prior: dict[str, Any], skip_topics: list[str]) -> str:
         known = prior.get("known_topics", {})
         source_quality = prior.get("source_quality", {})
+        newest = sorted(self._recent_topics(prior), key=lambda item: item[1], reverse=True)
+        recent = ", ".join(f"{topic} ({q:.0f})" for topic, _, q in newest[:_MAX_RECENT_TOPICS])
         lines = [
             f"Total known topics: {len(known)}",
             f"Recently well-covered (skip): {', '.join(skip_topics[:10]) or 'none'}",
+            f"Covered in the last {_FRESH_DAYS} days (quality 0-100): {recent or 'none'}",
             f"Source quality (avg relevance): {json.dumps(source_quality)}",
         ]
         return "\n".join(lines)
