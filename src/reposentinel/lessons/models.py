@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from enum import StrEnum
 from typing import Literal, Self
 
@@ -31,9 +32,25 @@ class Claim(Frozen):
     quote: str
 
 
+UNKNOWN_VERSION = "unknown"
+
+
+class OfficialPage(Frozen):
+    """One page of a technology's own documentation that the lesson is based on (FR-5)."""
+
+    technology: str
+    url: str
+    # The current release on PyPI, or "unknown".
+    version: str = UNKNOWN_VERSION
+    checked: date
+
+
 class ResearchNotes(Frozen):
+    # Only sources that a claim rests on.
     sources: tuple[SourceText, ...]
     claims: tuple[Claim, ...]
+    # Empty in notes saved before SPEC-005, and where no technology is taught.
+    official: tuple[OfficialPage, ...] = ()
 
 
 class Cell(Frozen):
