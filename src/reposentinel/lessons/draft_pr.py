@@ -357,14 +357,15 @@ def _sources(notes: ResearchNotes) -> str:
 
 
 def _scores(review: ReviewReport) -> str:
-    rows = "\n".join(
-        f"| {name.capitalize()} | {getattr(review, name)} |"
-        for name in ("accuracy", "depth", "teaching", "grounding")
-    )
-    issues = [f"- {i.severity}: {_code(i.location)} {_code(i.problem)}" for i in review.issues]
-    verdict = "passed" if review.passed else "did not pass"
-    lines = [f"## Review: {verdict}", "", "| Score (1 to 5) | |", "|---|---|", rows]
-    return "\n".join([*lines, *([""] if issues else []), *issues])
+    lines = [f"## Review: {'passed' if review.passed else 'did not pass'}"]
+    if review.is_scored:
+        names = ("accuracy", "depth", "teaching", "grounding")
+        rows = [f"| {name.capitalize()} | {getattr(review, name)} |" for name in names]
+        lines += ["", "| Score (1 to 5) | |", "|---|---|", *rows]
+    if review.issues:
+        issues = (f"- {i.severity}: {_code(i.location)} {_code(i.problem)}" for i in review.issues)
+        lines += ["", *issues]
+    return "\n".join(lines)
 
 
 def _run_result(

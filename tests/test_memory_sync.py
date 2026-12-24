@@ -13,6 +13,7 @@ from reposentinel.agents.memory_sync import (
     read_pr_state,
     sync_memory,
 )
+from reposentinel.lessons.models import ReviewReport
 
 REPO = "https://github.com/o/hub"
 
@@ -118,6 +119,22 @@ async def test_missing_review_counts_as_covered_but_not_strong() -> None:
     store, memory = Store(row(review_json=None)), Memory()
     assert await sync(store, memory, PRState.MERGED) == []
     assert memory.coverage[0]["quality_score"] == 0.0 and store.outcomes == {7: "merged"}
+
+
+@pytest.mark.parametrize(
+    ("verdicts", "quality"), [(["yes", "yes", "unclear", "unchecked"], 50.0), ([], 0.0)]
+)
+async def test_a_claim_review_has_no_scores_but_is_remembered(
+    verdicts: list[str], quality: float
+) -> None:
+    """FR-15, SPEC-005 FR-12: quality is the share of central claims that were confirmed."""
+    claim = {"text": "t", "place": "cell 1", "kind": "code", "evidence": ""}
+    claims = [{**claim, "is_central": True, "verdict": verdict} for verdict in verdicts]
+    aside = {**claim, "is_central": False, "verdict": "no"}
+    review = ReviewReport.model_validate({"claims": [*claims, aside], "passed": True})
+    store, memory = Store(row(review_json=review.model_dump(mode="json"))), Memory()
+    assert await sync(store, memory, PRState.MERGED) == []
+    assert memory.coverage[0]["quality_score"] == quality
 
 
 async def test_unusable_record_is_reported_once() -> None:

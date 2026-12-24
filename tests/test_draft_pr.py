@@ -487,3 +487,9 @@ def test_amend_stops_if_the_base_changed_a_file() -> None:
     with pytest.raises(LessonStoppedError, match="changed on master"):
         publisher.amend(7, {LESSON: "{}"}, "head1", "base1")
     repo.create_git_commit.assert_not_called()
+
+
+def test_a_review_without_scores_shows_no_score_table() -> None:
+    """SPEC-005 FR-12: the claim reviewer gives no scores, so none are printed as "None"."""
+    text = draft_pr._scores(ReviewReport(passed=True))
+    assert text == "## Review: passed"

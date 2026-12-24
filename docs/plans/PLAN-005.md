@@ -15,7 +15,7 @@ Each task starts with failing tests, on its own branch. Tasks of one wave touch 
 - [ ] T4 Stored model calls, and `report` by default (FR-8, FR-9): `lessons/llm.py`, `services/`, `agents/lesson_run.py`, `config/settings.py`
 
 **Wave 2**
-- [ ] T5 Claim review behind a switch (FR-10 to FR-12): `lessons/claim_review.py`
+- [x] T5 Claim review behind a switch (FR-10 to FR-12): `lessons/claim_review.py`
 - [ ] T6 Corrections, rules and decision links (SPEC-006 FR-1 to FR-8): `lessons/corrections.py`, `lessons/rules.py`, `services/`, `api.py`
 - [ ] T7 Re-check queue (SPEC-006 FR-9, FR-10): `lessons/recheck.py`
 

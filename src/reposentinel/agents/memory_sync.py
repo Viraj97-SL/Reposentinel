@@ -16,6 +16,7 @@ from github.Repository import Repository
 from pydantic import BaseModel, Field
 
 from reposentinel.curriculum.models import Operation
+from reposentinel.lessons.models import CheckedClaim
 from reposentinel.utils.logging import get_logger
 from reposentinel.utils.redact import redact
 
@@ -69,16 +70,23 @@ class _PlacedLesson(BaseModel):
     order: _Order
 
 
-class _Scores(BaseModel):
-    accuracy: int = Field(ge=1, le=5)
-    depth: int = Field(ge=1, le=5)
-    teaching: int = Field(ge=1, le=5)
-    grounding: int = Field(ge=1, le=5)
+class _Review(BaseModel):
+    """The parts of a stored ``review_json`` that memory needs."""
+
+    accuracy: int | None = Field(default=None, ge=1, le=5)
+    depth: int | None = Field(default=None, ge=1, le=5)
+    teaching: int | None = Field(default=None, ge=1, le=5)
+    grounding: int | None = Field(default=None, ge=1, le=5)
+    claims: tuple[CheckedClaim, ...] = ()
 
     @property
     def quality(self) -> float:
-        total = self.accuracy + self.depth + self.teaching + self.grounding
-        return total / 4 * _POINTS_PER_SCORE
+        """The mean score, or the share of central claims that were confirmed."""
+        scores = (self.accuracy, self.depth, self.teaching, self.grounding)
+        if given := [score for score in scores if score is not None]:
+            return sum(given) / len(given) * _POINTS_PER_SCORE
+        central = [claim.verdict for claim in self.claims if claim.is_central]
+        return 100 * central.count("yes") / len(central) if central else 0.0
 
 
 def read_pr_state(repo: Repository, number: int) -> PRState:
@@ -96,7 +104,7 @@ def _remember(memory: TopicMemory, row: dict[str, Any]) -> None:
     if review is None:
         log.warning("memory_sync.no_review", pr_number=row["pr_number"])
     # No review: the topic is recorded, but never counts as well covered.
-    quality = 0.0 if review is None else _Scores.model_validate(review).quality
+    quality = 0.0 if review is None else _Review.model_validate(review).quality
     run_id, topic = str(row["run_id"]), redact(lesson.order.title)
     action = "create" if lesson.order.operation is Operation.CREATE else "update"
     written = memory.get_topic_history(topic, limit=_HISTORY_LOOKBACK)
