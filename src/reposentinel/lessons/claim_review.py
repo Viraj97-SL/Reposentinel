@@ -129,6 +129,7 @@ async def review_claims(
     code = LessonCode(draft)
     has_code = is_notebook or bool(code)
     done = [_proved(c, code, is_notebook) if has_code else c for c in asked]
+    done = [_with_line(check, code) for check in done]
     checks = [*done, *over, *quotes]
     issues = [
         *_unmet_objectives(done[: len(goals)], objectives),
@@ -296,6 +297,14 @@ def _proved(check: _Check, code: LessonCode, is_notebook: bool) -> _Check:
     if problem is None:
         return check
     return check.judged("no", f"{problem}; the judge said: {claim.evidence}")
+
+
+def _with_line(check: _Check, code: LessonCode) -> _Check:
+    """The proof line goes into the report, for the claim tests (FR-13)."""
+    if check.claim.kind not in _ABOUT_CODE or not code.has(check.code):
+        return check
+    line = check.code.strip()[:_MAX_TEXT]
+    return replace(check, claim=check.claim.model_copy(update={"code": line}))
 
 
 def _unmet_objectives(goals: Sequence[_Check], objectives: Sequence[str]) -> Iterator[ReviewIssue]:

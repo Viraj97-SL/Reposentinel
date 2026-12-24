@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
@@ -221,6 +222,46 @@ def test_workflow_is_locked_down() -> None:
     (run,) = [s["run"] for s in job["steps"] if "git show" in s.get("run", "")]
     for script_file in (ROOT / ".github/scripts").glob("*.py"):
         assert script_file.name in run
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the runner is Linux")
+def test_a_base_commit_without_the_claim_script_does_not_fail_the_lesson(tmp_path: Path) -> None:
+    """AC-18, FR-14, SPEC-005: the workflow's own commands, on a base with the old scripts."""
+    flow = yaml.safe_load((ROOT / ".github/workflows/run-lessons.yml").read_text())
+    steps = {step["name"]: step.get("run", "") for step in flow["jobs"]["run"]["steps"]}
+    hub, temp = tmp_path / "hub", tmp_path / "temp"
+    (hub / ".github/scripts").mkdir(parents=True)
+    (temp / "lesson-results").mkdir(parents=True)
+    _git(hub, "init", "-q")
+    for name in ("run_lessons.py", "key_gate.py"):
+        source = (ROOT / ".github/scripts" / name).read_text()
+        (hub / ".github/scripts" / name).write_text(source)
+    sha = _commit(hub)
+    path = f"{Path(sys.executable).parent}:{os.environ['PATH']}"
+    env = {"PATH": path, "RUNNER_TEMP": str(temp), "BASE_SHA": sha, "HEAD_SHA": sha}
+    for name in ("Run changed notebooks", "Test the lesson's claims"):
+        command = ["bash", "-e", "-o", "pipefail", "-c", steps[name]]
+        subprocess.run(command, cwd=hub, env={**env, "STARTED_AT": "1"}, check=True)
+    assert json.loads((temp / "lesson-results/results.json").read_text())["schema_version"] == 1
+    assert not (temp / "claim-results").exists()
+
+
+def test_claim_tests_cannot_touch_the_result_of_the_lesson() -> None:
+    """FR-13, FR-14, SPEC-005: they start after its upload, and cannot fail the job."""
+    text = (ROOT / ".github/workflows/run-lessons.yml").read_text()
+    flow = yaml.safe_load(text)
+    # "edited" is left out: a changed description alone starts nothing.
+    assert "types" not in flow[True]["pull_request"]
+    steps = flow["jobs"]["run"]["steps"]
+    names = [step["name"] for step in steps]
+    upload, claims = names.index("Upload the results"), names.index("Test the lesson's claims")
+    assert upload < claims
+    for step in steps[claims:]:
+        assert step["continue-on-error"] is True and step["timeout-minutes"] <= 7
+        assert step["if"] == "success()"
+    first, second = steps[upload]["with"], steps[-1]["with"]
+    assert first["name"] != second["name"] and first["path"] != second["path"]
+    assert ".body" not in text and "event.pull_request.title" not in text
 
 
 def test_install_records_versions_and_retries_one_by_one(

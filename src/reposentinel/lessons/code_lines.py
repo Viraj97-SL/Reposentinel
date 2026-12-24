@@ -44,6 +44,25 @@ class LessonCode:
         return wanted in self._lines or (len(wanted) >= _MIN_PART and wanted in self._text)
 
 
+def find_lines(source: str, quote: str) -> tuple[int, ...]:
+    """The lines of *source*, from 1, at which *quote* starts, by the rules of ``LessonCode``."""
+    wanted = _squeeze(_code_only(clean_text(quote)))
+    lines = [_squeeze(clean_text(line)) for line in _code_only(source).split("\n")]
+    if not wanted:
+        return ()
+    if wanted in lines:
+        return tuple(number for number, line in enumerate(lines, 1) if line == wanted)
+    text = "".join(lines)
+    if len(wanted) < _MIN_PART or wanted not in text:
+        return ()
+    left = text.index(wanted)
+    for number, line in enumerate(lines, 1):
+        if left < len(line):
+            return (number,)
+        left -= len(line)
+    return ()
+
+
 def _squeeze(code: str) -> str:
     return "".join(code.split())
 
@@ -53,7 +72,8 @@ def _code_only(code: str) -> str:
     lines = code.splitlines(keepends=True)
     for (top, left), (bottom, right) in reversed(list(_words(code))):
         rest = lines[bottom - 1][right:]
-        lines[top - 1 : bottom] = [lines[top - 1][:left] + rest]
+        # Empty lines take the place of a docstring, so that line numbers stay right.
+        lines[top - 1 : bottom] = [lines[top - 1][:left], *["\n"] * (bottom - top), rest]
     return "".join(lines)
 
 

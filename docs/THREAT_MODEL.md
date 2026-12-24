@@ -5,7 +5,7 @@ Covers the current pipeline and the SPEC-001 changes. "Built" means in the worki
 GitHub App private key or token, Gemini, Tavily and YouTube keys, SMTP and database credentials, the integrity of the public learning repo, model budget, maintainer email address.
 
 ## Trust boundaries
-Internet to API; API and pipeline to Postgres; pipeline to Gemini; pipeline to web sources (untrusted); pipeline to GitHub; draft PR to GitHub Actions (untrusted code, new in SPEC-001).
+Internet to API; API and pipeline to Postgres; pipeline to Gemini; pipeline to web sources (untrusted); pipeline to GitHub; draft PR to GitHub Actions (untrusted code, new in SPEC-001); the PR description to GitHub Actions (untrusted tests, new in SPEC-005, off by default).
 
 ## STRIDE
 | Threat | Component | Scenario | Control | Status |
@@ -18,6 +18,11 @@ Internet to API; API and pipeline to Postgres; pipeline to Gemini; pipeline to w
 | Information disclosure | Logs, email, errors | Secret appears in an error | Redaction; generic API errors | Built |
 | Information disclosure | Notebook runner | Generated code reads secrets | Runs in Actions with no secrets and a read-only token | Built |
 | Tampering | Notebook runner | A notebook forges its own result file | Size and schema checks; must agree with the job result; a person reads the diff. A careful forgery remains possible | Built, gap accepted |
+| Elevation of privilege | Claim tests | A stranger hides code in a pull request's description, where an approver does not see it | Only blocks on `reposentinel/` branches of the learning repo itself count; no secrets, read-only token, the same job as the notebook (ADR-0007) | Built, off by default |
+| Tampering | Claim tests | The block injects a command, or is damaged, huge or for another commit | Read from the event file, never in a command or expression; limits on size and unpacked size, shape check, SHA-256 of the notebook | Built, off by default |
+| Tampering | Claim tests | A test changes the lesson's result or files | The result is uploaded before the first test starts and is read from that upload only; fresh process and copy of the repository per test. Code that stops the runner can still fail the job, as a notebook can | Built, off by default, gap accepted |
+| Denial of service | Claim tests | A test hangs, fills the machine or uses up the run's budget | Limits on time, memory, file size and processes; the process group is killed; steps cannot fail the job; one model call, skipped when tokens or time are short | Built, off by default |
+| Spoofing | Claim tests | A test or lesson forges its claim results | Schema and size checks, escaped text; the results are advice and decide nothing | Built, off by default, gap accepted |
 | Tampering | Readers | A merged lesson harms the people who run it | Rules against file deletion, private files, sockets, native calls and piped shell commands; a person reads the diff. The rules can be evaded | Built, gap accepted |
 | Tampering | Dependencies of lessons | An invented package name is registered by an attacker | Only packages on a reviewed list (`lessons/packages.py`), and they must install during the run; new packages are listed in the PR; a repair restores `requirements.txt`. A package that exists can still be hostile | Built, gap accepted |
 | Denial of service | Notebook runner | A fork PR at the same commit replaces our run | Only runs from the learning repo itself count | Built |

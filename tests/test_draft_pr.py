@@ -284,6 +284,22 @@ def test_mark_ready_and_head_sha() -> None:
     pr.enable_automerge.assert_not_called()
 
 
+def test_the_description_can_be_replaced_before_a_commit() -> None:
+    """FR-13, SPEC-005: only on our own open pull request, and redacted."""
+    repo, pr = _repo(), _pr()
+    repo.get_pull.return_value = pr
+    publisher = DraftPR(repo, "master", load_curriculum())
+    token = "ghp_" + "a" * 30
+    publisher.update_body(7, f"new {token}")
+    assert pr.edit.call_args.kwargs["body"].startswith("new") and token not in str(
+        pr.edit.call_args
+    )
+    pr.mark_ready_for_review.assert_not_called()
+    pr.state = "closed"
+    with pytest.raises(LessonStoppedError):
+        publisher.update_body(7, "x")
+
+
 def test_cannot_merge() -> None:
     """AC-13: the class has no way to merge."""
     source = inspect.getsource(draft_pr)

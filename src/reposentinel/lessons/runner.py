@@ -11,7 +11,7 @@ import io
 import json
 import zipfile
 from collections.abc import Awaitable, Callable
-from typing import Literal, TypeVar
+from typing import Literal, Self, TypeVar
 
 import httpx
 import requests
@@ -19,10 +19,15 @@ from github import GithubException
 from github.Artifact import Artifact
 from github.Repository import Repository
 from github.WorkflowRun import WorkflowRun
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, model_validator
 
 from reposentinel.curriculum.models import Frozen
-from reposentinel.lessons.models import ExecutionReport, LessonStoppedError, RunOutcome
+from reposentinel.lessons.models import (
+    ClaimTestReport,
+    ExecutionReport,
+    LessonStoppedError,
+    RunOutcome,
+)
 from reposentinel.utils.logging import get_logger
 from reposentinel.utils.redact import redact
 
@@ -30,6 +35,8 @@ log = get_logger(__name__)
 
 WORKFLOW_PATH = ".github/workflows/run-lessons.yml"
 ARTIFACT_NAME = "lesson-run-results"
+# Written after the lesson's own result was uploaded, so it cannot change that (SPEC-005).
+CLAIM_ARTIFACT_NAME = "claim-test-results"
 _RESULT_FILE = "results.json"
 _POLL_SECONDS = 15.0
 _APPEAR_SECONDS = 180.0
@@ -60,9 +67,18 @@ class NotebookResult(Frozen):
 
 
 class RunResults(Frozen):
-    schema_version: Literal[1]
+    """The result file. Version 2 is version 1 with the results of the claim tests."""
+
+    schema_version: Literal[1, 2]
     head_sha: str = Field(max_length=64)
     notebooks: tuple[NotebookResult, ...] = Field(max_length=200)
+    claim_tests: ClaimTestReport | None = None
+
+    @model_validator(mode="after")
+    def _only_version_2_has_claim_tests(self) -> Self:
+        if self.schema_version == 1 and self.claim_tests is not None:
+            raise ValueError("version 1 has no claim tests")
+        return self
 
 
 class _BadArtifactError(Exception):
@@ -103,10 +119,12 @@ async def wait_for_run(
     clock: Callable[[], float],
     sleep: Callable[[float], Awaitable[None]],
     transport: httpx.BaseTransport | None = None,
+    has_claim_tests: bool = False,
 ) -> ExecutionReport:
     """The result for notebook *path* at commit *head_sha*.
 
     *deadline* is a value of *clock*. *transport* replaces the network in tests.
+    With *has_claim_tests*, their results are read too, and never change the outcome.
     """
     appear_by = clock() + _APPEAR_SECONDS
     run: WorkflowRun | None = None
@@ -118,7 +136,40 @@ async def wait_for_run(
         if clock() >= limit:
             return _timed_out(run, deadline <= clock())
         await sleep(max(min(_POLL_SECONDS, limit - clock()), 1.0))
-    return await _call(lambda: _report(repo, run, head_sha, path, transport), sleep)
+    report = await _call(lambda: _report(repo, run, head_sha, path, transport), sleep)
+    if not has_claim_tests or report.outcome in (RunOutcome.FAILED, RunOutcome.TIMED_OUT):
+        return report
+    found = await asyncio.to_thread(_claim_tests, repo, run, head_sha, path, transport)
+    return report.model_copy(update={"claim_tests": found})
+
+
+def _claim_tests(
+    repo: Repository,
+    run: WorkflowRun,
+    head_sha: str,
+    path: str,
+    transport: httpx.BaseTransport | None,
+) -> ClaimTestReport:
+    """What the claim tests found. Every problem is a reason, never an error (FR-14)."""
+    try:
+        if not any(a.name == CLAIM_ARTIFACT_NAME for a in run.get_artifacts()):
+            reason = "the run has no claim results; the runner may be old, or was stopped"
+            return ClaimTestReport(reason=reason)
+        results = _read_results(repo, _find_artifact(run, CLAIM_ARTIFACT_NAME), transport)
+        found = results.claim_tests
+        if results.head_sha != head_sha or [n.path for n in results.notebooks] != [path]:
+            raise _BadArtifactError("the claim results are for something else")
+        if found is None or len({r.id for r in found.results}) != len(found.results):
+            raise _BadArtifactError("the claim results are missing or contradict each other")
+    except (_BadArtifactError, LessonStoppedError) as exc:
+        reason = _clean(str(exc))[:300]
+    except (GithubException, requests.RequestException, httpx.HTTPError) as exc:
+        reason = f"the claim results could not be downloaded ({type(exc).__name__})"
+    else:
+        cleaned = [r.model_copy(update={"detail": _clean(r.detail)}) for r in found.results]
+        return ClaimTestReport(reason=_clean(found.reason), results=tuple(cleaned))
+    log.warning("runner.no_claim_results", run_id=run.id, reason=reason)
+    return ClaimTestReport(reason=reason)
 
 
 def _timed_out(run: WorkflowRun | None, deadline_passed: bool) -> ExecutionReport:
@@ -153,8 +204,8 @@ def _report(
     return _to_report(entry, run.html_url)
 
 
-def _find_artifact(run: WorkflowRun) -> Artifact:
-    matches = [a for a in run.get_artifacts() if a.name == ARTIFACT_NAME]
+def _find_artifact(run: WorkflowRun, name: str = ARTIFACT_NAME) -> Artifact:
+    matches = [a for a in run.get_artifacts() if a.name == name]
     if not matches:
         raise _BadArtifactError("the run produced no results artifact")
     artifact = max(matches, key=lambda a: a.id)
