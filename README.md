@@ -149,6 +149,16 @@ RepoSentinel can also find lessons that teach removed functions or retired model
 
 The rules are in [`outdated.yaml`](src/reposentinel/config/outdated.yaml), each with its source and the day it was checked. Design: [SPEC-004](docs/specs/SPEC-004-outdated-lessons.md).
 
+## Lessons that get old
+
+Each merged lesson is remembered with the versions it was written for. The run email lists a lesson when it is 180 days old, or when one of its technologies has a new major release. `LESSON_RECHECK=fix` gives one of them the weekly slot, at most once in four weeks; `off` stops the check.
+
+## Learning from your corrections
+
+When you change a lesson before you merge it, the next run compares both versions and may propose up to three rules. You get one email with a link to approve or reject each rule. Nothing is used before you approve it. An approved rule goes to the author and the reviewer of every lesson it fits.
+
+The links open the API service, so it must be running and `API_BASE_URL` must point to it. Design: [SPEC-006](docs/specs/SPEC-006-lasting-memory.md).
+
 ## Setup
 
 You need Python 3.11 or newer, Poetry, and Docker for the local database and test mailbox.
@@ -164,7 +174,7 @@ poetry run python -m reposentinel.agents.orchestrator
 
 > A local run is a real run: it opens a pull request on the repository in `GITHUB_REPO_URL`.
 
-The learning repository needs one workflow and two scripts, which run the notebooks. Copy them once from [`target_repo/`](target_repo/README.md).
+The learning repository needs one workflow and three scripts, which run the notebooks. Copy them once from [`target_repo/`](target_repo/README.md).
 
 ## Configuration
 
@@ -184,6 +194,10 @@ Settings come from environment variables, or from `.env` locally. [`.env.example
 | `LESSON_TOKEN_LIMIT` | Hard token limit per run. Default: 400,000 |
 | `GLOBAL_TIMEOUT_MINUTES` | Time limit per run. Default: 45 |
 | `OUTDATED_LESSONS` | See [Outdated lessons](#outdated-lessons) |
+| `LESSON_RECHECK` | See [Lessons that get old](#lessons-that-get-old) |
+| `LESSON_REVIEWER` | `scores` (default) gives marks for the whole lesson. `claims` checks what it says claim by claim |
+| `CLAIM_TESTS` | `on` adds hidden tests that try to break the lesson's claims about its code. Needs `LESSON_REVIEWER=claims` and the current files of [`target_repo/`](target_repo/README.md). Default: `off` |
+| `API_BASE_URL` | Address of the API service, used in the links of emails |
 | `WORKFLOW_VERSION` | `v2` is the workflow on this page. `v1` goes back to the [old one](docs/WORKFLOW_V1.md) |
 | `API_AUTH_TOKEN` | Bearer token for the monitoring API. Without it, the protected endpoints return 503 |
 
@@ -192,7 +206,7 @@ Settings come from environment variables, or from `.env` locally. [`.env.example
 1. Create a Railway project from this repository and add a PostgreSQL service.
 2. Set the variables above on the service, with `DATABASE_URL` pointing to that database.
 3. Set the start command to `python -m reposentinel.agents.orchestrator` and the cron schedule to `0 8 * * 0,3`.
-4. For the monitoring API, add a second service from the same repository that starts `python -m uvicorn reposentinel.api:app --host 0.0.0.0 --port 8080`.
+4. For the monitoring API and the links in emails, add a second service from the same repository that starts `python -m uvicorn reposentinel.api:app --host 0.0.0.0 --port 8080`.
 
 A push to `main` deploys to production. The tables are created on the first start. The job runs once and exits, and it is not restarted after a failure.
 
@@ -206,8 +220,10 @@ A push to `main` deploys to production. The tables are created on the first star
 | `GET /runs`, `GET /runs/{run_id}` | Runs with their status and errors |
 | `GET /runs/{run_id}/health` | `healthy`, `degraded` or `failed`, with the reasons |
 | `GET /knowledge` | Topics recorded as covered |
+| `GET /rules` | Rules learned from corrections, and how often each was repeated |
+| `POST /rules/{id}/retire` | Stops using a rule |
 
-These need `Authorization: Bearer $API_AUTH_TOKEN`, except `/health`. The other endpoints (`/metrics` and `/approve`) serve the [old workflow](docs/WORKFLOW_V1.md#monitoring-api).
+These need `Authorization: Bearer $API_AUTH_TOKEN`, except `/health`. `/decide` is public and answers only to the secret links in emails. The other endpoints (`/metrics` and `/approve`) serve the [old workflow](docs/WORKFLOW_V1.md#monitoring-api).
 
 The sources, review scores, notebook result and cost of each lesson are in the `lesson_runs` table. Every model call (`lesson_calls`) and every rejected version (`lesson_drafts`) is kept for 90 days, with secrets removed. The API does not show them yet.
 
