@@ -42,6 +42,9 @@ _SHARED_FILES = ("PROGRESS.md", "CHANGELOG.md", "requirements.txt", ".mkdocs/mkd
 MAX_FORK_PRS = 10
 MAX_FORK_PATHS = 3
 MAX_FORK_FILES = 100
+# GitHub refuses a description over 65,536 characters. The rest is for a failure block.
+MAX_BODY_CHARS = 60_000
+_SHORTENED = "\n\n(This section was shortened: the description was too long for GitHub.)"
 _FAIL_START = "<!-- reposentinel:failure -->"
 _FAIL_END = "<!-- /reposentinel:failure -->"
 _FAILURE_BLOCK = re.compile(rf"\n*{_FAIL_START}.*?{_FAIL_END}", re.DOTALL)
@@ -202,6 +205,7 @@ class DraftPR:
         )
         with _github("mark the pull request failed"):
             kept = _FAILURE_BLOCK.sub("", redact(body) if body else pr.body or "").rstrip()
+            kept = _fit([kept])
             pr.edit(body=f"{kept}\n\n{block}".lstrip())
             if not pr.draft:
                 pr.convert_to_draft()
@@ -283,7 +287,25 @@ def _safe_title(title: str) -> str:
 def _code(text: str, limit: int = 300) -> str:
     """Untrusted text as a code span: GitHub renders no link, HTML or mention in it."""
     cleaned = _defuse(text[:limit]).replace("`", "'").replace("|", "\\|")
-    return f"`{cleaned or '-'}`"
+    span = f"`{cleaned or '-'}`"
+    # Masking runs again on the whole text and can take a closing backtick for a part of a
+    # secret. Markdown drops one space on each side.
+    return span if redact(span) == span else f"` {cleaned} `"
+
+
+def _link(url: str) -> str:
+    return f"<{url}>" if _SOURCE_URL.fullmatch(url) else _code(url)
+
+
+def _fit(sections: Sequence[str]) -> str:
+    """*sections* as one text. If it is too long, the longest lose lines at their end."""
+    parts = [section for section in sections if section]
+    while (excess := len("\n\n".join(parts)) - MAX_BODY_CHARS) > 0:
+        longest = max(range(len(parts)), key=lambda n: len(parts[n]))
+        text = parts[longest].removesuffix(_SHORTENED)
+        cut = text[: max(0, len(text) - excess - len(_SHORTENED))]
+        parts[longest] = cut.rpartition("\n")[0].rstrip() + _SHORTENED
+    return "\n\n".join(parts)
 
 
 def build_body(
@@ -295,9 +317,11 @@ def build_body(
     untested_notes: Sequence[str] = (),
     new_packages: Sequence[str] = (),
     fixes: Sequence[Finding] = (),
+    first: str = "",
 ) -> str:
-    """The PR description: why, fixes, sources, scores, run result, new packages and cost."""
+    """The PR description: *first* (what to check), why, fixes, sources, scores, run result, new packages and cost."""
     sections = (
+        first,
         _why(placed),
         _fixes(fixes),
         _sources(notes),
@@ -307,7 +331,7 @@ def build_body(
         f"## Cost\n\n{usage.total_tokens:,} tokens, about ${usage.cost_usd:.2f}",
         "Opened by RepoSentinel. A person reviews and merges; nothing merges by itself.",
     )
-    return redact("\n\n".join(section for section in sections if section))
+    return _fit([redact(section) for section in sections])
 
 
 def _fixes(findings: Sequence[Finding]) -> str:
@@ -350,10 +374,17 @@ def _why(placed: PlacedOrder) -> str:
 def _sources(notes: ResearchNotes) -> str:
     def line(url: str, title: str) -> str:
         count = sum(claim.source_url == url for claim in notes.claims)
-        link = f"<{url}>" if _SOURCE_URL.fullmatch(url) else _code(url)
-        return f"- {link} {_code(title)} ({count} claims)"
+        return f"- {_link(url)} {_code(title)} ({count} claims)"
 
-    return "\n".join(["## Sources", "", *(line(s.url, s.title) for s in notes.sources)])
+    lines = ["## Sources", "", *(line(s.url, s.title) for s in notes.sources)]
+    if notes.official:
+        lines += ["", "Official documentation, with the newest release on that day:"]
+    lines += [
+        f"- {_code(page.technology)} version {_code(page.version)}, "
+        f"checked {page.checked}: {_link(page.url)}"
+        for page in notes.official
+    ]
+    return "\n".join(lines)
 
 
 def _scores(review: ReviewReport) -> str:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+from datetime import date
 from types import SimpleNamespace as Stub
 from typing import Any
 from unittest.mock import MagicMock
@@ -23,12 +24,15 @@ from reposentinel.lessons.models import (
     Claim,
     ExecutionReport,
     LessonStoppedError,
+    OfficialPage,
     ResearchNotes,
+    ReviewIssue,
     ReviewReport,
     RunOutcome,
     SourceText,
 )
 from reposentinel.schemas.core import LLMUsage
+from reposentinel.utils.redact import redact
 
 LESSON = "03_AI_Engineer/advanced/09_new.ipynb"
 BRANCH = "reposentinel/lesson-1"
@@ -415,7 +419,7 @@ def test_github_errors_become_lesson_stopped() -> None:
             call()
 
 
-def _body(report: ExecutionReport | None, evil: str) -> str:
+def _placed(rationale: str = "Because") -> PlacedOrder:
     home = load_curriculum().home_for(LESSON)
     assert home is not None
     order = WorkOrder(
@@ -424,10 +428,14 @@ def _body(report: ExecutionReport | None, evil: str) -> str:
         title="Graph things",
         objectives=("a", "b"),
         closest_lessons=("x",),
-        rationale=f"Why {evil}",
+        rationale=rationale,
         search_queries=("q",),
     )
-    placed = PlacedOrder(order=order, path=LESSON, format=home.format, home=home)
+    return PlacedOrder(order=order, path=LESSON, format=home.format, home=home)
+
+
+def _body(report: ExecutionReport | None, evil: str) -> str:
+    placed = _placed(f"Why {evil}")
     source = SourceText(url="https://example.org/a", title=evil, text="t", kind="docs")
     bad = SourceText(url="javascript:alert(1)", title="bad", text="t", kind="docs")
     notes = ResearchNotes(
@@ -493,3 +501,66 @@ def test_a_review_without_scores_shows_no_score_table() -> None:
     """SPEC-005 FR-12: the claim reviewer gives no scores, so none are printed as "None"."""
     text = draft_pr._scores(ReviewReport(passed=True))
     assert text == "## Review: passed"
+
+
+def _full_body(issues: int = 0, first: str = "", official: tuple[OfficialPage, ...] = ()) -> str:
+    placed = _placed()
+    source = SourceText(url="https://example.org/a", title="A", text="t", kind="docs")
+    claim = Claim(text="c", source_url=source.url, quote="q")
+    notes = ResearchNotes(sources=(source,), claims=(claim,), official=official)
+    issue = ReviewIssue(location="|" * 300, problem="@" * 300, fix="f", severity="minor")
+    review = ReviewReport(issues=(issue,) * issues, passed=True)
+    packages = ("networkx",)
+    return build_body(placed, notes, review, None, LLMUsage(), new_packages=packages, first=first)
+
+
+def test_official_pages_show_their_version_and_date() -> None:
+    """SPEC-005 FR-15, FR-5: the reader sees which release the lesson is based on."""
+    day = date(2026, 12, 20)
+    url = "https://example.org/a"
+    pages = (
+        OfficialPage(technology="LangGraph", url=url, version="1.0.3", checked=day),
+        OfficialPage(technology="MCP", url="javascript:x", checked=day),
+    )
+    body = _full_body(official=pages)
+    sources = body.partition("## Sources")[2].partition("\n## ")[0]
+    assert f"- `LangGraph` version `1.0.3`, checked 2026-12-20: <{url}>" in sources
+    assert "- `MCP` version `unknown`, checked 2026-12-20: `javascript:x`" in sources
+    assert "Official documentation" not in _full_body()
+
+
+def test_the_first_section_comes_before_all_others() -> None:
+    """SPEC-005 FR-15, AC-20."""
+    body = _full_body(first="## Check these first\n\nx")
+    assert body.startswith("## Check these first\n\nx\n\n## Why\n")
+
+
+def test_a_long_description_is_cut_where_it_is_longest() -> None:
+    """SPEC-005 FR-15: GitHub refuses more than 65,536 characters, and the warnings stay."""
+    body = _full_body(issues=200, first="## Check these first\n\nx")
+    assert len(body) <= draft_pr.MAX_BODY_CHARS < 65_536
+    assert body.startswith("## Check these first\n\nx\n\n## Why")
+    assert "networkx" in body and "## Cost" in body and "shortened" in body
+    assert all(line.count("`") % 2 == 0 for line in body.splitlines())
+    assert "shortened" not in _full_body(issues=5)
+
+
+@pytest.mark.parametrize("own_body", [True, False])
+def test_a_failure_keeps_the_first_section_first_and_the_limit(own_body: bool) -> None:
+    """SPEC-005 FR-15: the block goes below, once, also when the text was already long."""
+    repo, first = _repo(), "## Check these first\n\nx"
+    body = _full_body(issues=200, first=first)
+    pr = repo.get_pull.return_value = _pr(body=body + "\nmore" * 1_000)
+    publisher = DraftPR(repo, "master", load_curriculum())
+    for reason in ("one", "|" * 5_000):
+        publisher.mark_failed(7, reason, body if own_body else None)
+        pr.body = pr.edit.call_args.kwargs["body"]
+        assert pr.body.startswith(first) and len(pr.body) < 65_536
+        assert pr.body.count("## Failed") == 1 and pr.body.endswith(draft_pr._FAIL_END)
+
+
+@pytest.mark.parametrize("text", ["password=x", "a ?key=x", "secret=", "?token=`"])
+def test_masking_a_secret_twice_does_not_open_a_code_span(text: str) -> None:
+    """SPEC-005 AC-20: masking ate the closing backtick, so the next text was live HTML."""
+    span = draft_pr._code(text)
+    assert redact(redact(span)) == span and span.endswith("`")

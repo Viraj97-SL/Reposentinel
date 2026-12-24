@@ -48,6 +48,8 @@ class LessonProgress:
     published: set[str] = field(default_factory=set)
     new_packages: tuple[str, ...] = ()
     error: str | None = None
+    # The lesson before an edit, or None for a new one.
+    original: str | None = None
     original_hash: str | None = None
     # The reviewer turned the lesson down, so continuing it is pointless.
     is_rejected: bool = False

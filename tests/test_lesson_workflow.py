@@ -22,6 +22,7 @@ from reposentinel.lessons.llm import RunLimitError
 from reposentinel.lessons.models import (
     Cell,
     CellEdit,
+    CheckedClaim,
     ExecutionReport,
     LessonDraft,
     LessonStoppedError,
@@ -499,3 +500,45 @@ def test_a_repair_that_drops_an_assert_is_reviewed_in_full(after: str, is_full: 
     assert already_reviewed(before, build_notebook([Cell(kind="code", source=after)], NEW)) == (
         None if is_full else before
     )
+
+
+def _claim(text: str, place: str, verdict: str = "unclear") -> CheckedClaim:
+    return CheckedClaim.model_validate(
+        {"text": text, "place": place, "kind": "code", "is_central": True, "verdict": verdict}
+    )
+
+
+def _claims(*claims: CheckedClaim, passed: bool = True) -> ReviewReport:
+    return ReviewReport(claims=claims, passed=passed)
+
+
+@pytest.mark.parametrize("passed", [True, False])
+def test_the_description_keeps_the_claims_from_before_a_repair(passed: bool) -> None:
+    """SPEC-005 FR-15, AC-20: ready or failed, the riskiest claims of the whole lesson stay."""
+    first = _claims(_claim("before the edit", "cell 1"), _claim("after the edit", "cell 3"))
+    second = _claims(_claim("about the repair", "cell 2", "no"), passed=passed)
+    run = Run(runs=(FAIL, PASS), reviews=(first, second))
+    result = run.go()
+    assert result.ready is passed
+    opened = run.publisher.published[0][3]
+    body = (run.publisher.ready if passed else run.publisher.failed_bodies)[0] or ""
+    for text in (opened, body):
+        assert text.startswith("## Check these first\n")
+    assert "has not finished running" in opened and "about the repair" not in opened
+    # The repair inserts a cell after cell 1.
+    assert body.index("about the repair") < body.index("`before the edit` (`cell 1`")
+    assert "`after the edit` (`cell 4`" in body
+    assert "has not finished running" not in body
+    saved = next(s for s in reversed(run.saves) if s and s.review)
+    assert SavedLesson.model_validate_json(saved.model_dump_json()) == saved
+
+
+def test_the_description_of_an_edit_starts_with_new_sentences() -> None:
+    """SPEC-005 FR-15: with the score reviewer, old text of the lesson is not listed."""
+    run = Run(order(operation=Operation.DEEPEN, target_path=RAG, title="Advanced RAG"))
+    old = Cell(kind="markdown", source="# Advanced RAG\n\nOld ranking is faster than new.")
+    run.files[RAG] = build_notebook([old, Cell(kind="code", source="x = 1")], RAG)
+    run.llm.answers[CellEditPlan] = [edit("Hybrid search is slower than BM25 on small data.")]
+    assert run.go().ready
+    section = (run.publisher.ready[0] or "").partition("\n## ")[0]
+    assert "Hybrid search is slower" in section and "Old ranking" not in section
