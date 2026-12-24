@@ -23,6 +23,8 @@ Internet to API; API and pipeline to Postgres; pipeline to Gemini; pipeline to w
 | Denial of service | Notebook runner | A fork PR at the same commit replaces our run | Only runs from the learning repo itself count | Built |
 | Tampering | Notebook runner | A pull request replaces the runner scripts | Scripts are read from the base branch | Built |
 | Information disclosure | Result download | Token sent to the storage host on redirect | The signed link is fetched without the token | Built |
+| Tampering | Open pull requests | A fork's lesson text or file name carries instructions to the model | The text is never downloaded; paths are only compared in code and never join the lessons that prompts are built from | Built |
+| Denial of service | Open pull requests | Forks reserve lesson paths so that the bot can write nothing | Lesson paths only, never numbers or shared files; 3 per pull request, from the 10 oldest forks; each is logged with its number. An attacker can still hold up to 30 chosen lessons until a person closes the pull requests | Built, gap accepted |
 | Denial of service | API | Request flood | Rate limit and body size limit | Built |
 | Tampering | Readers | A lesson teaches something false, by mistake or because of a source | Quotes must be in the source; promises, comparisons and exercises are checked by code; a person reads the diff. Wrong prose can still pass | Built, gap accepted |
 | Denial of service | Model budget | Runaway repair loop | At most 2 repairs and 1 revision; hard token and time limits | Built for v2 |
