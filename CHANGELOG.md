@@ -22,6 +22,7 @@ Format: Keep a Changelog. Versioning: SemVer.
 - Model calls and rejected drafts are stored for 90 days, so a wrong lesson can be explained later. [SPEC-005]
 - Rules from corrections: when you change a lesson before merging it, the bot proposes up to three rules by email. An approved rule goes to the author and the reviewer of every lesson it fits. `GET /rules` lists them and `POST /rules/{id}/retire` stops one. [SPEC-006]
 - Re-check of merged lessons (`LESSON_RECHECK`, `report` by default): the run email lists lessons that are 180 days old, or whose technologies have a new major release. `fix` gives one of them the weekly slot, at most once in four weeks. [SPEC-006]
+- Wednesday plan (`LESSON_PLAN`, on by default): after the key check, a small run picks the next lesson and emails it. You can reject it, which keeps the topic away for eight weeks, or write how to narrow it. Without an answer, Sunday's run writes it if it still fits. [SPEC-006]
 ### Changed
 - The README describes the current lesson workflow. The old one moved to `docs/WORKFLOW_V1.md`.
 - CI now also checks formatting, strict typing and leaked secrets.

@@ -13,7 +13,9 @@ from typing import Any
 from pydantic import BaseModel
 
 from reposentinel.lessons.corrections import CellChange, Correction, CorrectionStatus
+from reposentinel.lessons.lesson_plan import LessonPlan
 from reposentinel.lessons.rules import DraftedRule, Rule
+from reposentinel.services.lesson_plans import PLAN_KIND, decide_plan, read_plan
 from reposentinel.services.state_store import _STORED_REPO, StateStore, _repo_key, hash_token
 from reposentinel.utils.logging import get_logger
 from reposentinel.utils.redact import redact, redact_value
@@ -58,7 +60,8 @@ class Decision(BaseModel):
     action: str
 
 
-def _decide_rule(cur: Any, subject: str, action: str) -> bool:
+def _decide_rule(cur: Any, subject: str, action: str, note: str) -> bool:
+    """A rule takes no note, so *note* is ignored."""
     status = {APPROVE: "active", REJECT: "rejected"}.get(action)
     if status is None:
         return False
@@ -71,7 +74,10 @@ def _decide_rule(cur: Any, subject: str, action: str) -> bool:
 
 
 # What a confirmed link does, in the same transaction that uses it up. False refuses it.
-_EFFECTS: Mapping[str, Callable[[Any, str, str], bool]] = {RULE_KIND: _decide_rule}
+_EFFECTS: Mapping[str, Callable[[Any, str, str, str], bool]] = {
+    RULE_KIND: _decide_rule,
+    PLAN_KIND: decide_plan,
+}
 
 
 class LessonMemory:
@@ -239,6 +245,10 @@ class LessonMemory:
     def get_rule(self, rule_id: int) -> Rule | None:
         return next(iter(self._rules("rule_id = %s", (rule_id,))), None)
 
+    def get_plan(self, plan_id: int) -> LessonPlan | None:
+        """The plan that a link is about, if it can still be used."""
+        return read_plan(self._store, plan_id)
+
     def _rules(self, condition: str, values: tuple[object, ...]) -> tuple[Rule, ...]:
         # nosec B608 -- *condition* is a literal of this class; every value is a parameter.
         sql = f"SELECT {_RULE_COLUMNS} FROM lesson_rules WHERE {condition}"  # nosec B608
@@ -299,8 +309,10 @@ class LessonMemory:
             row = cur.fetchone()
         return Decision.model_validate(dict(row)) if row else None
 
-    def decide(self, token: str) -> Decision | None:
+    def decide(self, token: str, note: str = "") -> Decision | None:
         """Use the link once and carry out its decision, or return None and change nothing.
+
+        *note* is what the owner wrote with it. An effect that raises leaves the link open.
 
         Every link of the subject is locked first and used up together, so approve and
         reject clicked at the same time cannot both take effect.
@@ -321,7 +333,7 @@ class LessonMemory:
                 return None
             decision = Decision(kind=row["kind"], subject=row["subject"], action=row["action"])
             effect = _EFFECTS.get(decision.kind)
-            if effect is None or not effect(cur, decision.subject, decision.action):
+            if effect is None or not effect(cur, decision.subject, decision.action, note):
                 return None
             cur.execute(
                 """UPDATE decision_tokens SET used_at = NOW()

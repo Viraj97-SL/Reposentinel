@@ -72,13 +72,24 @@ The bot forgets what matters most. A person corrects its lessons before merging,
 - `lesson_checks` holds, for each merged lesson, when it was last checked and for which releases. `lesson_runs` cannot: its rows go after 90 days.
 - Corrections, rules and plans are kept when a run's logs are deleted after 90 days.
 - API: `GET` and `POST /decide` for the links; `GET /rules` and `POST /rules/{id}/retire` with the bearer token.
-- Settings: `LESSON_RECHECK`, `LESSON_PLAN` (`on` by default).
+- Settings: `LESSON_RECHECK`, `LESSON_PLAN` (`on` by default). Plans need `WORKFLOW_VERSION=v2` and `MEMORY_ENABLED=true`.
+- A plan is `proposed`, `narrowed`, `rejected`, `used`, `dropped` (it no longer fits) or `replaced`. At most one plan for each repository waits.
+- The planning run has its own row in `/runs`, with the workflow `lesson-plan`. `/health` ignores it, as it ignores the key check.
+- The slot on Sunday goes to, in this order: a saved unfinished lesson, a repair, a re-check, the plan, a new choice.
 
 ## 9. Edge cases and failure modes
 - The API service is down: links do not work, rules stay unapproved, and Sunday goes on.
 - Lessons merged before this change have no stored commit: they are skipped, not reported as failures.
 - A person merges the branch with other changes: only the lesson file is compared.
+- Sunday's slot goes to other work: the plan waits for the next Sunday. A new Wednesday replaces it, unless the owner narrowed it: then it is kept while it can be used (12 days), and an email says so and names the limit.
+- The owner answers while Sunday's run is choosing: the answer counts until the moment the run marks the plan as used.
+- The narrowed plan cannot be made into a valid lesson: it is dropped, a new lesson is chosen, and the lesson email gives the reason. If the model or the duplicate check fails instead, the plan and its note are kept.
+- The plan email cannot be sent: Sunday uses the plan as if there was no answer, and the planning run is degraded.
 - A rule contradicts an official source: the source wins, and the prompt says so.
+- The rejected topics cannot be read: the lesson goes on without them, and the run's health says so (NFR-3).
+- The narrowed plan becomes another lesson or moves to another home: it is dropped like one that does not fit.
+- The reviewer's answer about the approved rules cannot be used: the lesson stops, like after any review that failed.
+- A re-check finds nothing to change (`LESSON_RECHECK=fix`): the edit format needs at least one change, so the lesson still gets one. `report` is not affected.
 
 ## 10. Assumptions
 - The email address that receives the links belongs to the owner.
@@ -87,6 +98,15 @@ The bot forgets what matters most. A person corrects its lessons before merging,
 - FR-9, releases: a higher first number counts at once. Below 1.0 a higher second number counts too, but only after 90 days, since some packages have one every two weeks.
 - FR-9, edits: a changed file is noticed by its content in the next run, and counts from that day.
 - FR-10: any re-check of the last 28 days keeps the slot closed, whatever came of it. The same lesson waits 84 days. A re-check that a failed run left behind is continued as in SPEC-002.
+- FR-11: a plan is made when `RUN_MODE=auto` starts on a Wednesday. `RUN_MODE=check` only checks the keys, so a check by hand costs no plan and replaces none. A plan is also tried when a key check failed, because the broken key may be an optional one. The exit code of the job is the key check's alone.
+- FR-11, `LESSON_PLAN=on` by default: a failed plan is harmless, because Sunday then chooses as before.
+- FR-11: Wednesday sends the model a shorter repository map than Sunday (40,000 characters, not 60,000), so that a second try and the duplicate check fit the limit of 80,000 tokens. Headings are left out first, and whole lessons only if the titles alone are too long. Both duplicate checks read the repository itself, not this map.
+- FR-12, "still fits": the stored order passes the same placement check against today's repository and open pull requests, and is still a new lesson, or still an edit of the same one. The number of a new file may change. The model's duplicate check is not repeated, so a lesson that was added since Wednesday under quite different words is not noticed.
+- FR-12: a plan can be used, and its links work, for 12 days: two Sundays.
+- FR-12, the same topic: a proposal is refused if (a) it is the same lesson file, whatever its number; (b) the titles are equal, or at least 80% of the subject words of the shorter title are in the other one; or (c) the rejected title has at least three subject words, and all of them are in the title and objectives of the proposal. Subject words are those of the duplicate check of SPEC-001 FR-4: lower case, singular, without general words such as "guide" or "advanced". Limits: the same subject in entirely other words is refused only by the prompt. A rejected title with one subject word ("Agents") also refuses every narrower lesson with that word.
+- FR-12: a rejection also stops a saved unfinished lesson on that topic. It does not stop repairs of outdated code and re-checks, because they correct a merged lesson and are no new topic.
+- FR-12: the eight weeks count from the owner's answer. With `LESSON_PLAN=off` they are not applied.
+- FR-12: the owner's note has at most 400 characters. A longer one is refused, not cut.
 
 ## 11. Open questions
 None that block the work.
@@ -101,4 +121,4 @@ All tables are new, so an older version ignores them. Turn off with `LESSON_RECH
 | FR-4 | AC-4 | `test_decisions.py`, `test_api.py`, `test_lesson_rules.py`, `test_corrections.py` | Built |
 | FR-5 to FR-7 | AC-5 to AC-7 | `test_lesson_rules.py`, `test_corrections.py`, `test_decisions.py` | Built |
 | FR-9, FR-10 | AC-9 to AC-11 | `test_recheck.py` | Built |
-| FR-11 to FR-13 | AC-12 to AC-15 | `test_lesson_plan.py` | Planned |
+| FR-11 to FR-13 | AC-12 to AC-15 | `test_lesson_plan.py`, `test_plan_run.py`, `test_plan_storage.py`, `test_api.py` | Built |

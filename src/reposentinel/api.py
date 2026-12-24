@@ -13,7 +13,7 @@ from collections import OrderedDict
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from html import escape
-from typing import Annotated, Any
+from typing import Annotated, Any, NamedTuple
 from urllib.parse import parse_qs
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Path, Query, Request
@@ -22,9 +22,16 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from starlette.middleware.base import RequestResponseEndpoint
 
 from reposentinel.config.settings import get_settings
+from reposentinel.lessons.lesson_plan import (
+    MAX_NOTE_CHARS,
+    OwnerNoteError,
+    PlanStatus,
+    clean_note,
+)
 from reposentinel.schemas.core import ApprovalStatus
 from reposentinel.services.key_check import KEY_CHECK_WORKFLOW
 from reposentinel.services.lesson_memory import RULE_KIND, Decision, LessonMemory
+from reposentinel.services.lesson_plans import NARROW, PLAN_KIND, PLAN_WORKFLOW
 from reposentinel.services.memory_store import MemoryStore
 from reposentinel.services.startup_report import report_publish_failure
 from reposentinel.services.state_store import StateStore
@@ -37,7 +44,8 @@ _db_url = os.environ["DATABASE_URL"]
 
 _ACTIONS = {"approve": ApprovalStatus.APPROVED, "reject": ApprovalStatus.REJECTED}
 _AGENTS = ("repo_analyst", "content_scout", "synthesis_engine", "qa_validator", "publisher")
-_MAX_FORM_BYTES = 2048
+# Room for the longest note: a character can take nine bytes in a form.
+_MAX_FORM_BYTES = 4096
 _RATE_LIMIT = 60
 _RATE_WINDOW_SECONDS = 60.0
 _MAX_TRACKED_CLIENTS = 10_000
@@ -247,23 +255,29 @@ def confirm_decision(token: str, action: str, store: Store) -> str:
     )
 
 
-async def _decision_form(request: Request) -> tuple[str, str]:
+class _Form(NamedTuple):
+    token: str
+    action: str
+    note: str
+
+
+async def _decision_form(request: Request) -> _Form:
     body = b""
     async for chunk in request.stream():
         body += chunk
         if len(body) > _MAX_FORM_BYTES:
             raise HTTPException(status_code=413, detail="Request too large")
     form = parse_qs(body.decode("utf-8", errors="replace"))
-    return form.get("token", [""])[0], form.get("action", [""])[0]
+    return _Form(*(form.get(name, [""])[0] for name in _Form._fields))
 
 
 @app.post("/approve", response_class=HTMLResponse)
 def record_decision(
-    form: Annotated[tuple[str, str], Depends(_decision_form)],
+    form: Annotated[_Form, Depends(_decision_form)],
     store: Store,
     background_tasks: BackgroundTasks,
 ) -> str:
-    token, action = form
+    token, action = form.token, form.action
     status = _parse_action(action)
     run_id = store.consume_approval_token(token, status, f"{action.capitalize()} via email link")
     if not run_id:
@@ -283,13 +297,26 @@ _DEAD_LINK = "Link is invalid, expired or already used."
 
 def _describe(decision: Decision, lessons: LessonMemory) -> str | None:
     """What is decided, as HTML. None if there is nothing left to decide."""
-    if decision.kind != RULE_KIND:
-        return None
-    rule = lessons.get_rule(int(decision.subject))
-    if rule is None or rule.status != "proposed":
-        return None
-    return "".join(
-        f"<p><strong>{escape(name)}:</strong> {escape(value)}</p>" for name, value in rule.shown()
+    shown: tuple[tuple[str, str], ...] = ()
+    if decision.kind == RULE_KIND:
+        rule = lessons.get_rule(int(decision.subject))
+        shown = rule.shown() if rule and rule.status == "proposed" else ()
+    elif decision.kind == PLAN_KIND:
+        plan = lessons.get_plan(int(decision.subject))
+        shown = plan.shown() if plan and plan.status is PlanStatus.PROPOSED else ()
+    lines = [f"<p><strong>{escape(name)}:</strong> {escape(value)}</p>" for name, value in shown]
+    return "".join(lines) or None
+
+
+def _note_field(decision: Decision) -> str:
+    """Where the owner writes how to narrow a plan. No other decision takes a note."""
+    if (decision.kind, decision.action) != (PLAN_KIND, NARROW):
+        return ""
+    return (
+        '<p><label for="note">Which part do you want?</label></p>'
+        f'<p><textarea id="note" name="note" rows="4" cols="50" maxlength="{MAX_NOTE_CHARS}" '
+        "required></textarea></p>"
+        "<p>Write nothing private: the lesson and its pull request are public.</p>"
     )
 
 
@@ -305,15 +332,20 @@ def confirm_link(token: str, lessons: Lessons) -> str:
         f"{action.capitalize()} this {escape(decision.kind)}?",
         f'{details}<form method="post" action="/decide">'
         f'<input type="hidden" name="token" value="{escape(token, quote=True)}">'
+        f"{_note_field(decision)}"
         f'<button type="submit" style="font-size:18px;padding:12px 28px">Confirm {action}</button>'
         "</form>",
     )
 
 
 @app.post("/decide", response_class=HTMLResponse)
-def record_link(form: Annotated[tuple[str, str], Depends(_decision_form)], lessons: Lessons) -> str:
-    """The stored token says what is decided; nothing else in the form is read."""
-    decision = lessons.decide(form[0])
+def record_link(form: Annotated[_Form, Depends(_decision_form)], lessons: Lessons) -> str:
+    """The stored token says what is decided. Besides it, only the owner's note is read."""
+    try:
+        note = clean_note(form.note)
+        decision = lessons.decide(form.token, note) if note else lessons.decide(form.token)
+    except OwnerNoteError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if decision is None:
         raise HTTPException(status_code=404, detail=_DEAD_LINK)
     return _page("Recorded", f"<p>Your answer was: {escape(decision.action)}.</p>")
@@ -342,9 +374,11 @@ def retire_rule(
 # ---------------------------------------------------------------------------
 
 
-def _is_key_check(run: dict[str, Any]) -> bool:
+def _is_midweek(run: dict[str, Any]) -> bool:
+    """A key check or a lesson plan, not a run that writes a lesson."""
     snapshot = run.get("config_snapshot")
-    return isinstance(snapshot, dict) and snapshot.get("workflow") == KEY_CHECK_WORKFLOW
+    midweek = (KEY_CHECK_WORKFLOW, PLAN_WORKFLOW)
+    return isinstance(snapshot, dict) and snapshot.get("workflow") in midweek
 
 
 @app.get("/health")
@@ -355,8 +389,8 @@ def health(store: Store) -> dict[str, Any]:
     except Exception as exc:
         log.error("api.health_db_unreachable", error=str(exc))
         raise HTTPException(status_code=503, detail="Database unreachable") from exc
-    # A key check that passed on Wednesday must not hide a run that failed on Sunday.
-    runs = [r for r in recent if not _is_key_check(r)]
+    # A key check or plan that passed on Wednesday must not hide a run that failed on Sunday.
+    runs = [r for r in recent if not _is_midweek(r)]
     return {"status": "ok", "last_run_status": runs[0]["status"] if runs else "no_runs"}
 
 

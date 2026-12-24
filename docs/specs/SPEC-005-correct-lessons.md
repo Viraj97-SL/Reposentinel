@@ -115,10 +115,10 @@ Rollback: set `LESSON_REVIEWER=scores`, `CLAIM_TESTS=off`, `OUTDATED_LESSONS=off
 | Requirement | Acceptance criteria | Tests | Status |
 |---|---|---|---|
 | FR-1, FR-2 | AC-1 to AC-3 | `test_lesson_benchmark.py` | Done; the benchmark itself is run by the owner (T12) |
-| FR-3 to FR-6 | AC-4 to AC-8 | `test_official_docs.py`, `test_researcher.py`, `test_architect.py` | Planned |
-| FR-7 | AC-9, AC-10 | `test_draft_pr.py`, `test_lesson_workflow.py` | Planned |
-| FR-8 | AC-11, AC-12 | `test_lesson_calls.py`, `test_lesson_storage.py` | Planned |
-| FR-9 | AC-13 | `test_lesson_repairs.py` | Planned |
-| FR-10 to FR-12 | AC-14 to AC-16 | `test_claim_review.py` | Planned |
-| FR-13, FR-14 | AC-17 to AC-19 | `test_claim_tests.py`, `test_run_lessons_script.py` | Planned |
-| FR-15 | AC-20 | `test_draft_pr.py` | Planned |
+| FR-3 to FR-6 | AC-4 to AC-8 | `test_official_docs.py`, `test_researcher.py`, `test_architect.py` | Built |
+| FR-7 | AC-9, AC-10 | `test_draft_pr.py`, `test_lesson_workflow.py` | Built |
+| FR-8 | AC-11, AC-12 | `test_lesson_calls.py`, `test_lesson_storage.py` | Built |
+| FR-9 | AC-13 | `test_lesson_repairs.py` | Built |
+| FR-10 to FR-12 | AC-14 to AC-16 | `test_claim_review.py` | Built |
+| FR-13, FR-14 | AC-17 to AC-19 | `test_claim_tests.py`, `test_claim_tests_script.py`, `test_run_lessons_script.py` | Built |
+| FR-15 | AC-20 | `test_check_first.py`, `test_draft_pr.py` | Built |

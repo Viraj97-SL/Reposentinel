@@ -70,6 +70,12 @@ def _why_no_claim_tests(progress: LessonProgress) -> str:
     return report.claim_tests.reason if report.claim_tests else "the runner reported no result"
 
 
+def stored_plan_signals(progress: LessonProgress) -> list[HealthSignal]:
+    """The plan or the refused topics could not be read or used (SPEC-006, FR-13)."""
+    failure = progress.plan_failure
+    return [HealthSignal(name="lesson_plan_not_used", detail=failure)] if failure else []
+
+
 def call_signals(failures: Sequence[str]) -> list[HealthSignal]:
     """Model calls or rejected drafts that are missing from the database (SPEC-005, FR-8)."""
     if not failures:

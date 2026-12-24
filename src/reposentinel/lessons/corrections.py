@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import re
 from collections.abc import Sequence
 from datetime import datetime
 from difflib import SequenceMatcher
@@ -19,12 +18,12 @@ from reposentinel.curriculum.models import Frozen
 from reposentinel.lessons.draft_pr import BRANCH_PREFIX
 from reposentinel.lessons.models import Cell, LessonStoppedError
 from reposentinel.lessons.notebook_edit import markdown_headings, read_cells
+from reposentinel.utils.redact import mask_emails
 from reposentinel.utils.untrusted import clean_text
 
 _WRITE_ACCESS = {"admin", "maintain", "write"}
 # A notebook with saved outputs can be large. The lesson reader has the same limit.
 _MAX_FILE_BYTES = 5_000_000
-_EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}")
 
 
 class CorrectionStatus(StrEnum):
@@ -81,11 +80,6 @@ def _plain(cell: Cell) -> tuple[Literal["markdown", "code"], str]:
     return cell.kind, "\n".join(line.rstrip() for line in lines).strip("\n")
 
 
-def _without_people(text: str) -> str:
-    """Email addresses are not stored (NFR-4)."""
-    return _EMAIL_RE.sub("[email]", text)
-
-
 def compare(before: Sequence[Cell], after: Sequence[Cell]) -> tuple[CellChange, ...]:
     """The cells that differ, in order. Outputs and metadata do not count."""
     old, new = [_plain(cell) for cell in before], [_plain(cell) for cell in after]
@@ -95,8 +89,8 @@ def compare(before: Sequence[Cell], after: Sequence[Cell]) -> tuple[CellChange, 
             continue
         for was, now in zip_longest(old[i1:i2], new[j1:j2]):
             kind = (now or was)[0]
-            before_text = _without_people(was[1]) if was else None
-            after_text = _without_people(now[1]) if now else None
+            before_text = mask_emails(was[1]) if was else None
+            after_text = mask_emails(now[1]) if now else None
             if before_text != after_text:
                 changes.append(CellChange(kind=kind, before=before_text, after=after_text))
     return tuple(changes)

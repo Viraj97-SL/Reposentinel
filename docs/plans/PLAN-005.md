@@ -22,10 +22,10 @@ Each task starts with failing tests, on its own branch. Tasks of one wave touch 
 **Wave 3**
 - [x] T8 Claim tests (SPEC-005 FR-13, FR-14): `lessons/claim_tests.py`, `lessons/runner.py`, `target_repo/`
 - [x] T9 "Check these first" (FR-15): `lessons/draft_pr.py`
-- [ ] T10 Wednesday plan (SPEC-006 FR-11 to FR-13): `lessons/lesson_plan.py`, `agents/`
+- [x] T10 Wednesday plan (SPEC-006 FR-11 to FR-13): `lessons/lesson_plan.py`, `curriculum/refusals.py`, `services/lesson_plans.py`, `agents/plan_run.py`
 
 **Close**
-- [ ] T11 Code and security review, threat model, README, full checks
+- [x] T11 Code and security review, threat model, README, full checks
 - [ ] T12 (owner) Run the benchmark for both reviewers; choose `LESSON_REVIEWER`
 
 ## New dependencies

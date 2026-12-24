@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from reposentinel.utils.untrusted import clean_text
 
 
 class Frozen(BaseModel):
@@ -92,6 +94,20 @@ class WorkOrder(Frozen):
     search_queries: tuple[str, ...] = Field(min_length=1, max_length=6)
     # Names from official_docs.yaml. Code adds those the title names (SPEC-005, FR-3).
     technologies: tuple[str, ...] = ()
+
+    @field_validator("rationale")
+    @classmethod
+    def _without_hidden_text(cls, value: str) -> str:
+        """What a person reads must be all there is (SPEC-006, NFR-1).
+
+        Not for the title and the paths: placement refuses a bad one instead of repairing it.
+        """
+        return clean_text(value)
+
+    @field_validator("objectives", "prerequisites", "search_queries")
+    @classmethod
+    def _items_without_hidden_text(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+        return tuple(clean_text(value) for value in values)
 
 
 class PlacedOrder(Frozen):

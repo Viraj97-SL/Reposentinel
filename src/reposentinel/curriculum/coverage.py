@@ -26,6 +26,10 @@ MAX_OUTLINE_CHARS = 60_000
 _HEADINGS = 12
 
 
+class CoverageError(PlacementError):
+    """The check itself failed. That says nothing about the proposed lesson."""
+
+
 class CoverageAnswer(Frozen):
     # The lesson that already teaches most of the proposal, or null.
     covered_by: str | None
@@ -55,7 +59,7 @@ async def redirect_if_covered(
     if answer.covered_by is None:
         return placed
     if repo_map.get(answer.covered_by) is None:
-        raise PlacementError("the coverage check named a lesson that does not exist")
+        raise CoverageError("the coverage check named a lesson that does not exist")
     order = placed.order.model_copy(
         update={"operation": Operation.DEEPEN, "target_path": answer.covered_by}
     )
@@ -78,7 +82,7 @@ def _outlines(lessons: tuple[LessonRecord, ...]) -> str:
         text = "\n".join(_outline(lesson, count) for lesson in lessons)
         if len(text) <= MAX_OUTLINE_CHARS:
             return text
-    raise PlacementError("the repository has too many lessons for the coverage check")
+    raise CoverageError("the repository has too many lessons for the coverage check")
 
 
 def _outline(lesson: LessonRecord, headings: int) -> str:

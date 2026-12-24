@@ -17,6 +17,7 @@ from reposentinel.agents.lesson_health import (
     notebook_signals,
     plan_signals,
     recheck_signals,
+    stored_plan_signals,
 )
 from reposentinel.agents.lesson_learning import LEARN_TIMEOUT_SECONDS, Learner
 from reposentinel.agents.memory_sync import SYNC_TIMEOUT_SECONDS, read_pr_state, sync_memory
@@ -48,6 +49,7 @@ from reposentinel.services.github_client import GitHubClient
 from reposentinel.services.lesson_calls import LessonCallLog, ModelCall
 from reposentinel.services.lesson_checks import LessonChecks
 from reposentinel.services.lesson_memory import LessonMemory
+from reposentinel.services.lesson_plans import LessonPlans
 from reposentinel.services.run_health import HealthSignal, evaluate_lesson
 from reposentinel.services.state_store import connect_with_retry
 from reposentinel.utils.logging import bind_run_context, clear_run_context
@@ -350,6 +352,9 @@ class LessonRuns(AnalysisNodes):
             claim_tests=ClaimTests(self._s.lesson_token_limit, deadline)
             if has_claim_tests
             else None,
+            plans=LessonPlans(self._store, self._s.github_repo_url)
+            if self._s.uses_lesson_plans
+            else None,
         )
 
     def _repairs(self) -> Repairs | None:
@@ -387,6 +392,7 @@ class LessonRuns(AnalysisNodes):
             *notebook_signals(progress),
             *recheck_signals(progress),
             *claim_signals(progress),
+            *stored_plan_signals(progress),
         ]
         try:
             self._store.save_lesson_run(run_id, lesson_record(progress, usage))
@@ -403,13 +409,16 @@ class LessonRuns(AnalysisNodes):
             if progress.outdated:
                 lines = "\n".join(progress.outdated)
                 error += f"\n\nOutdated code found, or lessons to re-check:\n{lines}"
+            if progress.plan_note:
+                error += f"\n\n{progress.plan_note}"
             self._email.send_failure_notification(run_id, error)
             return False
         self._update_status(run_id, PipelineStatus.COMPLETED)
         url = f"https://github.com/{self._s.github_repo_name}/pull/{progress.pr_number}"
         tested = progress.execution.outcome.value if progress.execution else "not a notebook"
         title = progress.placed.order.title
-        if not self._email.send_lesson_ready(title, url, tested, progress.outdated):
+        more = {"plan_note": progress.plan_note} if progress.plan_note else {}
+        if not self._email.send_lesson_ready(title, url, tested, progress.outdated, **more):
             self._store.log_event(run_id, "lesson_email_failed", {"pr_url": url})
             signals = [*signals, HealthSignal(name="email_not_sent", detail=url)]
         self._record_health(run_id, None, signals)

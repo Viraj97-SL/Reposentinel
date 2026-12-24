@@ -162,7 +162,7 @@ def _create_or_redirect(order: WorkOrder, repo_map: RepoMap, curriculum: Curricu
     home = next((item for item in curriculum.homes if item.path == order.home), None)
     if home is None:
         raise PlacementError(f"{order.home!r} is not an approved home")
-    topic = _words(order.title)
+    topic = subject_words(order.title)
     slug = slugify(order.title)[:MAX_SLUG_LENGTH].rstrip("_")
     if not topic or not slug:
         raise PlacementError(f"the title {order.title!r} names no specific subject")
@@ -204,16 +204,20 @@ def _next_number(home: Home, repo_map: RepoMap) -> int:
 
 
 def _in_open_pr(path: str, open_pr_paths: frozenset[str]) -> bool:
+    return any(is_same_file(path, other) for other in open_pr_paths)
+
+
+def is_same_file(path: str, other: str) -> bool:
     """Same file, or the same new lesson under another number."""
 
     def key(value: str) -> tuple[str, str]:
         folder, _, name = value.rpartition("/")
         return folder, _NUMBER_PREFIX.sub("", name, count=1).lower()
 
-    return key(path) in {key(other) for other in open_pr_paths}
+    return key(path) == key(other)
 
 
-def _words(text: str) -> frozenset[str]:
+def subject_words(text: str) -> frozenset[str]:
     """The subject words of a title or heading."""
     lowered = text.lower().replace("_", " ")
     for pattern, short in _PHRASES:
@@ -244,10 +248,10 @@ def _closest_duplicate(
 
 
 def _compare(title: str, lesson: LessonRecord, home: Home, curriculum: Curriculum) -> _Match | None:
-    topic = _words(title)
+    topic = subject_words(title)
     stem = _NUMBER_PREFIX.sub("", lesson.path.rpartition("/")[2].rpartition(".")[0], count=1)
-    names = (_words(lesson.title), _words(stem))
-    headings = [_words(heading) for heading in lesson.headings]
+    names = (subject_words(lesson.title), subject_words(stem))
+    headings = [subject_words(heading) for heading in lesson.headings]
     strength = _strength(topic, names, headings)
     if not strength:
         return None

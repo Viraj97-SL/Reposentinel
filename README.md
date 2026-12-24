@@ -16,7 +16,7 @@ It maintains the [AI/ML/DS Learning Hub](https://github.com/Viraj97-SL/AI-ML-DS-
 | | |
 |---|---|
 | **Sunday 08:00 UTC** | Full run: one lesson, one pull request, one email |
-| **Wednesday 08:00 UTC** | Checks that every key and service works, and emails only about problems |
+| **Wednesday 08:00 UTC** | Checks that every key and service works, and emails only about problems. Then it plans the next lesson and emails you the plan, so that you can reject or narrow it |
 | **Cost** | About $0.22 to $0.42 for a new lesson written in one run ([report](docs/evals/reports/2026-12-23-reviewer.md)) |
 | **Limits** | 45 minutes and 400,000 tokens per run |
 
@@ -112,6 +112,13 @@ Measured on 23 December 2026:
 | Placement and duplicate check | 30 of 30 on the regression set, but 20 of 24 on other titles ([report](docs/evals/reports/2026-12-23.md)) |
 | Lessons in the learning hub | 6 new lessons and 1 repaired lesson merged, for example [reinforcement learning](https://github.com/Viraj97-SL/AI-ML-DS-Learning-Hub/pull/39) and [MCP](https://github.com/Viraj97-SL/AI-ML-DS-Learning-Hub/pull/33) |
 
+To compare the two lesson reviewers on six real lessons with 81 known errors, run this with `GEMINI_API_KEY` set. It uses at most 1,800,000 tokens for each reviewer, and has not been run with a real model yet:
+
+```bash
+python -m reposentinel.evals.lesson_benchmark --reviewer scores
+python -m reposentinel.evals.lesson_benchmark --reviewer claims
+```
+
 **What these numbers do not show:** all six new lessons needed corrections by hand before they were merged, some of them large. The reviewer finds planted errors better than the subtle ones in real lessons. That is why a person has the final say.
 
 ## What keeps lessons correct and safe
@@ -152,6 +159,10 @@ The rules are in [`outdated.yaml`](src/reposentinel/config/outdated.yaml), each 
 ## Lessons that get old
 
 Each merged lesson is remembered with the versions it was written for. The run email lists a lesson when it is 180 days old, or when one of its technologies has a new major release. `LESSON_RECHECK=fix` gives one of them the weekly slot, at most once in four weeks; `off` stops the check.
+
+## The plan before the lesson
+
+After the key check on Wednesday, a small run (at most 80,000 tokens and 15 minutes) picks the next lesson and emails you the plan with two links. **Reject** keeps the topic away for eight weeks. **Narrow** lets you write which part you want. Without an answer, Sunday's run writes the lesson, as long as the plan still fits the repository. `LESSON_PLAN=off` stops this.
 
 ## Learning from your corrections
 
@@ -195,6 +206,7 @@ Settings come from environment variables, or from `.env` locally. [`.env.example
 | `GLOBAL_TIMEOUT_MINUTES` | Time limit per run. Default: 45 |
 | `OUTDATED_LESSONS` | See [Outdated lessons](#outdated-lessons) |
 | `LESSON_RECHECK` | See [Lessons that get old](#lessons-that-get-old) |
+| `LESSON_PLAN` | `on` plans the next lesson on Wednesdays, when `RUN_MODE=auto`. Needs `MEMORY_ENABLED`; the reject and narrow links need the API service and `API_BASE_URL`. Default: `on` |
 | `LESSON_REVIEWER` | `scores` (default) gives marks for the whole lesson. `claims` checks what it says claim by claim |
 | `CLAIM_TESTS` | `on` adds hidden tests that try to break the lesson's claims about its code. Needs `LESSON_REVIEWER=claims` and the current files of [`target_repo/`](target_repo/README.md). Default: `off` |
 | `API_BASE_URL` | Address of the API service, used in the links of emails |
@@ -232,12 +244,13 @@ The sources, review scores, notebook result and cost of each lesson are in the `
 ```
 src/reposentinel/
 ├── agents/
-│   ├── orchestrator.py    Entry point: startup checks, then a lesson run or a key check
+│   ├── orchestrator.py    Entry point: startup checks, then a lesson run, or a key check and a plan
 │   ├── lesson_run.py      Connects the lesson workflow to the real services
 │   ├── planner.py         Suggests focus areas for the choice of topic
 │   └── ...                Agents of the old workflow
 ├── curriculum/            What the learning repo teaches, and where a lesson may go
 ├── lessons/               Research, writing, review, notebook run and pull request
+├── evals/                 The reviewer benchmark, run by hand
 ├── services/              GitHub, Gemini, email, database, startup and key checks
 ├── utils/                 Link and content safety, redaction, logging
 ├── config/                Settings, approved folders, outdated-code rules

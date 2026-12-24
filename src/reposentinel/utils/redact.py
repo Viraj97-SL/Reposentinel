@@ -32,6 +32,7 @@ _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 )
 
 
+_EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}")
 _MIN_SECRET_LENGTH = 8
 _known_secrets: tuple[str, ...] = ()
 
@@ -51,6 +52,11 @@ def redact(text: str) -> str:
     for pattern, replacement in _PATTERNS:
         text = pattern.sub(replacement, text)
     return text
+
+
+def mask_emails(text: str) -> str:
+    """Email addresses are not stored or sent to a model (SPEC-006, NFR-4)."""
+    return _EMAIL_RE.sub("[email]", text)
 
 
 def redact_value(value: Any) -> Any:
