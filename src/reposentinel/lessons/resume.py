@@ -34,6 +34,8 @@ class SavedLesson(Frozen):
     usage: LLMUsage = LLMUsage()
     # The outdated code that the lesson was chosen to fix.
     fixes: tuple[Finding, ...] = ()
+    # The approved rules that its review knew. A newer one needs a new review (SPEC-006, FR-5).
+    reviewed_rules: tuple[int, ...] = ()
     # Stays the same when an outage makes a run put the lesson back.
     saved_at: AwareDatetime = Field(default_factory=lambda: datetime.now(UTC))
 

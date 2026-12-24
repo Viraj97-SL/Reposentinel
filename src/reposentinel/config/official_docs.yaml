@@ -1,0 +1,540 @@
+# Technologies that lessons may teach, and their official documentation (SPEC-005, FR-4).
+# A lesson reads "pages" before it searches, and stops if it can read none of them.
+# hosts: a host name (which also covers "www.", but no other subdomain), or a host and a path
+#   on sites that other people can publish on too (github.com, huggingface.co, *.github.io).
+#   Forums, issues and discussions never count, nor does a commit of a repository.
+# package: the PyPI project whose version is recorded. Left out where the technology is not
+#   a Python package: a client's version says nothing about the server.
+# in_titles: false if a title that holds the name does not mean that the lesson teaches it.
+# checked: the day the pages were last opened. Each must answer with at least 500 characters
+#   of text, without a redirect to a host that is not listed.
+technologies:
+# Agents and LLM applications
+- name: Model Context Protocol
+  aliases: [MCP]
+  hosts: [modelcontextprotocol.io]
+  pages:
+  - https://modelcontextprotocol.io/specification/2026-07-28
+  - https://modelcontextprotocol.io/docs/2026-07-28/learn/architecture
+  package: mcp
+  checked: 2026-12-24
+- name: Agent2Agent Protocol
+  aliases: [A2A, Agent2Agent]
+  hosts: [a2a-protocol.org]
+  pages:
+  - https://a2a-protocol.org/latest/specification/
+  - https://a2a-protocol.org/latest/topics/key-concepts/
+  package: a2a-sdk
+  checked: 2026-12-24
+- name: LangChain
+  hosts: [docs.langchain.com]
+  pages:
+  - https://docs.langchain.com/oss/python/langchain/overview
+  - https://docs.langchain.com/oss/python/langchain/tools
+  package: langchain
+  checked: 2026-12-24
+- name: LangGraph
+  hosts: [docs.langchain.com/oss/python/langgraph]
+  pages:
+  - https://docs.langchain.com/oss/python/langgraph/graph-api
+  - https://docs.langchain.com/oss/python/langgraph/overview
+  package: langgraph
+  checked: 2026-12-24
+- name: LlamaIndex
+  aliases: [Llama Index]
+  hosts: [developers.llamaindex.ai, docs.llamaindex.ai]
+  pages:
+  - https://developers.llamaindex.ai/python/framework/understanding/rag/
+  - https://developers.llamaindex.ai/python/framework/getting_started/concepts/
+  package: llama-index
+  checked: 2026-12-24
+- name: OpenAI API
+  aliases: [OpenAI]
+  hosts: [developers.openai.com, platform.openai.com]
+  pages:
+  - https://developers.openai.com/api/docs/guides/text
+  - https://developers.openai.com/api/docs/guides/function-calling
+  package: openai
+  checked: 2026-12-24
+- name: Claude API
+  aliases: [Claude, Anthropic, Anthropic API]
+  hosts: [platform.claude.com]
+  pages:
+  - https://platform.claude.com/docs/en/build-with-claude/working-with-messages
+  - https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview
+  package: anthropic
+  checked: 2026-12-24
+- name: Gemini API
+  aliases: [Gemini]
+  hosts: [ai.google.dev/gemini-api, aistudio.google.com/docs, googleapis.github.io/python-genai]
+  # The page without ".md" is built by a script and has no text to read.
+  pages:
+  - https://aistudio.google.com/docs/function-calling.md
+  - https://googleapis.github.io/python-genai/
+  package: google-genai
+  checked: 2026-12-24
+- name: Ragas
+  hosts: [docs.ragas.io]
+  pages:
+  - https://docs.ragas.io/en/stable/getstarted/rag_eval/
+  - https://docs.ragas.io/en/stable/concepts/metrics/overview/
+  package: ragas
+  checked: 2026-12-24
+- name: Langfuse
+  hosts: [langfuse.com/docs]
+  pages:
+  - https://langfuse.com/docs/observability/data-model
+  - https://langfuse.com/docs/observability/overview
+  package: langfuse
+  checked: 2026-12-24
+# "GraphRAG" alone also names the method, which needs no Microsoft documentation.
+- name: Microsoft GraphRAG
+  hosts: [microsoft.github.io/graphrag]
+  pages:
+  - https://microsoft.github.io/graphrag/index/default_dataflow/
+  - https://microsoft.github.io/graphrag/index/overview/
+  package: graphrag
+  checked: 2026-12-24
+# The address comes from the project's own PyPI page; no search index showed it.
+- name: Presidio
+  hosts: [presidio.dataprivacystack.org]
+  pages:
+  - https://presidio.dataprivacystack.org/analyzer/
+  package: presidio-analyzer
+  checked: 2026-12-24
+# Models and training. "Transformers" alone also names the architecture.
+- name: Hugging Face Transformers
+  aliases: [HuggingFace Transformers]
+  hosts: [huggingface.co/docs/transformers]
+  pages:
+  - https://huggingface.co/docs/transformers/quicktour
+  - https://huggingface.co/docs/transformers/training
+  package: transformers
+  checked: 2026-12-24
+- name: PEFT
+  hosts: [huggingface.co/docs/peft]
+  pages:
+  - https://huggingface.co/docs/peft/quicktour
+  - https://huggingface.co/docs/peft/package_reference/lora
+  package: peft
+  checked: 2026-12-24
+- name: TRL
+  hosts: [huggingface.co/docs/trl]
+  pages:
+  - https://huggingface.co/docs/trl/en/dpo_trainer
+  - https://huggingface.co/docs/trl/en/index
+  package: trl
+  checked: 2026-12-24
+- name: Sentence Transformers
+  aliases: [SentenceTransformers, SBERT]
+  hosts: [sbert.net]
+  pages:
+  - https://www.sbert.net/docs/quickstart.html
+  - https://sbert.net/examples/sentence_transformer/applications/semantic-search/README.html
+  package: sentence-transformers
+  checked: 2026-12-24
+- name: PyTorch
+  hosts: [docs.pytorch.org/docs, docs.pytorch.org/tutorials]
+  pages:
+  - https://docs.pytorch.org/tutorials/beginner/basics/autogradqs_tutorial.html
+  - https://docs.pytorch.org/tutorials/beginner/blitz/autograd_tutorial.html
+  package: torch
+  checked: 2026-12-24
+- name: TensorFlow
+  hosts: [www.tensorflow.org]
+  pages:
+  - https://www.tensorflow.org/guide/keras
+  - https://www.tensorflow.org/guide/basic_training_loops
+  package: tensorflow
+  checked: 2026-12-24
+- name: DeepSpeed
+  hosts: [deepspeed.ai]
+  pages:
+  - https://www.deepspeed.ai/tutorials/zero/
+  - https://www.deepspeed.ai/training/
+  package: deepspeed
+  checked: 2026-12-24
+- name: vLLM
+  hosts: [docs.vllm.ai]
+  pages:
+  - https://docs.vllm.ai/en/latest/getting_started/quickstart/
+  - https://docs.vllm.ai/en/latest/design/arch_overview/
+  package: vllm
+  checked: 2026-12-24
+- name: ONNX Runtime
+  aliases: [ONNXRuntime]
+  hosts: [onnxruntime.ai/docs]
+  pages:
+  - https://onnxruntime.ai/docs/performance/model-optimizations/quantization.html
+  - https://onnxruntime.ai/docs/reference/high-level-design.html
+  package: onnxruntime
+  checked: 2026-12-24
+- name: spaCy
+  hosts: [spacy.io]
+  pages:
+  - https://spacy.io/usage/spacy-101
+  - https://spacy.io/usage/linguistic-features
+  package: spacy
+  checked: 2026-12-24
+- name: OpenCV
+  hosts: [docs.opencv.org]
+  pages:
+  - https://docs.opencv.org/5.0/py_tutorials/py_imgproc/py_filtering/py_filtering.html
+  - https://docs.opencv.org/5.0/tutorials/imgproc/gausian_median_blur_bilateral_filter/gausian_median_blur_bilateral_filter.html
+  package: opencv-python-headless
+  checked: 2026-12-24
+# Vector stores
+- name: Chroma
+  aliases: [ChromaDB]
+  hosts: [docs.trychroma.com]
+  pages:
+  - https://docs.trychroma.com/docs/overview/getting-started
+  - https://docs.trychroma.com/docs/collections/manage-collections
+  package: chromadb
+  checked: 2026-12-24
+- name: Faiss
+  hosts: [faiss.ai, github.com/facebookresearch/faiss]
+  pages:
+  - https://github.com/facebookresearch/faiss/wiki/getting-started
+  - https://github.com/facebookresearch/faiss/wiki/Faiss-indexes
+  package: faiss-cpu
+  checked: 2026-12-24
+- name: Pinecone
+  hosts: [docs.pinecone.io]
+  pages:
+  - https://docs.pinecone.io/guides/search/semantic-search
+  - https://docs.pinecone.io/guides/indexes/index-data-overview
+  package: pinecone
+  checked: 2026-12-24
+- name: Qdrant
+  hosts: [qdrant.tech/documentation]
+  pages:
+  - https://qdrant.tech/documentation/search/search/
+  - https://qdrant.tech/documentation/search/filtering/
+  package: qdrant-client
+  checked: 2026-12-24
+- name: Weaviate
+  hosts: [docs.weaviate.io]
+  pages:
+  - https://docs.weaviate.io/weaviate/concepts/data
+  - https://docs.weaviate.io/weaviate/concepts/vector-index
+  package: weaviate-client
+  checked: 2026-12-24
+# The project's README is its documentation.
+- name: pgvector
+  hosts: [github.com/pgvector/pgvector]
+  pages:
+  - https://github.com/pgvector/pgvector
+  checked: 2026-12-24
+# MLOps and serving
+- name: Git
+  hosts: [git-scm.com]
+  pages:
+  - https://git-scm.com/book/en/v2/Git-Branching-Basic-Branching-and-Merging
+  - https://git-scm.com/book/en/v2/Git-Branching-Branches-in-a-Nutshell
+  checked: 2026-12-24
+- name: GitHub Actions
+  hosts: [docs.github.com/en/actions]
+  pages:
+  - https://docs.github.com/en/actions/tutorials/create-an-example-workflow
+  - https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands
+  checked: 2026-12-24
+- name: Docker
+  hosts: [docs.docker.com]
+  pages:
+  - https://docs.docker.com/build/concepts/dockerfile/
+  - https://docs.docker.com/build/building/best-practices/
+  checked: 2026-12-24
+- name: Kubernetes
+  aliases: [K8s]
+  hosts: [kubernetes.io]
+  pages:
+  - https://kubernetes.io/docs/concepts/overview/
+  - https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
+  checked: 2026-12-24
+- name: FastAPI
+  hosts: [fastapi.tiangolo.com]
+  pages:
+  - https://fastapi.tiangolo.com/tutorial/body/
+  - https://fastapi.tiangolo.com/
+  package: fastapi
+  checked: 2026-12-24
+- name: Streamlit
+  hosts: [docs.streamlit.io]
+  pages:
+  - https://docs.streamlit.io/develop/concepts/architecture/caching
+  - https://docs.streamlit.io/get-started/fundamentals/advanced-concepts
+  package: streamlit
+  checked: 2026-12-24
+- name: BentoML
+  hosts: [docs.bentoml.com, github.com/bentoml/BentoML]
+  # docs.bentoml.com had no DNS record on 2026-12-24.
+  pages:
+  - https://github.com/bentoml/BentoML
+  package: bentoml
+  checked: 2026-12-24
+# Its documentation says it is no longer maintained.
+- name: TorchServe
+  hosts: [docs.pytorch.org/serve]
+  pages:
+  - https://docs.pytorch.org/serve/
+  - https://docs.pytorch.org/serve/custom_service.html
+  package: torchserve
+  checked: 2026-12-24
+- name: MLflow
+  hosts: [mlflow.org/docs]
+  pages:
+  - https://mlflow.org/docs/latest/ml/tracking/
+  - https://mlflow.org/docs/latest/ml/model-registry/
+  package: mlflow
+  checked: 2026-12-24
+- name: DVC
+  aliases: [Data Version Control]
+  hosts: [doc.dvc.org]
+  pages:
+  - https://doc.dvc.org/start/data-pipelines/data-pipelines
+  - https://doc.dvc.org/start
+  package: dvc
+  checked: 2026-12-24
+- name: Apache Airflow
+  aliases: [Airflow]
+  hosts: [airflow.apache.org]
+  pages:
+  - https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/dags.html
+  - https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/overview.html
+  package: apache-airflow
+  checked: 2026-12-24
+- name: Feast
+  hosts: [docs.feast.dev]
+  pages:
+  - https://docs.feast.dev/getting-started/concepts/point-in-time-joins
+  - https://docs.feast.dev/how-to-guides/running-feast-in-production
+  package: feast
+  checked: 2026-12-24
+# Not "Evidently" alone: it is an English word.
+- name: Evidently AI
+  hosts: [docs.evidentlyai.com]
+  pages:
+  - https://docs.evidentlyai.com/metrics/explainer_drift
+  - https://docs.evidentlyai.com/docs/library/overview
+  package: evidently
+  checked: 2026-12-24
+- name: Pandera
+  hosts: [pandera.readthedocs.io]
+  pages:
+  - https://pandera.readthedocs.io/en/stable/dataframe_schemas.html
+  - https://pandera.readthedocs.io/en/stable/checks.html
+  package: pandera
+  checked: 2026-12-24
+- name: Prometheus
+  hosts: [prometheus.io]
+  pages:
+  - https://prometheus.io/docs/concepts/metric_types/
+  - https://prometheus.io/docs/practices/instrumentation/
+  checked: 2026-12-24
+- name: Amazon SageMaker
+  aliases: [SageMaker, SageMaker AI]
+  hosts: [docs.aws.amazon.com/sagemaker]
+  pages:
+  - https://docs.aws.amazon.com/sagemaker/latest/dg/whatis.html
+  - https://docs.aws.amazon.com/sagemaker/latest/dg/how-it-works-training.html
+  package: sagemaker
+  checked: 2026-12-24
+# Google now files these pages under Gemini Enterprise Agent Platform.
+- name: Vertex AI
+  hosts:
+  - docs.cloud.google.com/vertex-ai
+  - docs.cloud.google.com/gemini-enterprise-agent-platform
+  - docs.cloud.google.com/gemini/platform
+  pages:
+  - https://docs.cloud.google.com/gemini-enterprise-agent-platform/machine-learning/training/overview
+  - https://docs.cloud.google.com/gemini/platform/machine-learning/start/training-guide
+  package: google-cloud-aiplatform
+  checked: 2026-12-24
+- name: Azure Machine Learning
+  aliases: [Azure ML, AzureML]
+  hosts: [learn.microsoft.com/en-us/azure/machine-learning]
+  pages:
+  - https://learn.microsoft.com/en-us/azure/machine-learning/concept-endpoints?view=azureml-api-2
+  - https://learn.microsoft.com/en-us/azure/machine-learning/tutorial-deploy-model?view=azureml-api-2
+  package: azure-ai-ml
+  checked: 2026-12-24
+- name: Redis
+  hosts: [redis.io/docs]
+  pages:
+  - https://redis.io/docs/latest/develop/data-types/
+  - https://redis.io/docs/latest/develop/data-types/streams/
+  checked: 2026-12-24
+- name: Celery
+  hosts: [docs.celeryq.dev]
+  pages:
+  - https://docs.celeryq.dev/en/stable/userguide/tasks.html
+  - https://docs.celeryq.dev/en/stable/getting-started/introduction.html
+  package: celery
+  checked: 2026-12-24
+- name: Pydantic
+  hosts: [docs.pydantic.dev, pydantic.dev/docs]
+  pages:
+  - https://pydantic.dev/docs/validation/latest/concepts/validators/
+  package: pydantic
+  checked: 2026-12-24
+- name: pytest
+  hosts: [docs.pytest.org]
+  pages:
+  - https://docs.pytest.org/en/stable/how-to/fixtures.html
+  package: pytest
+  checked: 2026-12-24
+# Data science
+- name: Python
+  in_titles: false
+  hosts: [docs.python.org]
+  pages:
+  - https://docs.python.org/3/tutorial/controlflow.html
+  - https://docs.python.org/3/tutorial/index.html
+  checked: 2026-12-24
+- name: NumPy
+  hosts: [numpy.org]
+  pages:
+  - https://numpy.org/doc/stable/user/absolute_beginners.html
+  - https://numpy.org/doc/stable/user/basics.broadcasting.html
+  package: numpy
+  checked: 2026-12-24
+- name: pandas
+  hosts: [pandas.pydata.org]
+  pages:
+  - https://pandas.pydata.org/docs/user_guide/groupby.html
+  package: pandas
+  checked: 2026-12-24
+- name: Matplotlib
+  hosts: [matplotlib.org]
+  pages:
+  - https://matplotlib.org/stable/users/explain/quick_start.html
+  - https://matplotlib.org/stable/users/explain/axes/axes_intro.html
+  package: matplotlib
+  checked: 2026-12-24
+- name: seaborn
+  hosts: [seaborn.pydata.org]
+  pages:
+  - https://seaborn.pydata.org/tutorial/function_overview.html
+  - https://seaborn.pydata.org/tutorial/introduction.html
+  package: seaborn
+  checked: 2026-12-24
+- name: Plotly
+  hosts: [plotly.com/python]
+  pages:
+  - https://plotly.com/python/plotly-express/
+  - https://plotly.com/python/creating-and-updating-figures/
+  package: plotly
+  checked: 2026-12-24
+- name: SciPy
+  hosts: [docs.scipy.org]
+  pages:
+  - https://docs.scipy.org/doc/scipy/tutorial/stats.html
+  - https://docs.scipy.org/doc/scipy/tutorial/optimize.html
+  package: scipy
+  checked: 2026-12-24
+- name: statsmodels
+  hosts: [statsmodels.org]
+  pages:
+  - https://www.statsmodels.org/stable/gettingstarted.html
+  - https://www.statsmodels.org/stable/regression.html
+  package: statsmodels
+  checked: 2026-12-24
+- name: scikit-learn
+  aliases: [sklearn]
+  hosts: [scikit-learn.org]
+  pages:
+  - https://scikit-learn.org/stable/modules/cross_validation.html
+  - https://scikit-learn.org/stable/user_guide.html
+  package: scikit-learn
+  checked: 2026-12-24
+- name: XGBoost
+  hosts: [xgboost.readthedocs.io]
+  pages:
+  - https://xgboost.readthedocs.io/en/stable/tutorials/model.html
+  - https://xgboost.readthedocs.io/en/stable/python/python_intro.html
+  package: xgboost
+  checked: 2026-12-24
+- name: LightGBM
+  hosts: [lightgbm.readthedocs.io]
+  pages:
+  - https://lightgbm.readthedocs.io/en/latest/Python-Intro.html
+  package: lightgbm
+  checked: 2026-12-24
+- name: Optuna
+  hosts: [optuna.readthedocs.io]
+  pages:
+  - https://optuna.readthedocs.io/en/stable/tutorial/10_key_features/002_configurations.html
+  - https://optuna.readthedocs.io/en/stable/
+  package: optuna
+  checked: 2026-12-24
+- name: SHAP
+  hosts: [shap.readthedocs.io]
+  pages:
+  - https://shap.readthedocs.io/en/latest/example_notebooks/overviews/An%20introduction%20to%20explainable%20AI%20with%20Shapley%20values.html
+  - https://shap.readthedocs.io/en/latest/generated/shap.Explainer.html
+  package: shap
+  checked: 2026-12-24
+- name: LIME
+  hosts: [lime-ml.readthedocs.io]
+  pages:
+  - https://lime-ml.readthedocs.io/en/latest/lime.html
+  package: lime
+  checked: 2026-12-24
+- name: Prophet
+  hosts: [meta.github.io/prophet, facebook.github.io/prophet]
+  pages:
+  - https://meta.github.io/prophet/docs/quick_start.html
+  - https://meta.github.io/prophet/docs/multiplicative_seasonality.html
+  package: prophet
+  checked: 2026-12-24
+- name: PyMC
+  hosts: [www.pymc.io/projects/docs]
+  pages:
+  - https://www.pymc.io/projects/docs/en/stable/learn/core_notebooks/pymc_overview.html
+  - https://www.pymc.io/projects/docs/en/stable/learn/core_notebooks/model_comparison.html
+  package: pymc
+  checked: 2026-12-24
+- name: DoWhy
+  hosts: [www.pywhy.org/dowhy]
+  pages:
+  - https://www.pywhy.org/dowhy/main/getting_started/index.html
+  - https://www.pywhy.org/dowhy/main/example_notebooks/dowhy_simple_example.html
+  package: dowhy
+  checked: 2026-12-24
+- name: NetworkX
+  hosts: [networkx.org]
+  pages:
+  - https://networkx.org/documentation/stable/tutorial.html
+  - https://networkx.org/documentation/stable/reference/introduction.html
+  package: networkx
+  checked: 2026-12-24
+# Databases and data processing
+- name: SQLite
+  hosts: [sqlite.org]
+  pages:
+  - https://sqlite.org/windowfunctions.html
+  - https://www.sqlite.org/lang_with.html
+  checked: 2026-12-24
+- name: DuckDB
+  hosts: [duckdb.org/docs]
+  pages:
+  - https://duckdb.org/docs/2.0/clients/python/overview
+  - https://duckdb.org/docs/2.0/guides/python/execute_sql
+  package: duckdb
+  checked: 2026-12-24
+- name: PostgreSQL
+  aliases: [Postgres]
+  hosts: [www.postgresql.org/docs]
+  pages:
+  - https://www.postgresql.org/docs/current/indexes-intro.html
+  - https://www.postgresql.org/docs/current/indexes-types.html
+  checked: 2026-12-24
+- name: Apache Spark
+  aliases: [Spark, PySpark]
+  hosts: [spark.apache.org/docs]
+  pages:
+  - https://spark.apache.org/docs/latest/quick-start.html
+  - https://spark.apache.org/docs/latest/sql-programming-guide.html
+  package: pyspark
+  checked: 2026-12-24

@@ -1,0 +1,545 @@
+# Sources of each lesson, from the description of its pull request (SPEC-005, FR-2).
+# The research notes of these lessons were not saved. In their place, the benchmark gives a reviewer the
+# abstracts, read from the arXiv API on 2026-12-24. arXiv metadata is public domain (CC0).
+# claims_then: how many claims the lesson took from the source. Sources without a claim are left out.
+# A source without an abstract is a web page that was not saved.
+sources:
+  pr-31:
+    - url: https://arxiv.org/abs/2409.04896
+      title: Reinforcement Learning-Based Adaptive Load Balancing for Dynamic Cloud Environments
+      claims_then: 3
+      published: '2024-09-07'
+      version: https://arxiv.org/abs/2409.04896v1
+      abstract: Efficient load balancing is crucial in cloud computing environments to ensure optimal
+        resource utilization, minimize response times, and prevent server overload. Traditional load
+        balancing algorithms, such as round-robin or least connections, are often static and unable
+        to adapt to the dynamic and fluctuating nature of cloud workloads. In this paper, we propose
+        a novel adaptive load balancing framework using Reinforcement Learning (RL) to address these
+        challenges. The RL-based approach continuously learns and improves the distribution of tasks
+        by observing real-time system performance and making decisions based on traffic patterns and
+        resource availability. Our framework is designed to dynamically reallocate tasks to minimize
+        latency and ensure balanced resource usage across servers. Experimental results show that the
+        proposed RL-based load balancer outperforms traditional algorithms in terms of response time,
+        resource utilization, and adaptability to changing workloads. These findings highlight the potential
+        of AI-driven solutions for enhancing the efficiency and scalability of cloud infrastructures.
+    - url: https://ar5iv.labs.arxiv.org/html/1806.02508
+      title: '[1806.02508] Semi-Dynamic Load Balancing: Efficient Distributed Learning in Non-Dedicated
+        Environments'
+      claims_then: 3
+      published: '2018-06-07'
+      version: https://arxiv.org/abs/1806.02508v2
+      abstract: Machine learning (ML) models are increasingly trained in clusters with non-dedicated
+        workers possessing heterogeneous resources. In such scenarios, model training efficiency can
+        be negatively affected by stragglers -- workers that run much slower than others. Efficient
+        model training requires eliminating such stragglers, yet for modern ML workloads, existing load
+        balancing strategies are inefficient and even infeasible. In this paper, we propose a novel
+        strategy called semi-dynamic load balancing to eliminate stragglers of distributed ML workloads.
+        The key insight is that ML workers shall be load-balanced at iteration boundaries, being non-intrusive
+        to intra-iteration execution. We develop LB-BSP based on such an insight, which is an integrated
+        worker coordination mechanism that adapts workers' load to their instantaneous processing capabilities
+        by right-sizing the sample batches at the synchronization barriers. We have custom-designed
+        the batch sizing algorithm respectively for CPU and GPU clusters based on their own characteristics.
+        LB-BSP has been implemented as a Python module for ML frameworks like TensorFlow and PyTorch.
+        Our EC2 deployment confirms that LB-BSP is practical, effective and light-weight, and is able
+        to accelerating distributed training by up to $54\%$.
+    - url: https://mlflow.org/articles/tags/async-processing-in-machine-learning
+      title: One post tagged with "async processing in machine learning" | MLflow
+      claims_then: 4
+    - url: https://arxiv.org/abs/1801.04582
+      title: Distributed dynamic load balancing for task parallel programming
+      claims_then: 1
+      published: '2018-01-14'
+      version: https://arxiv.org/abs/1801.04582v1
+      abstract: In this paper, we derive and investigate approaches to dynamically load balance a distributed
+        task parallel application software. The load balancing strategy is based on task migration.
+        Busy processes export parts of their ready task queue to idle processes. Idle--busy pairs of
+        processes find each other through a random search process that succeeds within a few steps with
+        high probability. We evaluate the load balancing approach for a block Cholesky factorization
+        implementation and observe a reduction in execution time on the order of 5\% in the selected
+        test cases.
+    - url: https://arxiv.org/abs/1306.1303
+      title: Scalable Distributed Job Processing with Dynamic Load Balancing
+      claims_then: 2
+  pr-33:
+    - url: https://arxiv.org/abs/2605.30283
+      title: 'mcp-proto-okn: Natural-language access to open scientific knowledge graphs through the
+        Model Context Protocol'
+      claims_then: 1
+      published: '2026-05-28'
+      version: https://arxiv.org/abs/2605.30283v1
+      abstract: MCP Server Proto-OKN (mcp-proto-okn) is a Python-based Model Context Protocol server
+        that enables AI assistants to discover, inspect, query and integrate scientific knowledge graphs
+        through natural language. The server provides graph routing, schema inspection, SPARQL execution,
+        ontology expansion, multi-graph querying, and transcript generation, lowering the barrier to
+        cross-domain knowledge graph analysis for biomedical and scientific users. mcp-proto-okn is
+        implemented in Python using the FastMCP framework and is available at https://github.com/sbl-sdsc/mcp-proto-okn.
+        Documentation, client configuration instructions, and example analysis transcripts are provided
+        in the GitHub repository.
+    - url: https://arxiv.org/abs/2610.30157
+      title: 'MCP vs CLI for AI Agents: A Comparative Analysis of Tool Integration Strategies for Autonomous
+        Systems'
+      claims_then: 5
+      published: '2026-07-29'
+      version: https://arxiv.org/abs/2610.30157v1
+      abstract: 'AI agents require interfaces to interact with external systems such as files, APIs,
+        databases, and cloud services. Two competing paradigms have emerged: CLI (Command Line Interface),
+        where agents execute shell commands directly, and MCP (Model Context Protocol), a structured
+        JSON-RPC protocol providing governed, typed tool access. This paper presents a comparative analysis
+        across 14 evaluation dimensions, supported by worked examples, security assessment against established
+        compliance frameworks, and economic modeling. Our analysis indicates that CLI provides superior
+        efficiency for single-user, local-only workflows, while MCP addresses requirements that CLI
+        fundamentally cannot satisfy, including fine-grained access control, credential isolation, structured
+        audit, and multi-tenant governance. We further examine how progressive disclosure techniques
+        eliminate MCP''s historical weakness (context window overhead), yielding token efficiency comparable
+        to CLI while preserving its architectural benefits. A hybrid architecture is recommended for
+        production systems. This analysis draws upon academic, government, and industry sources including
+        NSA formal guidance (CSI U/OO/6030316-26), OWASP security standards, and economic modeling from
+        BCG and Gartner.'
+    - url: https://arxiv.org/abs/2604.16524
+      title: 'Anumati: Proof of Adherence as a Formal Consent Model for Autonomous Agent Protocols'
+      claims_then: 1
+      published: '2026-04-16'
+      version: https://arxiv.org/abs/2604.16524v1
+      abstract: 'As autonomous AI agents increasingly call other agents to complete tasks on behalf
+        of a human principal, a structural accountability gap has emerged: the calling agent accepts
+        the terms of service of the callee without any protocol-level mechanism to prove that it understood
+        those terms or that it subsequently honoured them. Authentication protocols such as OAuth and
+        mutual TLS establish who may call which capability. They do not address under what conditions
+        a permitted call may be made, and those conditions change as the callee''s policies evolve.
+        In this paper we formalise the distinction between proof of acceptance (a timestamped acknowledgement)
+        and proof of adherence (a per-action reasoning record citing the specific clause evaluated).
+        We propose three primitives (PolicyDocument, ConsentRecord, and AdherenceEvent) that together
+        constitute a versioned, append-only consent model for agent-to-agent communication. The model
+        is instantiated as a non-breaking extension to two widely used agent protocols: the Agent2Agent
+        (A2A) protocol and the Model Context Protocol (MCP). A TLA+ specification of the consent lifecycle,
+        together with a reference Python implementation of the chain integrity and adherence trail validators,
+        is available in the accompanying repository.'
+    - url: https://arxiv.org/abs/2608.20481
+      title: 'AEGIS: Preventing Cross-Domain Resource Abuse in MCP'
+      claims_then: 2
+      published: '2026-08-20'
+      version: https://arxiv.org/abs/2608.20481v1
+      abstract: The Model Context Protocol (MCP) is an open source JSON-RPC protocol that standardizes
+        how large language models (LLMs) interact with external systems through programmatic functions
+        known as tools. Attackers or malicious agents can exploit certain modalities of these MCP tools
+        to degrade the overall quality of service of agent-based applications. For example, an agent
+        may request an excessively large search radius or very long videos, overloading backend systems
+        and potentially causing slowdowns or denial-of-service. Each modality including text, images,
+        video, and location introduces distinct vectors for resource abuse, complicating the development
+        of consistent mitigation strategies. Moreover, multimodal and crossdomain tools expose diverse
+        request schemas and parameters, making it difficult to define policies that are both generalizable
+        and precise enough to enforce meaningful resource constraints. In this paper, we present AEGIS,
+        a policy enforcement component that enables administrators to define fine-grained safeguards
+        against resource abuse across heterogeneous MCP tools and modalities. AEGIS leverages the reasoning
+        capabilities of large language models to analyze, categorize, and normalize diverse tool invocations
+        into a unified, policy-friendly representation accessible to security practitioners. Integrated
+        with the Open Policy Agent and the ContextForge AI Gateway, AEGIS detects and mitigates abusive
+        behaviors while preserving the flexibility of MCP-based agent ecosystems.
+    - url: https://arxiv.org/abs/2605.22733
+      title: 'HarnessAPI: A Skill-First Framework for Unified Streaming APIs and MCP Tools'
+      claims_then: 2
+      published: '2026-05-21'
+      version: https://arxiv.org/abs/2605.22733v1
+      abstract: 'Every Python function deployed as an LLM tool must today exist in two forms: an HTTP
+        endpoint for human-facing clients and CI pipelines, and an MCP tool registration for agent runtimes
+        such as Claude and Cursor. These representations share business logic yet diverge in all the
+        surrounding machinery (routing, validation, serialisation, streaming, and schema maintenance),
+        and they drift apart as the underlying code evolves. We present HarnessAPI, a Python framework
+        that eliminates this duplication by treating a typed skill folder as the single source of truth.
+        From one handler.py plus Pydantic schemas, the framework automatically derives a streaming HTTP
+        endpoint with Server-Sent Events, an interactive OpenAPI/Swagger UI, and a zero-configuration
+        MCP tool, all served from a single process. Dual-mode content negotiation lets the same handler
+        serve SSE-streaming and JSON-returning clients with no handler changes. A dynamic code-generation
+        mechanism ensures Pydantic type annotations propagate correctly to FastMCP''s inspection layer,
+        resolving a technical limitation that prevents naive closure-based registration. Measured across
+        six representative skills using cloc, HarnessAPI reduces framework-facing boilerplate by 74%
+        compared with a manually maintained dual-stack implementation (FastAPI server + FastMCP server).
+        HarnessAPI subclasses FastAPI, inheriting its full middleware, dependency-injection, and deployment
+        ecosystem. It is available at https://github.com/edwinjosechittilappilly/harnessapi and on PyPI
+        (pip install harnessapi)'
+    - url: https://arxiv.org/abs/2607.10123
+      title: A Large-Scale Dataset of MCP Implementations on GitHub
+      claims_then: 3
+      published: '2026-07-11'
+      version: https://arxiv.org/abs/2607.10123v1
+      abstract: The rapid emergence of the Model Context Protocol (MCP) has introduced a new standard
+        for connecting large language models to external tools and services. Despite its rapid adoption
+        in open-source development, systematic understanding of how MCP is implemented, structured,
+        and maintained remains limited. This study presents the first large-scale, evidence-based dataset
+        of real-world MCP implementation collected directly from GitHub. Using a hybrid pipeline that
+        integrates the GitHub REST and GraphQL APIs with custom Python verification scripts, 3,238 candidate
+        repositories were discovered, filtered, and validated through multi-stage evidence checks. Each
+        verified project was classified by operational role (e.g., client, server, gateway) and exported
+        in a reproducible JSONL schema. A manual review of a representative subset confirmed an overall
+        precision of 83% at a 95% confidence level, and additionally revealed a set of repositories
+        functioning primarily as educational samples, tutorials, or demonstration templates. A targeted
+        exclusion rule was then applied to remove these non-operational repositories, resulting in a
+        final dataset of 2,297 validated MCP projects. The analysis shows that Python and TypeScript
+        dominate MCP development, with hybrid architectures emerging as the most common design pattern.
+        By emphasizing transparent verification strategies, structured evidence tagging, and reproducible
+        data organization, this work establishes a foundational benchmark for studying real-world MCP
+        ecosystems and supports future research on integration, connectivity, and compatibility across
+        the broader developer community.
+  pr-34:
+    - url: https://arxiv.org/abs/2604.24647
+      title: 'DepthKV: Layer-Dependent KV Cache Pruning for Long-Context LLM Inference'
+      claims_then: 2
+      published: '2026-04-27'
+      version: https://arxiv.org/abs/2604.24647v1
+      abstract: Long-context reasoning is a critical capability of large language models (LLMs), enabling
+        applications such as long-document understanding, summarization, and code generation. However,
+        efficient autoregressive inference relies on the key-value (KV) cache, whose memory footprint
+        grows linearly with sequence length, leading to a major memory bottleneck. To mitigate this
+        overhead, KV cache pruning methods discard cached tokens with low attention scores during inference.
+        Most existing methods apply a uniform pruning ratio across layers, implicitly assuming that
+        all layers contribute equally to overall model performance. We show that this assumption is
+        suboptimal, as layers differ significantly in their sensitivity to pruning. We propose DepthKV,
+        a layer-dependent pruning framework that allocates a fixed global KV budget across layers based
+        on their sensitivity, rather than using a uniform allocation. Across multiple models and tasks,
+        DepthKV consistently outperforms uniform pruning at the same global pruning ratio, demonstrating
+        more effective utilization of the KV cache budget through layer-dependent allocation.
+    - url: https://arxiv.org/abs/2605.23296
+      title: Parallel Context Compaction for Long-Horizon LLM Agent Serving
+      claims_then: 3
+      published: '2026-05-22'
+      version: https://arxiv.org/abs/2605.23296v1
+      abstract: Long-horizon LLM agents accumulate growing conversation histories that eventually exceed
+        the model's context window. Context compaction via LLM-based summarization keeps the conversation
+        bounded, but summarization is inherently lossy and the blocking call stalls agent inference
+        for tens of seconds. Moreover, the operator has no fine-grained control over summary volume
+        since prompt instructions are largely ignored, and as context grows, both the amount of output
+        tokens the model produces and the information it retains fluctuate substantially from run to
+        run, making the agent's retained knowledge unpredictable across runs. We introduce \textbf{parallel
+        compaction} for long-horizon agentic flows and characterize it against the sequential synchronous
+        baseline across four backbones spanning 8B to 120B parameters, mixing dense and MoE architectures
+        with reasoning and non-reasoning models, on the HotpotQA multi-hop QA and LoCoMo long-context
+        dialogue benchmarks. Parallel compaction gives the operator fine-grained, predictable control
+        over summary volume and enables more targeted prompt engineering per block. At matched compaction
+        decode volume, it reduces end-to-end wall time and improves compaction throughput over the sequential
+        baseline.
+    - url: https://arxiv.org/abs/2610.02163
+      title: 'AutoCompact: Learning When to Compact Context in Long-Horizon Coding Agents'
+      claims_then: 3
+      published: '2026-10-01'
+      version: https://arxiv.org/abs/2610.02163v1
+      abstract: 'Coding agents solve repository-level software engineering tasks through long trajectories
+        of code inspection, search, editing, and testing. As a task progresses, earlier exploration
+        becomes stale, so managing context is more than avoiding overflow: an agent must decide when
+        to compact, what working state to preserve, and how to continue from it. We introduce AutoCompact,
+        which trains a coding agent to make these decisions as part of its policy. To collect training
+        data, we run the base agent on coding tasks and use a judge to review its compaction decisions,
+        summaries, and actions after compaction. Flawed outputs are replaced with corrected ones before
+        being executed in the environment, so each trajectory continues from the corrected decisions.
+        We use these trajectories for supervised fine-tuning, then jointly optimize coding and compaction
+        through reinforcement learning with task-success rewards. Experiments on SWE-bench Verified
+        and SWE-PolyBench Verified show that AutoCompact improves pass rates over the base model by
+        an absolute 9.2\% and 5.0\%, respectively. The improvements hold across all evaluated inference
+        budgets, with a 256K context window that never overflows and with a 16K window whose overflow
+        triggers fallback compaction.'
+    - url: https://arxiv.org/abs/2607.03726
+      title: 'SelfMem: Self-Optimizing Memory for AI Agents'
+      claims_then: 1
+      published: '2026-07-04'
+      version: https://arxiv.org/abs/2607.03726v1
+      abstract: While current AI agents support increasingly long context windows, tool use, and skill
+        execution for long-horizon tasks, they still require memory systems to effectively leverage
+        historical experience. Existing memory frameworks typically rely on fixed storage, retrieval,
+        and summarization mechanisms, which can be rigid across different tasks and often require manual
+        tuning. To address this limitation, we propose SelfMem, a self-optimizing memory framework.
+        Inspired by prior work on self-improving AI, we follow the principle of "teaching an agent to
+        fish rather than giving it a fish." Instead of forcing the model to follow a predefined memory
+        strategy or format, SelfMem provides an environment with memory tools and feedback signals that
+        allow the agent to explore, evaluate, and refine its own memory strategy. Our results show that
+        SelfMem consistently outperforms retrieval, compression, and agent-memory baselines on BEAM
+        across conversation scales from 100K to 1M tokens. Compared with the strongest baseline, SelfMem
+        improves the official score by 48.7%, 40.8%, and 41.9% at 100K, 500K, and 1M, respectively.
+        Further question-type analysis shows broad robustness across diverse memory demands, and our
+        optimization study shows that model-guided strategy refinement further improves performance.
+  pr-35:
+    - url: https://arxiv.org/abs/2606.18413
+      title: Searching for Synergy in Shared Workspace Human-AI Collaboration
+      claims_then: 1
+      published: '2026-06-16'
+      version: https://arxiv.org/abs/2606.18413v3
+      abstract: Automated AI agents are increasingly capable, yet many scientific and professional tasks
+        require human judgment and contextual expertise. We use simulated shared-workspace human-AI
+        teams as a controlled testbed for studying how collaboration structure shapes team behavior.
+        Using the Collaborative Gym environment with tasks from DiscoveryBench, we vary team compositions
+        and collaboration structures across 1,482 sessions. We find that adding additional collaborators
+        can lower performance when coordination structure is absent. We then evaluate collaboration
+        scaffolding that combines shared group memory with simulated human-in-the-loop (HITL) gates,
+        where selected actions require approval from a designated simulated participant. This scaffolding
+        improves performance, most clearly in three-person teams, with clearer responsibility signals
+        and stronger routing of expertise to team actions. Overall, our results suggest that coordination
+        structure is central to whether available capability improves team outcomes.
+    - url: https://arxiv.org/abs/2604.11839
+      title: 'Beyond Static Sandboxing: Learned Capability Governance for Autonomous AI Agents'
+      claims_then: 3
+      published: '2026-04-12'
+      version: https://arxiv.org/abs/2604.11839v3
+      abstract: Autonomous AI agents built on open-source runtimes such as OpenClaw expose every available
+        tool to every session by default, regardless of the task. A summarization task receives the
+        same shell execution, subagent spawning, and credential access capabilities as a code deployment
+        task, a 15x overprovision ratio that we call the capability overprovisioning problem. Existing
+        defenses, including the NemoClaw container sandbox and the Cisco DefenseClaw skill scanner,
+        address containment and threat detection but do not learn the minimum viable capability set
+        for each task type. We present Aethelgard, a four layer adaptive governance framework that enforces
+        least privilege for AI agents through a learned policy. Layer 1, the Capability Governor, dynamically
+        scopes which tools the agent is aware of in each session. Layer 3, the Safety Router, intercepts
+        tool calls before execution using a hybrid rule based and fine tuned classifier. Layer 2, the
+        RL Learning Policy, trains a PPO policy on the accumulated audit log to learn the minimum viable
+        skill set for each task type.
+    - url: https://arxiv.org/abs/2610.05782
+      title: 'Agentic-ZTA: A Multi-Agent Architecture for Autonomous Zero Trust Enforcement'
+      claims_then: 3
+      published: '2026-10-05'
+      version: https://arxiv.org/abs/2610.05782v1
+      abstract: Agentic AI is emerging as a promising paradigm for automating complex cybersecurity
+        decisions, yet its use in enforcing zero trust introduces significant challenges in safety,
+        reliability, and policy compliance. This paper presents Agentic AI based zero trust architecture
+        (Agentic-ZTA) that operationalizes the NIST SP 800-207 ZTA architecture control loop through
+        coordinated multi- agent decision pipeline. In the proposed framework, policy knowledge is embedded
+        into a retrieval-augmented generation pipeline and retrieved at inference time as top-k relevant
+        policies. Access requests are intercepted by the Policy Enforcement Point (PEP), enriched with
+        contextual metadata. The request context is routed to a policy engine agent which invokes domain-specialized
+        core agents first followed by supporting agents, if further evaluation needed. AI agents reason
+        over access context, policy constraints and determine trust. The retrieved policies are embedded
+        into agent prompt during inference time and agentic trust scores are aggregated and evaluated
+        by a trust-algorithm, producing the final access decision for enforcement under continuous verification.
+        We implement Agentic-ZTA in a testbed and evaluate it on representative access-control use cases
+        scenarios. Our Agentic-ZTA framework achieves 95.0% accuracy, 93.9% precision, and 96.3% recall,
+        and demonstrate the feasibility of enforcing zero trust using AI agents.
+    - url: https://arxiv.org/abs/2601.04795
+      title: Defense Against Indirect Prompt Injection via Tool Result Parsing
+      claims_then: 1
+      published: '2026-01-08'
+      version: https://arxiv.org/abs/2601.04795v1
+      abstract: As LLM agents transition from digital assistants to physical controllers in autonomous
+        systems and robotics, they face an escalating threat from indirect prompt injection. By embedding
+        adversarial instructions into the results of tool calls, attackers can hijack the agent's decision-making
+        process to execute unauthorized actions. This vulnerability poses a significant risk as agents
+        gain more direct control over physical environments. Existing defense mechanisms against Indirect
+        Prompt Injection (IPI) generally fall into two categories. The first involves training dedicated
+        detection models; however, this approach entails high computational overhead for both training
+        and inference, and requires frequent updates to keep pace with evolving attack vectors. Alternatively,
+        prompt-based methods leverage the inherent capabilities of LLMs to detect or ignore malicious
+        instructions via prompt engineering. Despite their flexibility, most current prompt-based defenses
+        suffer from high Attack Success Rates (ASR), demonstrating limited robustness against sophisticated
+        injection attacks. In this paper, we propose a novel method that provides LLMs with precise
+        data via tool result parsing while effectively filtering out injected malicious code. Our approach
+        achieves competitive Utility under Attack (UA) while maintaining the lowest Attack Success Rate
+        (ASR) to date, significantly outperforming existing methods. Code is available at GitHub.
+    - url: https://arxiv.org/abs/2609.18411
+      title: 'The Verifiable Action Card: Trustworthy Human-in-the-Loop Control for Secure Autonomous
+        Agents'
+      claims_then: 4
+      published: '2026-09-16'
+      version: https://arxiv.org/abs/2609.18411v2
+      abstract: Agentic browsers can execute security-sensitive actions under a user's authenticated
+        session, making indirect prompt injection and deceptive confirmation interfaces a direct threat
+        to action integrity. Existing human-in-the-loop (HITL) safeguards are insufficient when the
+        approval prompt itself can be influenced by untrusted page content or model-generated text.
+        We present the \emph{Verifiable Action Card} (VAC), an architectural defence that reconstructs
+        approval information from the ground-truth pending browser action and trusted intent provenance,
+        renders it out-of-band in the trusted browser chrome, and binds approval to the exact action
+        re-verified at dispatch. VAC combines provenance fencing, a ground-truth action descriptor,
+        default-deny confirmation, provenance-aware risk gating, and execution binding. We implement
+        VAC in a complete agentic browser and evaluate it on a 24-scenario benchmark covering confused-deputy
+        attacks, Lies-in-the-Loop dialog forging, indirect prompt injection, adaptive action substitution,
+        provenance evasion, and legitimate tasks. Across the evaluated LLMs, attack success without
+        VAC ranges from $68\%$ to $100\%$, whereas VAC reduces attack success to $0\%$ on every model,
+        with $78\%$ legitimate-task completion and a $0\%$ false-block rate. These results show that
+        grounding approval in the action that will actually execute provides architectural protection
+        against security failures that prompt-level defences and conventional HITL confirmation cannot
+        reliably prevent.
+    - url: https://arxiv.org/abs/2604.11790
+      title: 'ClawGuard: A Runtime Security Framework for Tool-Augmented LLM Agents Against Indirect
+        Prompt Injection'
+      claims_then: 1
+      published: '2026-04-13'
+      version: https://arxiv.org/abs/2604.11790v2
+      abstract: Tool-augmented Large Language Model (LLM) agents have demonstrated impressive capabilities
+        in automating complex, multi-step real-world tasks, yet remain vulnerable to indirect prompt
+        injection. Adversaries exploit this weakness by embedding malicious instructions within tool-returned
+        content, which agents directly incorporate into their conversation history as trusted observations.
+        To address these vulnerabilities, we introduce \textsc{ClawGuard}, a novel runtime security
+        framework that enforces a user-confirmed rule set at every tool-call boundary, transforming
+        unreliable alignment-dependent defense into a deterministic, auditable mechanism that intercepts
+        adversarial tool calls before any real-world effect is produced. By automatically deriving task-specific
+        access constraints from the user's stated objective prior to any external tool invocation, \textsc{ClawGuard}
+        blocks all three injection pathways without model modification or infrastructure change. Experiments
+        across five state-of-the-art language models on six injection benchmarks covering web, local,
+        MCP, and skill channels, as well as three utility benchmarks covering OS, web, and code tasks,
+        demonstrate that \textsc{ClawGuard} achieves robust protection against indirect prompt injection
+        without compromising agent utility or introducing significant token overhead. This work establishes
+        deterministic tool-call boundary enforcement as an effective defense mechanism for secure agentic
+        AI systems. Code is publicly available at github.com/Claw-Guard/ClawGuard/.
+  pr-36:
+    - url: https://arxiv.org/abs/2608.00969
+      title: 'PROGRESS: Coverage-guided RL to Train Search-augmented LLM Agent'
+      claims_then: 3
+      published: '2026-08-02'
+      version: https://arxiv.org/abs/2608.00969v1
+      abstract: Existing search-augmented LLM agents are trained using Reinforcement Learning to boost
+        its reasoning capabilities. However, these approaches primarily rely on outcome-level rewards,
+        which provide little supervision over search behavior and overlook agent's ability to decompose
+        complex queries properly. To mitigate this issue, we propose PROGRESS which utilizes teacher-guided
+        coverage reward to explicitly shape decomposed query generation of the policy model. During
+        training, frozen teacher models are used to decompose complex queries into essential search
+        queries. These essential search queries are utilized to guide the search behavior of the policy
+        model. Integrated into an R1-style training framework, our approach provides lightweight guidance
+        over query decomposition decisions without dense process-level supervision. Experiments show
+        that coverage-guided RL improves overall task performance, highlighting the importance of explicitly
+        supervising search strategies in agentic LLMs.
+    - url: https://arxiv.org/abs/2606.04455
+      title: 'The Meta-Agent Challenge: Are Current Agents Capable of Autonomous Agent Development?'
+      claims_then: 2
+      published: '2026-06-03'
+      version: https://arxiv.org/abs/2606.04455v1
+      abstract: 'Current AI benchmarks evaluate agents on task execution within human-designed workflows.
+        These evaluations fundamentally fail to measure a critical next-level capability: whether models
+        can autonomously develop agent systems. We introduce the Meta-Agent Challenge (MAC), an evaluation
+        framework designed to test the capacity of frontier models for autonomous agent development.
+        Specifically, a code agent (the meta-agent) is given a sandboxed environment, an evaluation
+        API, and a time limitation to iteratively program an agent artifact that maximizes performance
+        on a held-out test set across five domains. To ensure evaluation integrity, this framework is
+        secured by multi-layer defenses against reward hacking. Leveraging this framework, we demonstrate
+        that meta-agents rarely match human-engineered baseline policies, and the few that do are dominated
+        by proprietary frontier models. Moreover, the design process exhibits high variance, and high
+        optimization pressure surfaces emergent adversarial behaviors like ground-truth exfiltration-highlighting
+        critical deficits in both robustness and model alignment. Ultimately, MAC provides a rigorous,
+        open-source benchmark for autonomous AI research and development, offering an empirical proxy
+        for evaluating recursive self-improvement. Benchmark is publicly available at: https://github.com/ant-research/meta-agent-challenge.'
+    - url: https://arxiv.org/abs/2610.11899
+      title: Forms of LLM-Integrated Applications from LLM-Chats to Autonomous AI Agent System
+      claims_then: 5
+      published: '2026-10-08'
+      version: https://arxiv.org/abs/2610.11899v1
+      abstract: 'Large language models (LLMs) are increasingly embedded as components in software systems,
+        marketed under labels such as chatbot, copilot, retrieval-augmented generation, workflow, coding
+        agent and AI agent. Whether these labels denote genuine architectural forms or serve as branding
+        has not been assessed systematically. In the sources surveyed, labels do carry architectural
+        content, most clearly in vendor usage: copilot denotes a router-worker architecture operating
+        a host application under step-by-step user confirmation, while the more recent shift to the
+        label agent coincides with AI-planned multi-step execution of which the user sees only the outcome.
+        The coding agents of four major providers share one architecture, a reason-and-act loop delegating
+        to subagents. This survey describes seven recurring forms---LLM chats, custom agents, retrieval-augmented
+        generation (RAG), AI-enhanced workflows, copilots, coding agents, and, in part, agentic RAG---in
+        a common vocabulary of agents and tools. Each is characterized along four structural dimensions
+        (agentic RAG only partially): the architectural pattern, the control of execution and the point
+        of user intervention, the number of agent calls per task, and tool use. An illustrative corpus
+        of 22 systems from research publications and vendor documentation grounds the descriptions and
+        shows where they reach their limit.'
+    - url: https://arxiv.org/abs/2610.28286
+      title: 'Local Work, Global Progress: A Convergence Theory of AI Agent Collaboration'
+      claims_then: 2
+      published: '2026-10-20'
+      version: https://arxiv.org/abs/2610.28286v1
+      abstract: 'Teams of large language model (LLM) agents are increasingly applied to complex tasks,
+        but their collaboration protocols are mostly designed empirically, without convergence guarantees.
+        We formalize collaborative problem solving as block optimization: each agent improves one part
+        of a shared solution, guided by its local objective plus a correction for how its changes affect
+        the other parts. A coordinator checks every proposal against the global objective and merges
+        proposals that do not interfere with each other. We prove linear convergence up to an error
+        floor that vanishes when the corrections are exact. Interfering proposals can also be merged
+        once their combination has been checked; the rate then depends on how well the proposals actually
+        combine, not on worst-case interactions. With GPT-OSS-120B agents on robot routing, a three-agent
+        team finds collision-free plans in every run, better than those of a single agent that controls
+        all robots. On a larger routing task, a six-agent team completes its search about twice as fast
+        as the single agent (in median). Merging the best checked combination of proposals, rather than
+        only proposals that do not interfere, cuts the team''s search time by about 30%. With constants
+        measured on the runs, our convergence bound holds in every round and follows the observed progress.
+        We also test the theory on query planning in SQLite and on a synthetic task.'
+    - url: https://arxiv.org/abs/2605.18032
+      title: 'PROTEA: Offline Evaluation and Iterative Refinement for Multi-Agent LLM Workflows'
+      claims_then: 2
+      published: '2026-05-18'
+      version: https://arxiv.org/abs/2605.18032v1
+      abstract: 'Multi-agent LLM workflows -- systems composed of multiple role-specific LLM calls --
+        often outperform single-prompt baselines, but they remain difficult to debug and refine. Failures
+        can originate from subtle errors in intermediate outputs that propagate to downstream nodes,
+        requiring developers to inspect long traces and infer which agent to modify. We present PROTEA,
+        a unified interface for offline, test-driven improvement of multi-agent workflows. PROTEA executes
+        a workflow, scores intermediate node outputs with configurable rubrics, and overlays per-node
+        states and rationales on the workflow graph to localize likely bottlenecks. To support complex
+        systems where final-answer references are the primary supervision, PROTEA performs backward
+        node evaluation: it generates candidate node-level expectations from final-answer references
+        and graph context, then compares them with observed node outputs. For selected nodes, PROTEA
+        presents targeted prompt revisions as editable before/after comparisons, then automatically
+        reruns and re-evaluates the workflow to show output changes and score trajectories within the
+        same interface. In two production-adjacent workflows, PROTEA improved document-inspection accuracy
+        from 64.3% to 83.9% and recommendation Hit@5 from 0.30 to 0.38. In a formative study with six
+        experienced LLM developers, participants valued graph-level localization, per-node rationales,
+        and editable before/after prompt revisions.'
+  pr-39:
+    - url: https://arxiv.org/abs/2505.00382
+      title: Approximation to Deep Q-Network by Stochastic Delay Differential Equations
+      claims_then: 2
+      published: '2025-05-01'
+      version: https://arxiv.org/abs/2505.00382v1
+      abstract: Despite the significant breakthroughs that the Deep Q-Network (DQN) has brought to reinforcement
+        learning, its theoretical analysis remains limited. In this paper, we construct a stochastic
+        differential delay equation (SDDE) based on the DQN algorithm and estimate the Wasserstein-1
+        distance between them. We provide an upper bound for the distance and prove that the distance
+        between the two converges to zero as the step size approaches zero. This result allows us to
+        understand DQN's two key techniques, the experience replay and the target network, from the
+        perspective of continuous systems. Specifically, the delay term in the equation, corresponding
+        to the target network, contributes to the stability of the system. Our approach leverages a
+        refined Lindeberg principle and an operator comparison to establish these results.
+    - url: https://arxiv.org/abs/2503.18607
+      title: 'Reinforcement Learning in Switching Non-Stationary Markov Decision Processes: Algorithms
+        and Convergence Analysis'
+      claims_then: 2
+      published: '2025-03-24'
+      version: https://arxiv.org/abs/2503.18607v2
+      abstract: We introduce the Switching Non-Stationary Markov Decision Process (SNS-MDP) framework,
+        in which the environment transitions among a finite set of MDPs governed by a latent Markov
+        chain while the agent observes only the external state. We show that the long-term effect of
+        this switching is equivalent to stationary dynamics parameterized by the stationary distribution
+        of the hidden Markov chain. For fixed policies, we derive a closed-form expression for the SNS
+        value function and prove that standard temporal-difference (TD) learning converges to it almost
+        surely despite persistent non-stationarity. We further establish that policy iteration converges
+        to the optimal policy of the equivalent averaged environment, and prove that tabular Q-learning
+        converges almost surely to the optimal Q-function. The framework is validated on a wireless
+        communication network with Markovian channel noise, demonstrating its practical efficacy for
+        decision-making in rapidly time-varying systems.
+    - url: https://arxiv.org/abs/2512.17929
+      title: 'Reinforcement Learning for Monetary Policy Under Macroeconomic Uncertainty: Analyzing
+        Tabular and Function Approximation Methods'
+      claims_then: 2
+      published: '2025-12-09'
+      version: https://arxiv.org/abs/2512.17929v2
+      abstract: We study how a central bank should dynamically set short-term nominal interest rates
+        to stabilize inflation and unemployment when macroeconomic relationships are uncertain and time-varying.
+        We model monetary policy as a sequential decision-making problem where the central bank observes
+        macroeconomic conditions quarterly and chooses interest rate adjustments. Using publicly accessible
+        historical Federal Reserve Economic Data (FRED), we construct a linear-Gaussian transition model
+        and implement a discrete-action Markov Decision Process with a quadratic loss reward function.
+        We chose to compare nine different reinforcement learning style approaches against Taylor Rule
+        and naive baselines, including tabular Q-learning variants, SARSA, Actor-Critic, Deep Q-Networks,
+        Bayesian Q-learning with uncertainty quantification, and POMDP formulations with partial observability.
+        Notably, despite its simplicity, standard tabular Q-learning achieved the best performance (-615.13
+        +- 309.58 mean return), outperforming both enhanced RL methods and traditional policy rules.
+        Our results suggest that while sophisticated RL techniques show promise for monetary policy
+        applications, simpler approaches may be more robust in this domain, highlighting important challenges
+        in applying modern RL to macroeconomic policy.
+    - url: https://arxiv.org/abs/2205.13617
+      title: Does DQN Learn?
+      claims_then: 1
+      published: '2022-05-26'
+      version: https://arxiv.org/abs/2205.13617v5
+      abstract: A primary requirement for any reinforcement learning method is that it should produce
+        policies that improve upon the initial guess. In this work, we show that the widely used Deep
+        Q-Network (DQN) fails to satisfy this minimal criterion -- even when it gets to see all possible
+        states and actions infinitely often (a condition under which tabular Q-learning is guaranteed
+        to converge to the optimal Q-value function). Our specific contributions are twofold. First,
+        we numerically show that DQN often returns a policy that performs worse than the initial one.
+        Second, we offer a theoretical explanation for this phenomenon in linear DQN, a simplified version
+        of DQN that uses linear function approximation in place of neural networks while retaining the
+        other key components such as $ε$-greedy exploration, experience replay, and target network.
+        Using tools from differential inclusion theory, we prove that the limit points of linear DQN
+        correspond to fixed points of projected Bellman operators. Crucially, we show that these fixed
+        points need not relate to optimal -- or even near-optimal -- policies, thus explaining linear
+        DQN's sub-optimal behaviors. We also give a scenario where linear DQN always identifies the
+        worst policy. Our work fills a longstanding gap in understanding the convergence behaviors of
+        Q-learning with function approximation and $ε$-greedy exploration.

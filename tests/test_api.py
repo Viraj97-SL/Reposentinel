@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from html import unescape
 from unittest.mock import MagicMock
 
 import pytest
@@ -14,7 +15,12 @@ os.environ.setdefault("DATABASE_URL", "postgresql://fake/test")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from reposentinel import api as api_module  # noqa: E402
+from reposentinel.lessons.lesson_plan import MAX_NOTE_CHARS, OwnerNoteError  # noqa: E402
+from reposentinel.lessons.rules import Rule  # noqa: E402
 from reposentinel.schemas.core import ApprovalStatus  # noqa: E402
+from reposentinel.services.lesson_memory import Decision  # noqa: E402
+from reposentinel.services.lesson_plans import PLAN_KIND, PLAN_WORKFLOW  # noqa: E402
+from tests.test_lesson_plan import a_plan  # noqa: E402
 
 AUTH = {"Authorization": "Bearer test-token"}
 PROTECTED = ["/runs", "/runs/run-1", "/runs/run-1/health", "/metrics", "/knowledge"]
@@ -222,3 +228,167 @@ def test_failed_publish_after_approval_is_reported(monkeypatch, settings):
     api_module._run_publish("run-1")
     assert report.call_args[0][1] == "run-1"  # the approved run, not a new one
     assert "dead PAT" in report.call_args[0][2]
+
+
+# -- Decision links and rules (SPEC-006) --------------------------------------
+
+
+@pytest.fixture()
+def lessons(monkeypatch, client):
+    mock = MagicMock()
+    monkeypatch.setitem(
+        api_module.app.dependency_overrides, api_module.get_lesson_memory, lambda: mock
+    )
+    mock.open_decision.return_value = Decision(kind="rule", subject="3", action="approve")
+    mock.get_rule.return_value = a_rule()
+    return mock
+
+
+def a_rule(**changed):
+    base = {
+        "id": 3,
+        "text": "Never write <b>always</b> & explain why.",
+        "reason": "It was wrong.",
+        "scope": "all",
+        "error_type": "style",
+        "status": "proposed",
+        "pr_number": 7,
+    }
+    return Rule.model_validate(base | changed)
+
+
+class TestDecide:
+    def test_opening_a_link_changes_nothing(self, client, lessons):
+        """SPEC-006 FR-4, AC-4: the page shows the exact rule and a button."""
+        resp = client.get("/decide", params={"token": "abc"})
+        assert resp.status_code == 200 and 'method="post"' in resp.text
+        assert a_rule().text in unescape(resp.text) and "<b>" not in resp.text
+        lessons.decide.assert_not_called()
+
+    def test_get_escapes_the_token(self, client, lessons):
+        """SPEC-006 FR-4."""
+        resp = client.get("/decide", params={"token": '"><script>x</script>'})
+        assert "<script>" not in resp.text
+
+    def test_dead_links_return_404(self, client, lessons):
+        """SPEC-006 FR-4: used, unknown kind, rule gone or already decided."""
+        lessons.get_rule.return_value = a_rule(status="active")
+        assert client.get("/decide", params={"token": "a"}).status_code == 404
+        lessons.get_rule.return_value = None
+        assert client.get("/decide", params={"token": "a"}).status_code == 404
+        lessons.open_decision.return_value = Decision(kind="plan", subject="x", action="reject")
+        assert client.get("/decide", params={"token": "a"}).status_code == 404
+        lessons.open_decision.return_value = None
+        assert client.get("/decide", params={"token": "a"}).status_code == 404
+
+    def test_confirming_uses_only_the_token(self, client, lessons):
+        """SPEC-006 FR-4, AC-4: the form cannot choose another action."""
+        lessons.decide.return_value = Decision(kind="rule", subject="3", action="reject")
+        resp = client.post("/decide", data={"token": "abc", "action": "approve"})
+        assert resp.status_code == 200 and "reject" in resp.text
+        lessons.decide.assert_called_once_with("abc")
+
+    def test_refused_link_returns_404(self, client, lessons):
+        """SPEC-006 FR-4."""
+        lessons.decide.return_value = None
+        assert client.post("/decide", data={"token": "a"}).status_code == 404
+
+    def test_oversized_body_is_refused(self, client, lessons):
+        """SPEC-006 NFR-1."""
+        assert client.post("/decide", data={"token": "a" * 5000}).status_code == 413
+        lessons.decide.assert_not_called()
+
+
+class TestRules:
+    def test_rules_need_the_bearer_token(self, client, lessons, settings):
+        """SPEC-006 NFR-1: denied by default."""
+        for headers in ({}, {"Authorization": "Bearer wrong"}):
+            assert client.get("/rules", headers=headers).status_code == 401
+            assert client.post("/rules/3/retire", headers=headers).status_code == 401
+        settings.api_auth_token = ""
+        assert client.post("/rules/3/retire", headers=AUTH).status_code == 503
+        lessons.retire_rule.assert_not_called()
+
+    def test_rules_are_listed_with_their_repeats(self, client, lessons):
+        """SPEC-006 FR-7."""
+        lessons.list_rules.return_value = (a_rule(status="active", repeats=2),)
+        body = client.get("/rules", params={"limit": 5}, headers=AUTH).json()
+        assert body["rules"][0]["repeats"] == 2 and body["rules"][0]["status"] == "active"
+        lessons.list_rules.assert_called_once_with(5, 0)
+
+    def test_retire(self, client, lessons):
+        """SPEC-006 FR-7."""
+        lessons.retire_rule.return_value = True
+        assert client.post("/rules/3/retire", headers=AUTH).json()["status"] == "retired"
+        lessons.retire_rule.return_value = False
+        assert client.post("/rules/3/retire", headers=AUTH).status_code == 404
+        assert client.post("/rules/0/retire", headers=AUTH).status_code == 422
+
+    def test_lesson_memory_uses_the_connection_of_the_request(self, store):
+        """One connection for each request."""
+        assert api_module.get_lesson_memory(store)._store is store
+
+
+# -- Plans of the next lesson (SPEC-006, FR-12) -------------------------------
+
+
+class TestDecidePlan:
+    @pytest.fixture(autouse=True)
+    def _a_plan_waits(self, lessons):
+        lessons.get_plan.return_value = a_plan(rationale="<b>why</b>")
+        self.link(lessons, "narrow")
+
+    @staticmethod
+    def link(lessons, action):
+        decision = Decision(kind=PLAN_KIND, subject="4", action=action)
+        lessons.open_decision.return_value = lessons.decide.return_value = decision
+
+    def test_opening_a_link_shows_the_plan_and_changes_nothing(self, client, lessons):
+        """SPEC-006 FR-12, NFR-1: only narrowing asks for a note."""
+        page = client.get("/decide", params={"token": "abc"})
+        assert page.status_code == 200 and "<textarea" in page.text
+        assert f'maxlength="{MAX_NOTE_CHARS}"' in page.text
+        assert "Retrieval from Scratch" in page.text and "<b>why" not in page.text
+        assert "public" in page.text
+        self.link(lessons, "reject")
+        page = client.get("/decide", params={"token": "abc"})
+        assert page.status_code == 200 and "<textarea" not in page.text
+        lessons.decide.assert_not_called()
+
+    def test_a_plan_that_no_longer_waits_has_a_dead_link(self, client, lessons):
+        """SPEC-006 FR-12: used, replaced, too old or already answered."""
+        for plan in (None, a_plan("narrowed", "x")):
+            lessons.get_plan.return_value = plan
+            assert client.get("/decide", params={"token": "a"}).status_code == 404
+
+    def test_the_note_is_cleaned_before_it_is_stored(self, client, lessons):
+        """SPEC-006 FR-12, NFR-1."""
+        data = {"token": "abc", "note": " only\r\nBM25\u200b "}
+        assert client.post("/decide", data=data).status_code == 200
+        lessons.decide.assert_called_once_with("abc", "only BM25")
+
+    def test_the_longest_note_fits_in_any_script(self, client, lessons):
+        """SPEC-006 FR-12."""
+        note = "\u4f60" * MAX_NOTE_CHARS
+        data = {"token": "a" * 43, "note": note}
+        assert client.post("/decide", data=data).status_code == 200
+        lessons.decide.assert_called_once_with("a" * 43, note)
+
+    def test_a_long_or_missing_note_is_explained(self, client, lessons):
+        """SPEC-006 FR-12, NFR-1."""
+        data = {"token": "abc", "note": "a" * (MAX_NOTE_CHARS + 1)}
+        resp = client.post("/decide", data=data)
+        assert resp.status_code == 400 and str(MAX_NOTE_CHARS) in resp.text
+        lessons.decide.assert_not_called()
+        lessons.decide.side_effect = OwnerNoteError("Write what to narrow.")
+        resp = client.post("/decide", data={"token": "abc"})
+        assert resp.status_code == 400 and "narrow" in resp.text
+
+
+def test_a_plan_does_not_hide_a_failed_lesson_run(client, store):
+    """SPEC-006 FR-13: /health shows the last lesson run."""
+    store.list_recent_runs.return_value = [
+        {"status": "COMPLETED", "config_snapshot": {"workflow": PLAN_WORKFLOW}},
+        {"status": "FAILED", "config_snapshot": {"workflow": "v2"}},
+    ]
+    assert client.get("/health").json()["last_run_status"] == "FAILED"

@@ -17,6 +17,7 @@ from reposentinel.lessons.notebook_edit import (
     apply_cell_edits,
     apply_section_edits,
     build_notebook,
+    markdown_headings,
     read_cells,
 )
 
@@ -171,8 +172,9 @@ def test_property_one_cell_edit_is_local(text: str, data: st.DataObject) -> None
     index = data.draw(st.integers(0, len(old) - 1))
     action = data.draw(st.sampled_from(["replace", "insert_after"]))
     source = data.draw(_TEXT)
-    if action == "replace" and "# " in json.loads(old[index])["source"][0]:
-        return  # a title cell is protected
+    headings = markdown_headings(json.loads(old[index])["source"][0])
+    if action == "replace" and any(level == 1 for level, _ in headings):
+        return  # a title cell is protected, also one that is only "#"
     after = apply_cell_edits(text, [CellEdit(action=action, index=index, cells=(_md(source),))])
     new = _raw_cells(after)
     json.loads(after)

@@ -15,6 +15,8 @@ from html import escape
 from typing import Any
 
 from reposentinel.config.settings import Settings
+from reposentinel.lessons.lesson_plan import LessonPlan
+from reposentinel.lessons.rules import Rule
 from reposentinel.schemas.core import ApprovalStatus
 from reposentinel.services.run_health import RunHealth
 from reposentinel.services.state_store import StateStore
@@ -180,7 +182,12 @@ class EmailGateway:
             log.error("email_gateway.failure_notify_failed", error=str(exc))
 
     def send_lesson_ready(
-        self, title: str, pr_url: str, tested: str, outdated: Sequence[str] = ()
+        self,
+        title: str,
+        pr_url: str,
+        tested: str,
+        outdated: Sequence[str] = (),
+        plan_note: str = "",
     ) -> bool:
         """Say that a lesson PR is ready. False if the email could not be sent."""
         body = (
@@ -190,9 +197,11 @@ class EmailGateway:
             f'<p><a href="{escape(pr_url, quote=True)}">Open the pull request</a></p>'
             "<p>Merging it is the approval. Nothing is merged for you.</p>"
         )
+        if plan_note:
+            body += f"<p>{escape(_no_links(redact(plan_note)))}</p>"
         if outdated:
             items = "".join(f"<li>{escape(_no_links(redact(line)))}</li>" for line in outdated)
-            body += f"<h4>Outdated code found in the repository</h4><ul>{items}</ul>"
+            body += f"<h4>Outdated code found, or lessons to re-check</h4><ul>{items}</ul>"
         subject = " ".join(f"[RepoSentinel] Lesson ready: {_no_links(title)}".split())[:150]
         try:
             self._send_html(subject, body)
@@ -201,9 +210,65 @@ class EmailGateway:
             return False
         return True
 
+    def send_new_rules(self, rules: Sequence[tuple[Rule, dict[str, str]]]) -> bool:
+        """Ask the owner about each rule, with one token for each action. False if not sent."""
+        parts = []
+        for rule, tokens in rules:
+            lines = "".join(
+                f"<li><strong>{escape(name)}:</strong> {escape(value)}</li>"
+                for name, value in rule.shown()
+            )
+            parts.append(f"<ul>{lines}</ul><p>{self._links(tokens)}</p><hr/>")
+        body = (
+            "<h3>New rules from your corrections</h3>"
+            "<p>A model proposed these after you changed a lesson. An approved rule is given, "
+            "exactly as it stands here, to the author and the reviewer of every lesson it "
+            "applies to. Without an answer it is not used.</p>"
+            f"<hr/>{''.join(parts)}"
+            "<p>Each link opens a page that asks you to confirm.</p>"
+        )
+        try:
+            self._send_html(f"[RepoSentinel] {len(parts)} new rules to approve or reject", body)
+        except Exception as exc:
+            log.error("email_gateway.rules_notify_failed", error=str(exc))
+            return False
+        return True
+
+    def _links(self, tokens: dict[str, str]) -> str:
+        """One decision link for each action."""
+        base = f"{self._s.api_base_url.rstrip('/')}/decide?token="
+        return " &nbsp; ".join(
+            f'<a href="{escape(base + token, quote=True)}">{escape(action.capitalize())}</a>'
+            for action, token in tokens.items()
+        )
+
+    def send_plan(self, plan: LessonPlan, tokens: dict[str, str]) -> bool:
+        """Show the next lesson while it can still be stopped. False if not sent."""
+        lines = "".join(
+            f"<li><strong>{escape(name)}:</strong> {escape(_no_links(redact(value)))}</li>"
+            for name, value in plan.shown()
+        )
+        body = (
+            "<h3>The next lesson</h3>"
+            "<p>Sunday's run writes this lesson, unless an unfinished lesson, a repair or a "
+            "re-check comes first. Without an answer it goes on.</p>"
+            f"<ul>{lines}</ul><p>{self._links(tokens)}</p>"
+            "<p>Reject: this topic is not proposed for eight weeks, and Sunday's run chooses "
+            "another. Narrow: you write which part you want. One answer counts, and each link "
+            "opens a page that asks you to confirm.</p>"
+        )
+        title = _no_links(redact(plan.placed.order.title))
+        subject = " ".join(f"[RepoSentinel] Plan for Sunday: {title}".split())[:150]
+        try:
+            self._send_html(subject, body)
+        except Exception as exc:
+            log.error("email_gateway.plan_notify_failed", error=str(exc))
+            return False
+        return True
+
     def send_warning(self, title: str, lines: list[str]) -> bool:
         """Advance notice of something that will break a future run. False if not sent."""
-        items = "".join(f"<li>{escape(redact(line))}</li>" for line in lines)
+        items = "".join(f"<li>{escape(_no_links(redact(line)))}</li>" for line in lines)
         try:
             self._send_html(
                 f"[RepoSentinel] ⚠️ {title}", f"<h3>{escape(title)}</h3><ul>{items}</ul>"

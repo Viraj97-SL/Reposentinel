@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import date
 from enum import StrEnum
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from reposentinel.curriculum.models import Frozen, LessonFormat
 
@@ -31,9 +32,25 @@ class Claim(Frozen):
     quote: str
 
 
+UNKNOWN_VERSION = "unknown"
+
+
+class OfficialPage(Frozen):
+    """One page of a technology's own documentation that the lesson is based on (FR-5)."""
+
+    technology: str
+    url: str
+    # The current release on PyPI, or "unknown".
+    version: str = UNKNOWN_VERSION
+    checked: date
+
+
 class ResearchNotes(Frozen):
+    # Only sources that a claim rests on.
     sources: tuple[SourceText, ...]
     claims: tuple[Claim, ...]
+    # Empty in notes saved before SPEC-005, and where no technology is taught.
+    official: tuple[OfficialPage, ...] = ()
 
 
 class Cell(Frozen):
@@ -79,14 +96,46 @@ class ReviewIssue(Frozen):
     severity: Literal["blocker", "minor"]
 
 
+# "unchecked" was never judged, for example because the tokens ran out.
+Verdict = Literal["yes", "no", "unclear", "unchecked"]
+
+
+class CheckedClaim(Frozen):
+    """One claim of a lesson and what the claim reviewer found (SPEC-005)."""
+
+    text: str
+    # A cell, a heading of a page, "whole lesson" or "research notes".
+    place: str
+    kind: Literal["code", "fact", "comparison", "safety", "objective", "quote"]
+    source: str | None = None
+    is_central: bool
+    verdict: Verdict = "unchecked"
+    evidence: str = ""
+    # The line said to prove it, only if the lesson's code really has it.
+    code: str = ""
+
+
 class ReviewReport(Frozen):
-    # Each score is 1 to 5.
-    accuracy: int = Field(ge=1, le=5)
-    depth: int = Field(ge=1, le=5)
-    teaching: int = Field(ge=1, le=5)
-    grounding: int = Field(ge=1, le=5)
+    # Each score is 1 to 5, or all four are None: the claim reviewer gives no scores.
+    accuracy: int | None = Field(default=None, ge=1, le=5)
+    depth: int | None = Field(default=None, ge=1, le=5)
+    teaching: int | None = Field(default=None, ge=1, le=5)
+    grounding: int | None = Field(default=None, ge=1, le=5)
     issues: tuple[ReviewIssue, ...] = ()
+    # Empty for the score reviewer, and in lessons saved by older versions.
+    claims: tuple[CheckedClaim, ...] = ()
     passed: bool
+
+    @property
+    def is_scored(self) -> bool:
+        return self.accuracy is not None
+
+    @model_validator(mode="after")
+    def _all_scores_or_none(self) -> Self:
+        scores = (self.accuracy, self.depth, self.teaching, self.grounding)
+        if len({score is None for score in scores}) > 1:
+            raise ValueError("give all four scores or none")
+        return self
 
 
 class RunOutcome(StrEnum):
@@ -96,9 +145,37 @@ class RunOutcome(StrEnum):
     TIMED_OUT = "timed out"
 
 
+class ClaimOutcome(StrEnum):
+    """What a hidden test found out about one claim (SPEC-005, FR-13)."""
+
+    HELD = "held"
+    BROKEN = "broken"
+    NOT_PROVEN = "not proven"
+    INVALID = "invalid"
+    NOT_RUN = "not run"
+
+
+class ClaimTestResult(Frozen):
+    """One claim test in the runner's result file. Mirrors ``claim_tests.py``."""
+
+    id: int = Field(ge=0, le=100)
+    outcome: ClaimOutcome
+    detail: str = Field(default="", max_length=500)
+    # Which of the test's mutations was tried last.
+    mutation: int | None = Field(default=None, ge=0, le=100)
+
+
+class ClaimTestReport(Frozen):
+    # Why no test ran at all, if so.
+    reason: str = Field(default="", max_length=300)
+    results: tuple[ClaimTestResult, ...] = Field(default=(), max_length=5)
+
+
 class ExecutionReport(Frozen):
     outcome: RunOutcome
     run_url: str | None = None
     failed_cell: int | None = None
     error: str | None = None
     skipped_cells: tuple[int, ...] = ()
+    # Advice only (FR-14). None if claim tests were not asked for.
+    claim_tests: ClaimTestReport | None = None

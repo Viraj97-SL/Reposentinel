@@ -1,8 +1,8 @@
 # ADR-0001: Explicit LangGraph workflow, with placement decided by code
-- Status: Accepted
+- Status: Accepted. ADR-0004 records that the workflow was built without LangGraph nodes
 - Date: 2026-12-23
 - Deciders: Viraj
-- Related: SPEC-001
+- Related: SPEC-001, ADR-0004
 
 ## Context
 Files land in the wrong folders and lessons are shallow. The system reads untrusted web text and can write to a public repository. LangGraph, Postgres and Gemini are already in use.

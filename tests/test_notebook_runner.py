@@ -98,6 +98,92 @@ async def _wait(
     )
 
 
+HELD = {"id": 0, "outcome": "held", "detail": "ok\x00", "mutation": 1}
+
+
+def _claims(**changes: Any) -> bytes:
+    """The second artifact: the same file as version 2, with the claim tests."""
+    tests = {"reason": "", "results": [HELD]}
+    document = {"schema_version": 2, "head_sha": SHA, "notebooks": [_result()]}
+    return _zip(None, **{"results.json": json.dumps({**document, "claim_tests": tests, **changes})})  # type: ignore[arg-type]
+
+
+async def _wait_claims(claims: bytes | int | None, lesson: bytes = b"", **run: Any) -> Any:
+    """Wait with claim tests on. *claims* is the second artifact, or a status of its storage."""
+    made = _run(**run)
+    if claims is not None:
+        first = made.get_artifacts.return_value[0]
+        second = Stub(
+            **{**vars(first), "id": 2, "name": "claim-test-results", "archive_download_url": "two"}
+        )
+        made.get_artifacts.return_value = [first, second]
+    repo = MagicMock(full_name="o/hub")
+    repo.get_workflow_runs.return_value = [made]
+    repo.requester.requestJson.side_effect = lambda verb, url: (
+        302,
+        {"location": f"{STORE}{url}"},
+        "",
+    )
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if not str(request.url).endswith("two"):
+            return httpx.Response(200, content=lesson or _zip([_result()]))
+        if isinstance(claims, int):
+            return httpx.Response(claims)
+        return httpx.Response(200, content=claims or b"")
+
+    clock = Clock()
+    return await runner.wait_for_run(
+        repo, SHA, PATH, 3600, clock, clock.sleep, httpx.MockTransport(handle), has_claim_tests=True
+    )
+
+
+async def test_claim_results_of_version_2_are_read() -> None:
+    """FR-13, SPEC-005: they come beside the lesson's own result."""
+    report = await _wait_claims(_claims())
+    assert report.outcome is RunOutcome.PASSED
+    (result,) = report.claim_tests.results
+    assert (result.outcome, result.detail, result.mutation) == ("held", "ok", 1)
+
+
+async def test_an_old_runner_still_works() -> None:
+    """AC-18, SPEC-005: version 1 is read as before, and the claim tests did not run."""
+    report = await _wait_claims(None)
+    assert report.outcome is RunOutcome.PASSED
+    assert report.claim_tests.results == () and "old" in report.claim_tests.reason
+    assert (await _wait([_run()], _zip([_result()]))).claim_tests is None
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [
+        b"junk",
+        404,
+        _claims(schema_version=1),
+        _claims(claim_tests=None),
+        _claims(claim_tests={"reason": "", "results": [HELD, HELD]}),
+        _claims(claim_tests={"reason": "", "results": [{**HELD, "outcome": "great"}]}),
+        _claims(claim_tests={"reason": "", "results": [{**HELD, "detail": "x" * 501}]}),
+        _claims(head_sha="b" * 40),
+        _claims(notebooks=[_result(path="other.ipynb")]),
+        b"0" * 1_100_000,
+    ],
+)
+async def test_bad_claim_results_never_change_the_lesson(claims: bytes | int) -> None:
+    """FR-14, SPEC-005: whatever the claim tests wrote, the lesson passed."""
+    report = await _wait_claims(claims)
+    assert report.outcome is RunOutcome.PASSED and report.error is None
+    assert report.claim_tests.results == () and report.claim_tests.reason
+
+
+async def test_claim_results_cannot_replace_the_result_of_the_lesson() -> None:
+    """FR-13, SPEC-005: a second file that says "failed" or "passed" counts for nothing."""
+    failed = _result(outcome="failed", failed_cell=1)
+    assert (await _wait_claims(_claims(notebooks=[failed]))).outcome is RunOutcome.PASSED
+    report = await _wait_claims(_claims(), _zip([failed]), conclusion="failure")
+    assert report.outcome is RunOutcome.FAILED and report.claim_tests is None
+
+
 async def test_passed_run() -> None:
     """FR-9: a green run with a matching artifact passes."""
     seen: list[httpx.Request] = []

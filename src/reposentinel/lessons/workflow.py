@@ -11,12 +11,10 @@ import asyncio
 import re
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
-from typing import TypeVar
+from typing import Protocol, TypeVar
 
-from reposentinel.curriculum.architect import propose
-from reposentinel.curriculum.coverage import redirect_if_covered
 from reposentinel.curriculum.models import (
     Curriculum,
     LessonFormat,
@@ -25,12 +23,22 @@ from reposentinel.curriculum.models import (
     PlacementError,
 )
 from reposentinel.curriculum.outdated import Finding
-from reposentinel.curriculum.repo_map import build_repo_map, render_repo_map
+from reposentinel.curriculum.refusals import RefusedTopic, refusal
 from reposentinel.lessons.author import write_lesson
+from reposentinel.lessons.check_first import check_first, keep_claims
+from reposentinel.lessons.claim_section import claim_section
+from reposentinel.lessons.claim_tests import ClaimTests
 from reposentinel.lessons.code_lines import already_reviewed
 from reposentinel.lessons.draft_pr import BRANCH_PREFIX, build_body
 from reposentinel.lessons.hub import HubSnapshot
 from reposentinel.lessons.integrator import REQUIREMENTS, integrate
+from reposentinel.lessons.lesson_plan import (
+    PlanStore,
+    Shelf,
+    choose_lesson,
+    read_shelf,
+    use_plan,
+)
 from reposentinel.lessons.llm import LessonLLM
 from reposentinel.lessons.models import (
     ExecutionReport,
@@ -43,6 +51,7 @@ from reposentinel.lessons.models import (
 from reposentinel.lessons.notebook_edit import read_cells
 from reposentinel.lessons.packages import required_packages
 from reposentinel.lessons.progress import LessonProgress, Publisher
+from reposentinel.lessons.recheck import Recheck
 from reposentinel.lessons.repairs import Repairs
 from reposentinel.lessons.resume import (
     MAX_RUNS,
@@ -50,6 +59,7 @@ from reposentinel.lessons.resume import (
     content_hash,
     reason_not_to_continue,
 )
+from reposentinel.lessons.rules import Rule, broken_check, prompt_block, select_rules
 from reposentinel.schemas.core import LLMUsage
 from reposentinel.utils.content_safety import slugify
 from reposentinel.utils.logging import get_logger
@@ -62,14 +72,24 @@ MAX_REPAIRS = 2
 MAX_REVISIONS = 1
 # A repair needs a model call, a review and another notebook run.
 MIN_REPAIR_SECONDS = 600
-REPO_MAP_CHARS = 60_000
 _RUNNABLE = {RunOutcome.PASSED, RunOutcome.NOT_FULLY_TESTED}
 
 Research = Callable[[LessonLLM, PlacedOrder], Awaitable[ResearchNotes]]
-Review = Callable[
-    [LessonLLM, PlacedOrder, LessonDraft, ResearchNotes, str | None], Awaitable[ReviewReport]
-]
 RunNotebook = Callable[[str, str], Awaitable[ExecutionReport]]
+
+
+class Review(Protocol):
+    """Any reviewer. *rules* is text to add to the end of its system prompt."""
+
+    def __call__(
+        self,
+        llm: LessonLLM,
+        placed: PlacedOrder,
+        draft: LessonDraft,
+        notes: ResearchNotes,
+        original: str | None = None,
+        rules: str = "",
+    ) -> Awaitable[ReviewReport]: ...
 
 
 _FALSE_CLAIM = (
@@ -96,6 +116,16 @@ class LessonWorkflow:
     saved: SavedLesson | None = None
     # Set when lessons are checked for outdated code.
     repairs: Repairs | None = None
+    # Set when merged lessons are looked at again (SPEC-006, FR-9).
+    recheck: Recheck | None = None
+    # Receives each version that was turned down, and why (SPEC-005, FR-8).
+    keep_rejected: Callable[[LessonDraft, str], None] = field(default=lambda draft, reason: None)
+    # Rules the owner approved. The ones that fit the lesson are used (SPEC-006, FR-5).
+    rules: Sequence[Rule] = ()
+    # Set when the claims about the lesson's code are tested (SPEC-005).
+    claim_tests: ClaimTests | None = None
+    # Set when Wednesday's plan and the owner's answers are used (SPEC-006, FR-12).
+    plans: PlanStore | None = None
 
     async def run(self, focus: str, timeout: float) -> LessonProgress:
         """Make one lesson. Never raises for a stopped lesson: read ``error``."""
@@ -141,6 +171,7 @@ class LessonWorkflow:
                 runs=progress.runs + 1,
                 usage=self.usage() + progress.earlier,
                 fixes=progress.fixes,
+                reviewed_rules=progress.reviewed_rules,
             )
         )
 
@@ -153,6 +184,10 @@ class LessonWorkflow:
         reason = reason_not_to_continue(self.saved, hub, self.curriculum, open_paths, waiting)
         if self.saved.fixes and self.repairs is None:
             reason = "it fixes outdated code, and that check is now off"
+        if self.saved.placed.is_recheck and not (self.recheck and self.recheck.is_fixing):
+            reason = "it checks a merged lesson again, and that is now off"
+        if not self.saved.fixes and not self.saved.placed.is_recheck:
+            reason = reason or refusal(self.saved.placed, self._refused(progress))
         progress.is_choice_made = True
         if reason:
             log.warning("lesson.saved_lesson_dropped", reason=reason)
@@ -162,7 +197,7 @@ class LessonWorkflow:
         progress.placed, progress.notes = saved.placed, saved.notes
         progress.draft, progress.review = saved.draft, saved.review
         progress.runs, progress.earlier = saved.runs, saved.usage
-        progress.fixes = saved.fixes
+        progress.fixes, progress.reviewed_rules = saved.fixes, saved.reviewed_rules
         return saved.placed
 
     def _flag_pr(self, progress: LessonProgress) -> None:
@@ -188,15 +223,20 @@ class LessonWorkflow:
         if self.repairs is not None:
             found = await asyncio.to_thread(self.repairs.inspect, hub)
             progress.outdated = self.repairs.report(found)
+        if self.recheck is not None:
+            progress.rechecks = await self.recheck.inspect(hub)
+            progress.outdated += progress.rechecks.lines
         placed = await self._restore(progress, hub) or await self._choose(
             progress, hub, focus, found
         )
+        progress.rules = select_rules(self.rules, placed.path)
         original = None
         if placed.order.operation is Operation.DEEPEN:
             original = hub.files.get(placed.path)
             if original is None:
                 raise LessonStoppedError(f"{placed.path} could not be read")
 
+        progress.original = original
         progress.original_hash = content_hash(hub.files.get(placed.path))
         self._save(progress)
         if progress.notes is None:
@@ -206,51 +246,111 @@ class LessonWorkflow:
         notes = progress.notes
         if progress.draft is None:
             self._enter(progress, "writing")
-            progress.draft = await write_lesson(self.llm, placed, notes, original)
+            progress.draft = await self._write(progress, notes, original)
             self._save(progress)
-        if progress.review is None or not progress.review.passed:
+        is_reviewed = progress.review is not None and progress.review.passed
+        # A saved lesson may have passed before a rule was approved.
+        has_new_rule = not {r.id for r in progress.rules} <= set(progress.reviewed_rules)
+        if not is_reviewed or has_new_rule or self._broken_rule(progress, progress.draft, original):
             await self._review(progress, placed, notes, original, MAX_REVISIONS)
+            progress.reviewed_rules = tuple(rule.id for rule in progress.rules)
             self._save(progress)
 
+        if self.claim_tests is not None:
+            self._enter(progress, "writing claim tests")
+            draft, review = _need(progress.draft), _need(progress.review)
+            progress.claim_plan = await self.claim_tests.plan(self.llm, draft, review, self.usage())
         self._enter(progress, "opening the pull request")
         number = progress.pr_number = self.publisher.publish(
             self._files(progress, placed, hub),
             hub.sha,
             _pr_title(placed),
-            self._body(progress),
+            self._body_to_run(progress),
             _branch(placed),
         )
         # From here the pull request holds the work.
         self.save(None)
         if placed.format is LessonFormat.NOTEBOOK:
             await self._run_and_repair(progress, placed, notes, original, hub, deadline)
+        else:
+            self._note_head(progress, number)
         self._enter(progress, "asking for review")
         self.publisher.mark_ready(number, self._body(progress))
         progress.ready = True
+
+    def _note_head(self, progress: LessonProgress, number: int) -> None:
+        """Needed only to learn from corrections, so a failure does not stop the lesson."""
+        try:
+            progress.head_sha = self.publisher.head_sha(number)
+        except LessonStoppedError as exc:
+            log.warning("lesson.head_not_read", pr_number=number, error=str(exc))
+
+    async def _write(
+        self,
+        progress: LessonProgress,
+        notes: ResearchNotes,
+        existing: str | None,
+        feedback: str = "",
+    ) -> LessonDraft:
+        placed, rules = _need(progress.placed), prompt_block(progress.rules)
+        return await write_lesson(self.llm, placed, notes, existing, feedback, rules)
+
+    async def _ask_reviewer(
+        self,
+        progress: LessonProgress,
+        draft: LessonDraft,
+        notes: ResearchNotes,
+        original: str | None,
+    ) -> ReviewReport:
+        placed, rules = _need(progress.placed), prompt_block(progress.rules)
+        if not rules:
+            return await self.review(self.llm, placed, draft, notes, original)
+        return await self.review(self.llm, placed, draft, notes, original, rules=rules)
 
     async def _choose(
         self, progress: LessonProgress, hub: HubSnapshot, focus: str, found: tuple[Finding, ...]
     ) -> PlacedOrder:
         self._enter(progress, "choosing a lesson")
-        # A lesson that waits for a merge counts as written, or it would be written again.
-        waiting = await asyncio.to_thread(self.publisher.open_lessons)
-        repo_map = build_repo_map({**waiting, **hub.files}, hub.sha, self.curriculum)
-        open_paths = await asyncio.to_thread(self.publisher.open_paths)
+        shelf = await asyncio.to_thread(read_shelf, hub, self.curriculum, self.publisher)
+        repo_map, open_paths = shelf.repo_map, shelf.open_paths
         if self.repairs is not None:
             fix = self.repairs.choose(found, repo_map, self.curriculum, open_paths)
             if fix is not None:
                 progress.placed, progress.fixes = fix
                 return progress.placed
-        text = render_repo_map(repo_map, REPO_MAP_CHARS)
-        trends = await self.trends()
-        orders = await propose(
-            self.llm, text, repo_map, self.curriculum, focus, trends, 1, open_paths
-        )
+        if self.recheck is not None:
+            again = self.recheck.choose(progress.rechecks, repo_map, self.curriculum, open_paths)
+            if again is not None:
+                progress.placed = again
+                return again
+        planned = await self._planned(progress, shelf)
+        if planned is None:
+            trends = await self.trends()
+            # Read now: the owner may have answered since the run started.
+            refused = self._refused(progress)
+            planned = await choose_lesson(self.llm, shelf, focus, trends, refused)
         # Only once it is checked: a saved lesson skips this step in the next run.
-        progress.placed = await redirect_if_covered(
-            self.llm, orders[0], repo_map, self.curriculum, open_paths
-        )
-        return progress.placed
+        progress.placed = planned
+        return planned
+
+    async def _planned(self, progress: LessonProgress, shelf: Shelf) -> PlacedOrder | None:
+        """Wednesday's plan, if there is one that still fits."""
+        if self.plans is None:
+            return None
+        used = await use_plan(self.plans, self.llm, shelf)
+        progress.plan_note, progress.plan_failure = used.note, used.failure
+        return used.placed
+
+    def _refused(self, progress: LessonProgress) -> tuple[RefusedTopic, ...]:
+        """What the owner turned down. Not knowing it is visible, but stops no lesson (NFR-3)."""
+        if self.plans is None:
+            return ()
+        try:
+            return self.plans.refused()
+        except Exception as exc:
+            log.exception("lesson.refused_topics_not_read")
+            progress.plan_failure = f"refused topics: {type(exc).__name__}: {exc}"[:500]
+            return ()
 
     async def _review(
         self,
@@ -266,18 +366,20 @@ class LessonWorkflow:
         *reviewed* is a version that already passed: only what changed since is new.
         """
         rescans = revisions
+        earlier = progress.review.claims if progress.review else ()
         # An earlier run may have stopped before it could revise what was rejected.
         rejected = progress.review if progress.review and not progress.review.passed else None
         while True:
             self._enter(progress, "reviewing")
             draft = _need(progress.draft)
             problem = self._outdated_left(progress, draft, original)
+            problem = problem or self._broken_rule(progress, draft, original)
             if problem is None:
-                report = rejected or await self.review(
-                    self.llm, placed, draft, notes, reviewed or original
+                report = rejected or await self._ask_reviewer(
+                    progress, draft, notes, reviewed or original
                 )
                 rejected = None
-                progress.review = report
+                progress.review = keep_claims(earlier, report, reviewed, draft.content)
                 if report.passed:
                     return
                 problem = f"the reviewer rejected the lesson: {_issues(report)}"
@@ -286,11 +388,12 @@ class LessonWorkflow:
                 # An earlier review says nothing about this draft.
                 progress.review = rejected = None
                 left, rescans = rescans, rescans - 1
+            self.keep_rejected(draft, problem)
             if left == 0:
                 progress.is_rejected = True
                 raise LessonStoppedError(problem)
             self._enter(progress, "revising")
-            progress.draft = await write_lesson(self.llm, placed, notes, draft.content, problem)
+            progress.draft = await self._write(progress, notes, draft.content, problem)
             progress.review = None
 
     def _outdated_left(
@@ -300,6 +403,12 @@ class LessonWorkflow:
         if self.repairs is None:
             return None
         return self.repairs.problem(draft.content, draft.path, progress.fixes, original)
+
+    def _broken_rule(
+        self, progress: LessonProgress, draft: LessonDraft, original: str | None
+    ) -> str | None:
+        """Text checks are for code, not for the reviewer's judgement (SPEC-006, FR-6)."""
+        return broken_check(progress.rules, draft.content, draft.path, original)
 
     async def _run_and_repair(
         self,
@@ -311,13 +420,15 @@ class LessonWorkflow:
         deadline: float,
     ) -> None:
         number = _need(progress.pr_number)
-        head = self.publisher.head_sha(number)
+        head = progress.head_sha = self.publisher.head_sha(number)
         for repairs in range(MAX_REPAIRS + 1):
             self._enter(progress, "running the notebook")
             report = progress.execution = await self.run_notebook(head, placed.path)
             if report.outcome in _RUNNABLE:
-                _check_enough_ran(_need(progress.draft), report)
+                self._check_enough_ran(_need(progress.draft), report)
                 return
+            if report.outcome is RunOutcome.FAILED:
+                self.keep_rejected(_need(progress.draft), f"the notebook failed: {report.error}")
             repairable = report.outcome is RunOutcome.FAILED and report.failed_cell is not None
             if not repairable or repairs == MAX_REPAIRS:
                 raise LessonStoppedError(f"the notebook {report.outcome.value}: {report.error}")
@@ -328,11 +439,21 @@ class LessonWorkflow:
             self._enter(progress, "repairing")
             feedback = f"Cell {report.failed_cell} failed when run: {report.error}\n{_FALSE_CLAIM}"
             draft = _need(progress.draft)
-            progress.draft = await write_lesson(self.llm, placed, notes, draft.content, feedback)
+            progress.draft = await self._write(progress, notes, draft.content, feedback)
             # A repair changes reviewed text, so the change is reviewed, with no revision.
             reviewed = already_reviewed(draft.content, progress.draft.content)
             await self._review(progress, placed, notes, original, 0, reviewed)
-            head = self.publisher.amend(number, self._files(progress, placed, hub), head, hub.sha)
+            self._resend_claim_tests(progress, number)
+            files = self._files(progress, placed, hub)
+            head = progress.head_sha = self.publisher.amend(number, files, head, hub.sha)
+
+    def _check_enough_ran(self, draft: LessonDraft, report: ExecutionReport) -> None:
+        """A lesson whose code was mostly skipped has not been tested in any useful sense."""
+        code = sum(cell.kind == "code" for cell in read_cells(draft.content))
+        if len(report.skipped_cells) * 2 > code:
+            problem = f"only {code - len(report.skipped_cells)} of {code} code cells ran in full"
+            self.keep_rejected(draft, problem)
+            raise LessonStoppedError(problem)
 
     def _files(
         self, progress: LessonProgress, placed: PlacedOrder, hub: HubSnapshot
@@ -355,17 +476,44 @@ class LessonWorkflow:
         )
         return {**restored, **changed}
 
+    def _resend_claim_tests(self, progress: LessonProgress, number: int) -> None:
+        """Before the commit: its run reads the description as it is at that moment."""
+        if self.claim_tests is None or progress.claim_plan is None:
+            return
+        progress.claim_plan = self.claim_tests.refit(progress.claim_plan, _need(progress.draft))
+        try:
+            self.publisher.update_body(number, self._body_to_run(progress))
+        except LessonStoppedError as exc:
+            # The runner refuses the old tests, as they belong to another version (FR-14).
+            log.warning("claim_tests.not_sent", error=str(exc))
+
+    def _body_to_run(self, progress: LessonProgress) -> str:
+        """The description while the notebook runs. The final one no longer holds the tests."""
+        body = self._body(progress)
+        if self.claim_tests is None or progress.claim_plan is None:
+            return body
+        sent = self.claim_tests.attach(body, progress.claim_plan, _need(progress.draft))
+        if sent == body and progress.claim_plan.is_usable:
+            reason = "the tests did not fit into the description"
+            progress.claim_plan = progress.claim_plan.model_copy(update={"reason": reason})
+        return sent
+
     def _body(self, progress: LessonProgress) -> str:
-        draft = _need(progress.draft)
+        placed, notes = _need(progress.placed), _need(progress.notes)
+        review, draft = _need(progress.review), _need(progress.draft)
         return build_body(
-            _need(progress.placed),
-            _need(progress.notes),
-            _need(progress.review),
+            placed,
+            notes,
+            review,
             progress.execution,
             self.usage() + progress.earlier,
             draft.untested_notes,
             progress.new_packages,
             progress.fixes,
+            check_first(
+                placed, notes, review, draft, progress.execution, original=progress.original
+            ),
+            claim_section(progress.claim_plan, progress.execution),
         )
 
 
@@ -375,22 +523,13 @@ def _need(value: T | None) -> T:
     return value
 
 
-def _check_enough_ran(draft: LessonDraft, report: ExecutionReport) -> None:
-    """A lesson whose code was mostly skipped has not been tested in any useful sense."""
-    code = sum(cell.kind == "code" for cell in read_cells(draft.content))
-    if len(report.skipped_cells) * 2 > code:
-        raise LessonStoppedError(
-            f"only {code - len(report.skipped_cells)} of {code} code cells ran in full"
-        )
-
-
 def _issues(report: ReviewReport) -> str:
     scores = (
         f"accuracy {report.accuracy}, depth {report.depth}, "
         f"teaching {report.teaching}, grounding {report.grounding}"
     )
     problems = [f"[{i.severity}] {i.location}: {i.problem} Fix: {i.fix}" for i in report.issues]
-    return "\n".join([scores, *problems])
+    return "\n".join([scores, *problems] if report.is_scored else problems)
 
 
 def _pr_title(placed: PlacedOrder) -> str:

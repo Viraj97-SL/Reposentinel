@@ -20,9 +20,9 @@ import uuid
 from datetime import UTC, datetime
 
 from reposentinel.agents.content_scout import ContentScoutAgent
-from reposentinel.agents.lesson_run import LessonRuns
 from reposentinel.agents.memory_update import MemoryUpdateAgent
 from reposentinel.agents.pipeline_graph import PipelineGraph
+from reposentinel.agents.plan_run import PlanRuns
 from reposentinel.agents.planner import PlannerAgent
 from reposentinel.agents.post_run_analyst import PostRunAnalystAgent
 from reposentinel.agents.publish_resume import PublishResume
@@ -30,7 +30,7 @@ from reposentinel.agents.publisher import PublisherAgent
 from reposentinel.agents.qa_validator import QAValidatorAgent
 from reposentinel.agents.repo_analyst import RepoAnalystAgent
 from reposentinel.agents.synthesis_engine import SynthesisEngineAgent
-from reposentinel.config.settings import get_settings
+from reposentinel.config.settings import Settings, get_settings
 from reposentinel.schemas.core import PipelineStatus
 from reposentinel.schemas.pipeline_state import PipelineState
 from reposentinel.services.email_gateway import EmailGateway
@@ -44,7 +44,7 @@ from reposentinel.services.preflight import (
     github_token_warning,
     validate_settings,
 )
-from reposentinel.services.startup_report import report_startup_failure
+from reposentinel.services.startup_report import report_plan_failure, report_startup_failure
 from reposentinel.services.state_store import StateStore
 from reposentinel.utils.logging import (
     bind_run_context,
@@ -64,7 +64,7 @@ _WEDNESDAY = 2
 # ---------------------------------------------------------------------------
 
 
-class Orchestrator(PipelineGraph, PublishResume, LessonRuns):
+class Orchestrator(PipelineGraph, PublishResume, PlanRuns):
     """Builds and runs the pipeline; owns agent and service lifecycle."""
 
     def __init__(self) -> None:
@@ -211,13 +211,29 @@ def is_check_day(run_mode: str, now: datetime) -> bool:
     return run_mode == "check" or (run_mode == "auto" and now.weekday() == _WEDNESDAY)
 
 
+def plan_next_lesson(settings: Settings) -> None:
+    """Never raises: the key check is done, and its result stands (SPEC-006, FR-13)."""
+    try:
+        asyncio.run(Orchestrator().plan_lesson())
+    except Exception as exc:
+        log.exception("plan_run.not_started")
+        try:
+            report_plan_failure(settings, f"{type(exc).__name__}: {exc}")
+        except Exception as failed:
+            log.error("plan_run.report_failed", error=str(failed)[:300])
+
+
 def main() -> int:
     """Run once; the exit code tells the scheduler whether it worked."""
     configure_logging()
     settings = get_settings()
     register_secrets(settings.secret_values())
     if is_check_day(settings.run_mode, datetime.now(UTC)):
-        return 0 if run_key_check(settings) else 1
+        exit_code = 0 if run_key_check(settings) else 1
+        # A check by hand (RUN_MODE=check) costs no plan.
+        if settings.run_mode == "auto" and settings.uses_lesson_plans:
+            plan_next_lesson(settings)
+        return exit_code
     try:
         orchestrator = Orchestrator()
         check_llm(settings)

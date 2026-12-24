@@ -3,8 +3,8 @@
 |---|---|
 | Status | Approved |
 | Owner | Viraj |
-| Created / Updated | 2026-12-23 |
-| Related | ADR-0001, ADR-0002, PLAN-001 |
+| Created / Updated | 2026-12-23 / 2026-12-24 |
+| Related | ADR-0001, ADR-0002, ADR-0004, PLAN-001 |
 
 ## 1. Problem
 The pipeline does not understand the repository it maintains. Evidence from all 16 bot PRs:
@@ -54,6 +54,8 @@ Causes in the code:
 | FR-12 | The integrator MUST update the relevant index files in the same PR, using code | P0 |
 | FR-13 | The system MUST open a draft PR, mark it ready only when checks pass, and email the link. Merging is the approval | P0 |
 | FR-14 | A feature flag MUST select the old or new workflow | P1 |
+| FR-15 | Topic memory MUST follow the person's decision: a merged lesson PR is remembered as covered, a closed one is not. A failure here MUST NOT stop the lesson | P1 |
+| FR-16 | Each full run MUST record one health verdict: failed (no lesson is ready, with the reason), degraded (ready, but something went wrong) or healthy | P1 |
 
 ## 6. Acceptance criteria
 - AC-1 (FR-1): Given a snapshot of the real repo, When the map is built, Then every tracked lesson appears once with a title and level.
@@ -78,6 +80,14 @@ Causes in the code:
 - AC-20 (FR-11): Given a lesson that misses an objective or claims what its code does not do, or an exercise whose solution lacks a name it asks for, When reviewed, Then it is rejected, whatever its scores.
 - AC-21 (FR-11): Given a lesson that compares approaches, When no assert in its code checks the result, Then it is rejected. The notebook run then fails if the claim is false.
 - AC-22 (FR-8): Given an edit that may not be applied, such as a changed title, When it is refused, Then the reason goes back to the model once, and a second refused edit stops the lesson.
+- AC-23 (FR-15): Given a lesson PR was merged, When the next run starts, Then before the planner reads memory, the title, path, action and review score are stored and the PR is not checked again. The planner's prompt lists every topic covered in the last 30 days (newest 20), whatever its score.
+- AC-24 (FR-15): Given a lesson PR was closed without merging, When the next run starts, Then its topic is not stored as covered.
+- AC-25 (FR-15): Given a PR is still open or cannot be read, When the next run starts, Then it waits for a later run, the other PRs are still handled, the lesson goes on, and a read failure is logged, stored as an event and marks the run degraded.
+- AC-26 (FR-15): Given a run stopped while storing a merged lesson, When it is stored again, Then topic history holds one row for it.
+- AC-27 (FR-15): Given memory is switched off, When a run starts, Then no lesson PR is read and nothing is stored.
+- AC-28 (FR-16): Given no lesson is ready, including after an unexpected error, When the run ends, Then one FAILED verdict with the redacted reason is stored.
+- AC-29 (FR-16): Given a ready lesson and a planner that failed or used its default, a notebook not fully tested, a failed memory update, an unsaved record or an unsent email, When the run ends, Then one DEGRADED verdict names it.
+- AC-30 (FR-16): Given a ready lesson and none of those, When the run ends, Then one HEALTHY verdict is stored. A verdict that cannot be stored never changes the run's result.
 
 ## 7. Non-functional requirements
 | ID | Category | Requirement |
@@ -96,6 +106,7 @@ Causes in the code:
 - **Target repo:** one new workflow, `run-lessons.yml`, added by the maintainer. The bot cannot edit workflows.
 - **GitHub token:** Contents and Pull requests write, Actions read. No Workflows permission.
 - **Retention:** same as existing run data (90 days).
+- **Merge tracking:** `lesson_runs.pr_outcome` (`merged` or `closed`) and `pr_checked_at`. Each run checks at most 20 PRs, longest unchecked first, for at most 2 minutes. The quality stored is the mean of the four review scores times 20, or 0 if there was no review.
 
 ## 9. Edge cases and failure modes
 - Nothing worth writing: the run completes with no PR and says so.
@@ -107,6 +118,8 @@ Causes in the code:
 ## 10. Assumptions
 - One strong lesson a week is worth more than several small files.
 - Reviewing on GitHub is acceptable in place of the email approve button.
+- A merged lesson counts as covered from the day a run sees the merge, not the day of the merge.
+- A PR merged more than 90 days after its run is not remembered, because the run's record is gone by then. Nor is a PR that was closed when a run checked it and merged later, or one whose run was killed before its record was saved.
 - 400,000 tokens is enough for one lesson. This is an estimate, to be checked on the first live runs. At 2027 prices it is roughly $1 if about 15% is output.
 
 ## 11. Open questions (both answered yes on 2026-12-23)
@@ -119,7 +132,7 @@ Causes in the code:
 3. **M2:** researcher, author, runner, reviewer, integrator, draft PR (FR-6 to FR-13).
 4. **M3:** two supervised live runs, then make the new workflow the default.
 
-Rollback: set `WORKFLOW_VERSION=v1` on Railway. Database changes only add tables. A bad lesson is undone by closing or reverting its PR.
+Rollback: set `WORKFLOW_VERSION=v1` on Railway. Database changes only add tables and nullable columns. A bad lesson is undone by closing or reverting its PR.
 
 ## 13. Traceability
 "Built" means the tests pass with fake model answers. The model's own judgement is only proven by the M3 live runs.
@@ -135,6 +148,8 @@ Rollback: set `WORKFLOW_VERSION=v1` on Railway. Database changes only add tables
 | FR-11 | AC-11, AC-20, AC-21 | `test_reviewer.py`, planted errors | Built; live check open |
 | FR-12 | AC-12 | `test_integrator.py` | Built |
 | FR-13, FR-14 | AC-13, AC-14 | `test_lesson_workflow.py`, `test_lesson_run.py` | Built |
+| FR-15 | AC-23 to AC-27 | `test_memory_sync.py`, `test_planner.py`, `test_lesson_health.py`, `test_lesson_storage.py` | Built; live check open |
+| FR-16 | AC-28 to AC-30 | `test_lesson_health.py`, `test_lesson_storage.py` | Built; live check open |
 | NFR-1, NFR-4 | AC-18, AC-19 | `test_lesson_workflow.py`, M3 live runs | Built; live runs open |
 | NFR-2 | AC-15 | `test_lesson_injection.py` | Built |
 | NFR-3, NFR-5 | AC-16, AC-17 | `test_lesson_workflow.py` | Built |

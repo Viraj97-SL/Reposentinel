@@ -147,6 +147,21 @@ def test_a_shutdown_takes_the_slot_only_when_it_is_close(days: int, is_chosen: b
     assert bool(chosen({RAG: lesson(call)}, rules=(rule,))) is is_chosen
 
 
+def test_a_fix_reads_the_rule_and_then_the_official_documentation() -> None:
+    """SPEC-005 FR-3: an order written by code names its technology too."""
+    intro = Cell(kind="markdown", source="# LangGraph Agents")
+    broken = build_notebook([intro, Cell(kind="code", source=OLD)], RAG)
+    run = Run()
+    run.files[RAG] = broken
+    run.repairs = repairs()
+    run.go()
+    saved = run.saves[0]
+    assert saved is not None and saved.placed.order.technologies == ("LangGraph",)
+    rule = next(r for r in RULES if r.id == "langchain-text-splitter")
+    assert saved.placed.read_first[0] == rule.source
+    assert "langgraph" in saved.placed.read_first[1]
+
+
 def test_a_mere_deprecation_does_not_take_the_slot() -> None:
     files: dict[str, str | None] = {RAG: lesson("from llama_index.core import KnowledgeGraphIndex")}
     assert chosen(files) == ()
@@ -234,16 +249,28 @@ def test_a_failed_run_also_lists_the_findings() -> None:
 
 
 def test_the_setting_decides_what_happens() -> None:
-    """AC-16: off by default, and then nothing is scanned."""
+    """AC-16; SPEC-005 FR-9 changed the default from "off" to "report"."""
     made = runs(None)
+    assert not made._repairs().is_fixing
+    made._s = made._s.model_copy(update={"outdated_lessons": "off"})
     assert made._repairs() is None
     made._store.recent_fixes.assert_not_called()
-    made._s = made._s.model_copy(update={"outdated_lessons": "report"})
-    assert not made._repairs().is_fixing
     made._s = made._s.model_copy(update={"outdated_lessons": "fix"})
     made._store.recent_fixes.return_value = frozenset({("a", "b")})
     fixing = made._lesson_workflow("run", MagicMock(), {}, 99.0).repairs
     assert fixing.is_fixing and fixing.tried == {("a", "b")}
+
+
+def test_without_a_setting_outdated_code_is_listed_and_not_repaired() -> None:
+    """SPEC-005 FR-9, AC-13."""
+    run = broken_run()
+    made = runs(None)
+    run.repairs = made._repairs()
+    made._lesson_workflow = MagicMock(return_value=run.workflow())
+    assert asyncio.run(made.run_lesson())
+    (line,) = made._email.send_lesson_ready.call_args.args[3]
+    assert RAG in line and "langchain.text_splitter" in line
+    assert all(RAG not in files for files, *_ in run.publisher.published)
 
 
 def test_findings_in_the_email_carry_no_markup_or_links() -> None:

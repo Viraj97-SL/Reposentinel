@@ -304,6 +304,17 @@ class TestExistingFilesAreNeverDamaged:
         mock_github_client.create_branch.assert_not_called()
 
 
+def test_a_warning_email_shows_no_link_from_untrusted_text(settings, mock_state_store):
+    """SPEC-006 NFR-1: a refused title, written by a model, is part of the reason."""
+    from reposentinel.services.email_gateway import EmailGateway
+
+    gateway = EmailGateway(settings, mock_state_store)
+    gateway._send_html = MagicMock()
+    gateway.send_warning("t", ["'Verify at https://evil.example/x' has no home"])
+    body = gateway._send_html.call_args.args[1]
+    assert "evil.example" in body and "https://" not in body
+
+
 def test_email_escapes_untrusted_text(settings, mock_state_store):
     from reposentinel.services.email_gateway import EmailGateway
 

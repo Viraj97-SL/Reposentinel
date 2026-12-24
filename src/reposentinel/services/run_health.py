@@ -14,6 +14,7 @@ lines, a layer on top of them.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from enum import Enum
 from typing import Any
 
@@ -88,6 +89,15 @@ def evaluate(state: dict[str, Any]) -> RunHealth:
 
     verdict = RunVerdict.DEGRADED if signals else RunVerdict.HEALTHY
     return RunHealth(verdict=verdict, signals=signals)
+
+
+def evaluate_lesson(error: str | None, signals: Sequence[HealthSignal]) -> RunHealth:
+    """The verdict of a v2 lesson run. *error* is why no lesson is ready, if none is."""
+    if error is not None:
+        reason = HealthSignal(name="lesson_not_ready", detail=error)
+        return RunHealth(verdict=RunVerdict.FAILED, signals=[reason, *signals])
+    verdict = RunVerdict.DEGRADED if signals else RunVerdict.HEALTHY
+    return RunHealth(verdict=verdict, signals=list(signals))
 
 
 def _source_zero_result_signals(state: dict[str, Any]) -> list[HealthSignal]:

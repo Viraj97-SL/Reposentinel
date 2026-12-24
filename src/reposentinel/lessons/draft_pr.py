@@ -7,11 +7,13 @@ lesson folders and index files, and to the bot's own ``reposentinel/`` branches.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from itertools import islice
 
 import requests
 from github import GithubException, InputGitTreeElement, UnknownObjectException
+from github.File import File
 from github.GitCommit import GitCommit
 from github.PullRequest import PullRequest
 from github.Repository import Repository
@@ -34,6 +36,15 @@ log = get_logger(__name__)
 BRANCH_PREFIX = "reposentinel/"
 _BRANCH_RE = re.compile(r"reposentinel/[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*")
 _SHARED_FILES = ("PROGRESS.md", "CHANGELOG.md", "requirements.txt", ".mkdocs/mkdocs.yml")
+# Anyone can open a pull request from a fork, so what forks reserve is bounded: at most
+# 10 x 3 lesson paths, about a quarter of today's 113 lessons. The oldest count, so new
+# ones cannot push out an honest one. One page of files is one request.
+MAX_FORK_PRS = 10
+MAX_FORK_PATHS = 3
+MAX_FORK_FILES = 100
+# GitHub refuses a description over 65,536 characters. The rest is for a failure block.
+MAX_BODY_CHARS = 60_000
+_SHORTENED = "\n\n(This section was shortened: the description was too long for GitHub.)"
 _FAIL_START = "<!-- reposentinel:failure -->"
 _FAIL_END = "<!-- /reposentinel:failure -->"
 _FAILURE_BLOCK = re.compile(rf"\n*{_FAIL_START}.*?{_FAIL_END}", re.DOTALL)
@@ -67,30 +78,53 @@ class DraftPR:
         return path in self._index_files or is_approved_path(path, self._curriculum)
 
     def open_paths(self) -> frozenset[str]:
-        """Files changed by open bot PRs, so a second one is not opened for them."""
+        """Files that open pull requests change, whoever opened them, so none is done twice.
+
+        A fork reserves only a few lesson paths: anyone can open one (SPEC-005 FR-7).
+        """
         paths: set[str] = set()
         with _github("list open pull requests"):
-            for pr in self._repo.get_pulls(state="open"):
-                if not self._is_ours(pr):
-                    continue
-                for file in pr.get_files():
-                    paths.add(file.filename)
-                    if isinstance(file.previous_filename, str):
-                        paths.add(file.previous_filename)
+            same_repo, forks = self._open_prs()
+            for pr in same_repo:
+                paths.update(_reserve(pr, _changed_paths(pr.get_files()), fork=False))
+            for pr in forks[:MAX_FORK_PRS]:
+                paths.update(_reserve(pr, self._fork_paths(pr), fork=True))
+        if ignored := forks[MAX_FORK_PRS:]:
+            log.warning("open_pr.forks_ignored", count=len(ignored), first=ignored[0].number)
         return frozenset(paths)
 
     def open_lessons(self) -> dict[str, str | None]:
-        """New lessons that wait in open bot PRs; ``None`` for one that cannot be read."""
+        """New lessons in open pull requests; ``None`` for one that cannot be read.
+
+        Both the names and the texts reach prompts, so forks are left out entirely.
+        """
         waiting: dict[str, str | None] = {}
         with _github("read the lessons in open pull requests"):
-            for pr in self._repo.get_pulls(state="open"):
-                if not self._is_ours(pr):
-                    continue
+            same_repo, _ = self._open_prs()
+            for pr in same_repo:
                 for file in pr.get_files():
                     is_lesson = is_approved_path(file.filename, self._curriculum)
                     if file.status == "added" and is_lesson:
                         waiting[file.filename] = self._read(file.filename, pr.head.sha)
         return waiting
+
+    def _open_prs(self) -> tuple[list[PullRequest], list[PullRequest]]:
+        """Open pull requests, oldest first: from this repository, and from forks."""
+        same_repo: list[PullRequest] = []
+        forks: list[PullRequest] = []
+        for pr in self._repo.get_pulls(state="open", sort="created", direction="asc"):
+            (same_repo if self._is_same_repo(pr) else forks).append(pr)
+        return same_repo, forks
+
+    def _fork_paths(self, pr: PullRequest) -> list[str]:
+        """The first lesson paths of a fork. One that GitHub cannot list must not stop a run."""
+        try:
+            changed = _changed_paths(islice(pr.get_files(), MAX_FORK_FILES))
+        except (GithubException, requests.RequestException) as exc:
+            log.warning("open_pr.fork_unreadable", number=pr.number, error=redact(str(exc)))
+            return []
+        lessons = [path for path in changed if is_approved_path(path, self._curriculum)]
+        return lessons[:MAX_FORK_PATHS]
 
     def _read(self, path: str, ref: str) -> str | None:
         found = self._repo.get_contents(path, ref=ref)
@@ -153,6 +187,12 @@ class DraftPR:
         with _github("read the pull request"):
             return pr.head.sha
 
+    def update_body(self, pr_number: int, body: str) -> None:
+        """Replace the description. This starts no notebook run; the next commit does."""
+        pr = self._our_pr(pr_number)
+        with _github("update the description"):
+            pr.edit(body=redact(body))
+
     def mark_ready(self, pr_number: int, body: str | None = None) -> None:
         """Ask for review, optionally replacing the body with the final evidence."""
         pr = self._our_pr(pr_number)
@@ -171,17 +211,19 @@ class DraftPR:
         )
         with _github("mark the pull request failed"):
             kept = _FAILURE_BLOCK.sub("", redact(body) if body else pr.body or "").rstrip()
+            kept = _fit([kept])
             pr.edit(body=f"{kept}\n\n{block}".lstrip())
             if not pr.draft:
                 pr.convert_to_draft()
 
     def _is_ours(self, pr: PullRequest) -> bool:
+        """The bot's own pull requests, the only ones it may change."""
+        return pr.head.ref.startswith(BRANCH_PREFIX) and self._is_same_repo(pr)
+
+    def _is_same_repo(self, pr: PullRequest) -> bool:
+        """False for a fork, also one that was deleted since (it has no repository)."""
         repo = pr.head.repo
-        return (
-            pr.head.ref.startswith(BRANCH_PREFIX)
-            and repo is not None
-            and repo.full_name == self._repo.full_name
-        )
+        return repo is not None and repo.full_name == self._repo.full_name
 
     def _our_pr(self, pr_number: int) -> PullRequest:
         with _github("read the pull request"):
@@ -225,6 +267,19 @@ class DraftPR:
         return self._repo.create_git_commit(message, tree, [parent])
 
 
+def _changed_paths(files: Iterable[File]) -> list[str]:
+    """Every path that *files* touch, with the old name of a renamed one."""
+    names = (name for file in files for name in (file.filename, file.previous_filename))
+    return [name for name in names if isinstance(name, str)]
+
+
+def _reserve(pr: PullRequest, paths: list[str], *, fork: bool) -> list[str]:
+    """Log who holds *paths*, so that an abandoned pull request can be found."""
+    if paths:
+        log.info("open_pr.reserves", number=pr.number, fork=fork, paths=paths)
+    return paths
+
+
 def _defuse(text: str) -> str:
     """Break @mentions, issue references, links and markers with a zero-width space."""
     text = " ".join("".join(c if c.isprintable() else " " for c in redact(text)).split())
@@ -238,7 +293,25 @@ def _safe_title(title: str) -> str:
 def _code(text: str, limit: int = 300) -> str:
     """Untrusted text as a code span: GitHub renders no link, HTML or mention in it."""
     cleaned = _defuse(text[:limit]).replace("`", "'").replace("|", "\\|")
-    return f"`{cleaned or '-'}`"
+    span = f"`{cleaned or '-'}`"
+    # Masking runs again on the whole text and can take a closing backtick for a part of a
+    # secret. Markdown drops one space on each side.
+    return span if redact(span) == span else f"` {cleaned} `"
+
+
+def _link(url: str) -> str:
+    return f"<{url}>" if _SOURCE_URL.fullmatch(url) else _code(url)
+
+
+def _fit(sections: Sequence[str]) -> str:
+    """*sections* as one text. If it is too long, the longest lose lines at their end."""
+    parts = [section for section in sections if section]
+    while (excess := len("\n\n".join(parts)) - MAX_BODY_CHARS) > 0:
+        longest = max(range(len(parts)), key=lambda n: len(parts[n]))
+        text = parts[longest].removesuffix(_SHORTENED)
+        cut = text[: max(0, len(text) - excess - len(_SHORTENED))]
+        parts[longest] = cut.rpartition("\n")[0].rstrip() + _SHORTENED
+    return "\n\n".join(parts)
 
 
 def build_body(
@@ -250,19 +323,23 @@ def build_body(
     untested_notes: Sequence[str] = (),
     new_packages: Sequence[str] = (),
     fixes: Sequence[Finding] = (),
+    first: str = "",
+    claim_tests: str = "",
 ) -> str:
-    """The PR description: why, fixes, sources, scores, run result, new packages and cost."""
+    """The PR description. *first* says what to check, *claim_tests* how the claims did."""
     sections = (
+        first,
         _why(placed),
         _fixes(fixes),
         _sources(notes),
         _scores(review),
         _run_result(report, untested_notes, placed.format),
+        claim_tests,
         _packages(new_packages),
         f"## Cost\n\n{usage.total_tokens:,} tokens, about ${usage.cost_usd:.2f}",
         "Opened by RepoSentinel. A person reviews and merges; nothing merges by itself.",
     )
-    return redact("\n\n".join(section for section in sections if section))
+    return _fit([redact(section) for section in sections])
 
 
 def _fixes(findings: Sequence[Finding]) -> str:
@@ -305,21 +382,29 @@ def _why(placed: PlacedOrder) -> str:
 def _sources(notes: ResearchNotes) -> str:
     def line(url: str, title: str) -> str:
         count = sum(claim.source_url == url for claim in notes.claims)
-        link = f"<{url}>" if _SOURCE_URL.fullmatch(url) else _code(url)
-        return f"- {link} {_code(title)} ({count} claims)"
+        return f"- {_link(url)} {_code(title)} ({count} claims)"
 
-    return "\n".join(["## Sources", "", *(line(s.url, s.title) for s in notes.sources)])
+    lines = ["## Sources", "", *(line(s.url, s.title) for s in notes.sources)]
+    if notes.official:
+        lines += ["", "Official documentation, with the newest release on that day:"]
+    lines += [
+        f"- {_code(page.technology)} version {_code(page.version)}, "
+        f"checked {page.checked}: {_link(page.url)}"
+        for page in notes.official
+    ]
+    return "\n".join(lines)
 
 
 def _scores(review: ReviewReport) -> str:
-    rows = "\n".join(
-        f"| {name.capitalize()} | {getattr(review, name)} |"
-        for name in ("accuracy", "depth", "teaching", "grounding")
-    )
-    issues = [f"- {i.severity}: {_code(i.location)} {_code(i.problem)}" for i in review.issues]
-    verdict = "passed" if review.passed else "did not pass"
-    lines = [f"## Review: {verdict}", "", "| Score (1 to 5) | |", "|---|---|", rows]
-    return "\n".join([*lines, *([""] if issues else []), *issues])
+    lines = [f"## Review: {'passed' if review.passed else 'did not pass'}"]
+    if review.is_scored:
+        names = ("accuracy", "depth", "teaching", "grounding")
+        rows = [f"| {name.capitalize()} | {getattr(review, name)} |" for name in names]
+        lines += ["", "| Score (1 to 5) | |", "|---|---|", *rows]
+    if review.issues:
+        issues = (f"- {i.severity}: {_code(i.location)} {_code(i.problem)}" for i in review.issues)
+        lines += ["", *issues]
+    return "\n".join(lines)
 
 
 def _run_result(

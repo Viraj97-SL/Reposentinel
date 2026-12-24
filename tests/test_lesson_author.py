@@ -440,6 +440,20 @@ async def test_repair_edits_the_draft_and_sends_feedback() -> None:
     assert read_cells(draft.content)[3:] == read_cells(existing)[3:]
 
 
+async def test_an_edit_may_not_flatten_a_list_it_was_not_asked_to_change() -> None:
+    """SPEC-005 FR-9: the repair in pull request 37 put a whole list on one line."""
+    items = "KINDS = [\n    ('a', 'text'),\n    ('b', 'code'),\n]"
+    cells = [
+        Cell(kind="markdown", source="# Old lesson"),
+        Cell(kind="code", source=f"import math\n{items}"),
+    ]
+    flat = Cell(kind="code", source="import json\nKINDS = [    ('a', 'text'),    ('b', 'code'),]")
+    llm = FakeLLM(CellEditPlan(edits=(CellEdit(action="replace", index=2, cells=(flat,)),)))
+    old = build_notebook(cells, EXAMPLE_PATH)
+    draft = await write_lesson(llm, placed(Operation.DEEPEN), notes(), old, "import json instead")
+    assert read_cells(draft.content)[2].source == f"import json\n{items}"
+
+
 def _title_edit(source: str) -> CellEditPlan:
     cell = Cell(kind="markdown", source=source)
     return CellEditPlan(edits=(CellEdit(action="replace", index=1, cells=(cell,)),))

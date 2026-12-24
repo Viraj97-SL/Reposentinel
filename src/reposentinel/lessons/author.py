@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, Field
 
 from reposentinel.curriculum.models import Frozen, LessonFormat, Operation, PlacedOrder
+from reposentinel.lessons.code_layout import keep_layout
 from reposentinel.lessons.contract import (
     check_markdown,
     check_notebook,
@@ -140,6 +141,12 @@ def _fenced(code: str) -> str:
     return f"{fence}python\n{code}\n{fence}"
 
 
+def _same_layout(old: Cell, new: Cell) -> Cell:
+    if old.kind != "code" or new.kind != "code":
+        return new
+    return Cell(kind="code", source=keep_layout(old.source, new.source))
+
+
 class _Links:
     """The links this lesson may hold: the notes, the file as it was, and the badge."""
 
@@ -183,7 +190,9 @@ class _Writer:
         notes: ResearchNotes,
         existing: str | None,
         feedback: str,
+        rules: str = "",
     ) -> None:
+        self.system = _SYSTEM + rules
         self.llm = llm
         self.placed = placed
         self.notes = notes
@@ -199,7 +208,7 @@ class _Writer:
             "minutes, objectives and 3 to 7 teaching sections. Do not list exercises or "
             "references; they are added for you. Plan at least 180 lines of code in total."
         )
-        return await self.llm.ask(_SYSTEM, f"{task}\n\n{self.brief}", Outline, _OUTLINE_TOKENS)
+        return await self.llm.ask(self.system, f"{task}\n\n{self.brief}", Outline, _OUTLINE_TOKENS)
 
     async def sections(self, outline: Outline) -> list[Cell]:
         plans = [*outline.sections, _EXERCISES]
@@ -223,7 +232,7 @@ class _Writer:
                     self.brief,
                 ]
             )
-            answer = await self.llm.ask(_SYSTEM, user, SectionCells, _ANSWER_TOKENS)
+            answer = await self.llm.ask(self.system, user, SectionCells, _ANSWER_TOKENS)
             cells += [self.links.cell(c) for c in answer.cells]
             done += [p.title for p in batch]
         return cells
@@ -270,9 +279,8 @@ class _Writer:
         return await self._edit_page(content, task)
 
     async def _edit_cells(self, content: str, task: str) -> str:
-        numbered = "\n\n".join(
-            f"[cell {i}] ({c.kind})\n{c.source}" for i, c in enumerate(read_cells(content))
-        )
+        old = read_cells(content)
+        numbered = "\n\n".join(f"[cell {i}] ({c.kind})\n{c.source}" for i, c in enumerate(old))
         ask = (
             f"{task}\nAnswer with cell edits. 'index' is the number shown. Use 'replace' or "
             "'insert_after', target each index once, and never replace the badge cell. To correct "
@@ -280,11 +288,15 @@ class _Writer:
         )
         user = f"{ask}\n\n{untrusted('current lesson', numbered)}\n\n{self.brief}"
 
+        def cleaned(edit: CellEdit) -> CellEdit:
+            cells = [self.links.cell(cell) for cell in edit.cells]
+            # An index that does not exist is refused later, with its reason.
+            if edit.action == "replace" and edit.index < len(old):
+                cells = [_same_layout(old[edit.index], cell) for cell in cells]
+            return edit.model_copy(update={"cells": tuple(cells)})
+
         def apply(plan: CellEditPlan) -> str:
-            edits = [
-                e.model_copy(update={"cells": tuple(self.links.cell(c) for c in e.cells)})
-                for e in plan.edits
-            ]
+            edits = [cleaned(edit) for edit in plan.edits]
             return apply_cell_edits(content, edits)
 
         return await self._applied(user, CellEditPlan, apply)
@@ -308,7 +320,7 @@ class _Writer:
 
     async def _applied(self, user: str, schema: type[Plan], apply: Callable[[Plan], str]) -> str:
         """Ask for edits and apply them. Edits that are refused go back to the model once."""
-        plan = await self.llm.ask(_SYSTEM, user, schema, _ANSWER_TOKENS)
+        plan = await self.llm.ask(self.system, user, schema, _ANSWER_TOKENS)
         try:
             return apply(plan)
         except LessonStoppedError as exc:
@@ -316,7 +328,7 @@ class _Writer:
             refused = untrusted("refused", str(exc))
         # Nothing was applied, so all edits are needed again.
         retry = f"{user}\n\nYour last edits were refused. Answer with all edits again.\n{refused}"
-        return apply(await self.llm.ask(_SYSTEM, retry, schema, _ANSWER_TOKENS))
+        return apply(await self.llm.ask(self.system, retry, schema, _ANSWER_TOKENS))
 
     def violations(self, content: str) -> list[ContractViolation]:
         """What this draft breaks, ignoring what untouched parts already broke."""
@@ -380,13 +392,15 @@ async def write_lesson(
     notes: ResearchNotes,
     existing: str | None,
     feedback: str = "",
+    rules: str = "",
 ) -> LessonDraft:
     """A complete lesson that meets the contract, or ``LessonStoppedError``.
 
     With *existing* set (deepen, or a repair of an earlier draft) only chosen cells or
-    sections change. Contract violations go back to the model once.
+    sections change. Contract violations go back to the model once. *rules* is the text of
+    ``rules.prompt_block``: approved rules, added to every system prompt.
     """
-    writer = _Writer(llm, placed, notes, existing, feedback)
+    writer = _Writer(llm, placed, notes, existing, feedback, rules)
     content = await writer.draft()
     violations = writer.violations(content)
     if violations:

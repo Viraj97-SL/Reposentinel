@@ -16,7 +16,7 @@ It maintains the [AI/ML/DS Learning Hub](https://github.com/Viraj97-SL/AI-ML-DS-
 | | |
 |---|---|
 | **Sunday 08:00 UTC** | Full run: one lesson, one pull request, one email |
-| **Wednesday 08:00 UTC** | Checks that every key and service works, and emails only about problems |
+| **Wednesday 08:00 UTC** | Checks that every key and service works, and emails only about problems. Then it plans the next lesson and emails you the plan, so that you can reject or narrow it |
 | **Cost** | About $0.22 to $0.42 for a new lesson written in one run ([report](docs/evals/reports/2026-12-23-reviewer.md)) |
 | **Limits** | 45 minutes and 400,000 tokens per run |
 
@@ -80,7 +80,7 @@ All roles use the same Gemini model, but in separate calls, each with one narrow
 
 - **Unfinished work:** a lesson that stops halfway is saved, and the next run continues it.
 - **Lesson records:** sources, review scores, notebook result and cost of each lesson. Repairs tried in the last 28 days are not repeated.
-- **Topic history:** the planner reads what the earlier pipeline covered. The current workflow does not add to it. It avoids duplicates by reading the learning repository itself.
+- **Topic history:** when you merge a lesson pull request, the next run records the topic, and the planner reads it. A closed pull request is not recorded. Duplicates are also avoided by reading the learning repository itself.
 
 ## Technology
 
@@ -112,6 +112,13 @@ Measured on 23 December 2026:
 | Placement and duplicate check | 30 of 30 on the regression set, but 20 of 24 on other titles ([report](docs/evals/reports/2026-12-23.md)) |
 | Lessons in the learning hub | 6 new lessons and 1 repaired lesson merged, for example [reinforcement learning](https://github.com/Viraj97-SL/AI-ML-DS-Learning-Hub/pull/39) and [MCP](https://github.com/Viraj97-SL/AI-ML-DS-Learning-Hub/pull/33) |
 
+To compare the two lesson reviewers on six real lessons with 81 known errors, run this with `GEMINI_API_KEY` set. It uses at most 1,800,000 tokens for each reviewer, and has not been run with a real model yet:
+
+```bash
+python -m reposentinel.evals.lesson_benchmark --reviewer scores
+python -m reposentinel.evals.lesson_benchmark --reviewer claims
+```
+
 **What these numbers do not show:** all six new lessons needed corrections by hand before they were merged, some of them large. The reviewer finds planted errors better than the subtle ones in real lessons. That is why a person has the final say.
 
 ## What keeps lessons correct and safe
@@ -139,15 +146,29 @@ Every failed run sends one email with the reason. If GitHub Actions is unavailab
 
 ## Outdated lessons
 
-RepoSentinel can also find lessons that teach removed functions or retired models. This is off by default:
+RepoSentinel can also find lessons that teach removed functions or retired models. By default it only reports them:
 
 | `OUTDATED_LESSONS` | Effect |
 |---|---|
 | `off` | No check |
-| `report` | Lists what it finds in the run email |
+| `report` (default) | Lists what it finds in the run email |
 | `fix` | Also repairs a broken lesson in the weekly slot, instead of writing a new one |
 
 The rules are in [`outdated.yaml`](src/reposentinel/config/outdated.yaml), each with its source and the day it was checked. Design: [SPEC-004](docs/specs/SPEC-004-outdated-lessons.md).
+
+## Lessons that get old
+
+Each merged lesson is remembered with the versions it was written for. The run email lists a lesson when it is 180 days old, or when one of its technologies has a new major release. `LESSON_RECHECK=fix` gives one of them the weekly slot, at most once in four weeks; `off` stops the check.
+
+## The plan before the lesson
+
+After the key check on Wednesday, a small run (at most 80,000 tokens and 15 minutes) picks the next lesson and emails you the plan with two links. **Reject** keeps the topic away for eight weeks. **Narrow** lets you write which part you want. Without an answer, Sunday's run writes the lesson, as long as the plan still fits the repository. `LESSON_PLAN=off` stops this.
+
+## Learning from your corrections
+
+When you change a lesson before you merge it, the next run compares both versions and may propose up to three rules. You get one email with a link to approve or reject each rule. Nothing is used before you approve it. An approved rule goes to the author and the reviewer of every lesson it fits.
+
+The links open the API service, so it must be running and `API_BASE_URL` must point to it. Design: [SPEC-006](docs/specs/SPEC-006-lasting-memory.md).
 
 ## Setup
 
@@ -164,7 +185,7 @@ poetry run python -m reposentinel.agents.orchestrator
 
 > A local run is a real run: it opens a pull request on the repository in `GITHUB_REPO_URL`.
 
-The learning repository needs one workflow and two scripts, which run the notebooks. Copy them once from [`target_repo/`](target_repo/README.md).
+The learning repository needs one workflow and three scripts, which run the notebooks. Copy them once from [`target_repo/`](target_repo/README.md).
 
 ## Configuration
 
@@ -184,6 +205,11 @@ Settings come from environment variables, or from `.env` locally. [`.env.example
 | `LESSON_TOKEN_LIMIT` | Hard token limit per run. Default: 400,000 |
 | `GLOBAL_TIMEOUT_MINUTES` | Time limit per run. Default: 45 |
 | `OUTDATED_LESSONS` | See [Outdated lessons](#outdated-lessons) |
+| `LESSON_RECHECK` | See [Lessons that get old](#lessons-that-get-old) |
+| `LESSON_PLAN` | `on` plans the next lesson on Wednesdays, when `RUN_MODE=auto`. Needs `MEMORY_ENABLED`; the reject and narrow links need the API service and `API_BASE_URL`. Default: `on` |
+| `LESSON_REVIEWER` | `scores` (default) gives marks for the whole lesson. `claims` checks what it says claim by claim |
+| `CLAIM_TESTS` | `on` adds hidden tests that try to break the lesson's claims about its code. Needs `LESSON_REVIEWER=claims` and the current files of [`target_repo/`](target_repo/README.md). Default: `off` |
+| `API_BASE_URL` | Address of the API service, used in the links of emails |
 | `WORKFLOW_VERSION` | `v2` is the workflow on this page. `v1` goes back to the [old one](docs/WORKFLOW_V1.md) |
 | `API_AUTH_TOKEN` | Bearer token for the monitoring API. Without it, the protected endpoints return 503 |
 
@@ -192,7 +218,7 @@ Settings come from environment variables, or from `.env` locally. [`.env.example
 1. Create a Railway project from this repository and add a PostgreSQL service.
 2. Set the variables above on the service, with `DATABASE_URL` pointing to that database.
 3. Set the start command to `python -m reposentinel.agents.orchestrator` and the cron schedule to `0 8 * * 0,3`.
-4. For the monitoring API, add a second service from the same repository that starts `python -m uvicorn reposentinel.api:app --host 0.0.0.0 --port 8080`.
+4. For the monitoring API and the links in emails, add a second service from the same repository that starts `python -m uvicorn reposentinel.api:app --host 0.0.0.0 --port 8080`.
 
 A push to `main` deploys to production. The tables are created on the first start. The job runs once and exits, and it is not restarted after a failure.
 
@@ -204,22 +230,27 @@ A push to `main` deploys to production. The tables are created on the first star
 |---|---|
 | `GET /health` | Whether the database answers, and the status of the last run. Public |
 | `GET /runs`, `GET /runs/{run_id}` | Runs with their status and errors |
+| `GET /runs/{run_id}/health` | `healthy`, `degraded` or `failed`, with the reasons |
+| `GET /knowledge` | Topics recorded as covered |
+| `GET /rules` | Rules learned from corrections, and how often each was repeated |
+| `POST /rules/{id}/retire` | Stops using a rule |
 
-These need `Authorization: Bearer $API_AUTH_TOKEN`, except `/health`. The other endpoints (`/metrics`, `/knowledge`, `/runs/{run_id}/health` and `/approve`) mainly serve the [old workflow](docs/WORKFLOW_V1.md#monitoring-api).
+These need `Authorization: Bearer $API_AUTH_TOKEN`, except `/health`. `/decide` is public and answers only to the secret links in emails. The other endpoints (`/metrics` and `/approve`) serve the [old workflow](docs/WORKFLOW_V1.md#monitoring-api).
 
-The sources, review scores, notebook result and cost of each lesson are in the `lesson_runs` table. The API does not show them yet.
+The sources, review scores, notebook result and cost of each lesson are in the `lesson_runs` table. Every model call (`lesson_calls`) and every rejected version (`lesson_drafts`) is kept for 90 days, with secrets removed. The API does not show them yet.
 
 ## Project structure
 
 ```
 src/reposentinel/
 ├── agents/
-│   ├── orchestrator.py    Entry point: startup checks, then a lesson run or a key check
+│   ├── orchestrator.py    Entry point: startup checks, then a lesson run, or a key check and a plan
 │   ├── lesson_run.py      Connects the lesson workflow to the real services
 │   ├── planner.py         Suggests focus areas for the choice of topic
 │   └── ...                Agents of the old workflow
 ├── curriculum/            What the learning repo teaches, and where a lesson may go
 ├── lessons/               Research, writing, review, notebook run and pull request
+├── evals/                 The reviewer benchmark, run by hand
 ├── services/              GitHub, Gemini, email, database, startup and key checks
 ├── utils/                 Link and content safety, redaction, logging
 ├── config/                Settings, approved folders, outdated-code rules

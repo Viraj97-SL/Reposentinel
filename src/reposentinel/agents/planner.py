@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -14,6 +15,7 @@ from pydantic import BaseModel
 from reposentinel.agents.base import BaseAgent
 from reposentinel.config.settings import Settings
 from reposentinel.schemas.core import AgentContext, AgentOutput, AgentStatus, LLMUsage
+from reposentinel.services.lesson_calls import ModelCall
 from reposentinel.services.llm_factory import build_chat_llm, extract_usage
 from reposentinel.services.memory_store import MemoryStore
 from reposentinel.utils.llm_output import parse_json_object, response_text
@@ -23,6 +25,8 @@ log = get_logger(__name__)
 
 _FRESH_DAYS = 30
 _SKIP_QUALITY = 85.0
+# Bounds the prompt when many lessons are merged in a month.
+_MAX_RECENT_TOPICS = 20
 
 _SYSTEM = (
     "You are a strategic planner for an AI-driven learning repository curator. "
@@ -73,6 +77,8 @@ class PlannerAgent(BaseAgent):
         # this and post_run_analyst's equivalent were the only two agents
         # whose LLM-response parsing had no log line and no counter at all.
         self._last_parse_failed = False
+        # A lesson run stores this call with its others (SPEC-005, FR-8).
+        self.record_call: Callable[[ModelCall], None] = lambda call: None
 
     @property
     def name(self) -> str:
@@ -94,18 +100,33 @@ class PlannerAgent(BaseAgent):
 
         usage = LLMUsage()
         self._last_parse_failed = False
+        prompt = _PROMPT_TMPL.format(prior_summary=prior_summary)
+        raw, failure = "", "the run stopped before the answer came"
         try:
-            prompt = _PROMPT_TMPL.format(prior_summary=prior_summary)
             response = await self._llm.ainvoke(
                 [SystemMessage(content=_SYSTEM), HumanMessage(content=prompt)]
             )
             usage = extract_usage(response, self._s.model_name)
             raw = response_text(response)
             plan = self._parse_plan(raw, skip_topics)
+            failure = "the plan could not be read" if self._last_parse_failed else ""
         except Exception as exc:
+            failure = f"{type(exc).__name__}: {exc}"
             log.warning("planner.llm_failed_using_default", error=str(exc))
             plan = self._default_plan(skip_topics)
             self._last_parse_failed = True
+        finally:
+            self.record_call(
+                ModelCall(
+                    step="planning",
+                    prompt=_SYSTEM,
+                    input=prompt,
+                    model=self._s.model_name,
+                    answer=raw,
+                    failure=failure or None,
+                    usage=usage,
+                )
+            )
 
         plan["llm_parse_failures"] = 1 if self._last_parse_failed else 0
 
@@ -135,11 +156,15 @@ class PlannerAgent(BaseAgent):
     # ------------------------------------------------------------------
 
     def _derive_skip_topics(self, prior: dict[str, Any]) -> list[str]:
-        known = prior.get("known_topics", {})
-        skip = []
+        return [
+            topic for topic, _, quality in self._recent_topics(prior) if quality >= _SKIP_QUALITY
+        ]
+
+    def _recent_topics(self, prior: dict[str, Any]) -> list[tuple[str, datetime, float]]:
+        """Topics covered lately, whatever their score, in the order they were given."""
         now = datetime.now(UTC)
-        for topic, info in known.items():
-            quality = info.get("best_quality_score", 0)
+        recent = []
+        for topic, info in prior.get("known_topics", {}).items():
             last_covered = info.get("last_covered_at")
             if not last_covered:
                 continue
@@ -147,17 +172,19 @@ class PlannerAgent(BaseAgent):
                 last_covered = datetime.fromisoformat(last_covered)
             if last_covered.tzinfo is None:
                 last_covered = last_covered.replace(tzinfo=UTC)
-            days_ago = (now - last_covered).days
-            if days_ago <= _FRESH_DAYS and quality >= _SKIP_QUALITY:
-                skip.append(topic)
-        return skip
+            if (now - last_covered).days <= _FRESH_DAYS:
+                recent.append((topic, last_covered, info.get("best_quality_score") or 0))
+        return recent
 
     def _summarise_prior(self, prior: dict[str, Any], skip_topics: list[str]) -> str:
         known = prior.get("known_topics", {})
         source_quality = prior.get("source_quality", {})
+        newest = sorted(self._recent_topics(prior), key=lambda item: item[1], reverse=True)
+        recent = ", ".join(f"{topic} ({q:.0f})" for topic, _, q in newest[:_MAX_RECENT_TOPICS])
         lines = [
             f"Total known topics: {len(known)}",
             f"Recently well-covered (skip): {', '.join(skip_topics[:10]) or 'none'}",
+            f"Covered in the last {_FRESH_DAYS} days (quality 0-100): {recent or 'none'}",
             f"Source quality (avg relevance): {json.dumps(source_quality)}",
         ]
         return "\n".join(lines)

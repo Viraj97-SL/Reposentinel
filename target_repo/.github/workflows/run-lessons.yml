@@ -27,6 +27,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Note the start time
+        id: start
+        run: echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
+
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -47,6 +51,9 @@ jobs:
           for name in run_lessons.py key_gate.py; do
             git show "$BASE_SHA:.github/scripts/$name" > "$RUNNER_TEMP/scripts/$name"
           done
+          # Optional: an older base commit does not have it, and an empty script does nothing.
+          git show "$BASE_SHA:.github/scripts/claim_tests.py" \
+            > "$RUNNER_TEMP/scripts/claim_tests.py" || true
           python -I "$RUNNER_TEMP/scripts/run_lessons.py" --base "$BASE_SHA" --head "$HEAD_SHA" \
             --out "$RUNNER_TEMP/lesson-results/results.json"
 
@@ -57,4 +64,30 @@ jobs:
           name: lesson-run-results
           path: ${{ runner.temp }}/lesson-results/results.json
           if-no-files-found: error
+          retention-days: 90
+
+      # Advice only (RepoSentinel, SPEC-005). The lesson's result is already uploaded, and
+      # neither of these steps can fail the job. The tests come from the pull request's
+      # description, which the script reads from the event file: never put it in a command.
+      - name: Test the lesson's claims
+        if: success()
+        continue-on-error: true
+        timeout-minutes: 7
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          STARTED_AT: ${{ steps.start.outputs.at }}
+        run: >-
+          python -I "$RUNNER_TEMP/scripts/claim_tests.py" --head "$HEAD_SHA" --started "$STARTED_AT"
+          --lesson "$RUNNER_TEMP/lesson-results/results.json"
+          --out "$RUNNER_TEMP/claim-results/results.json"
+
+      - name: Upload the claim results
+        if: success()
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: claim-test-results
+          path: ${{ runner.temp }}/claim-results/results.json
+          if-no-files-found: ignore
           retention-days: 90

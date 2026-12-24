@@ -7,7 +7,10 @@ from typing import Protocol
 
 from reposentinel.curriculum.models import PlacedOrder
 from reposentinel.curriculum.outdated import Finding
+from reposentinel.lessons.claim_tests import ClaimPlan
 from reposentinel.lessons.models import ExecutionReport, LessonDraft, ResearchNotes, ReviewReport
+from reposentinel.lessons.recheck import Rechecks
+from reposentinel.lessons.rules import Rule
 from reposentinel.schemas.core import LLMUsage
 
 
@@ -25,6 +28,8 @@ class Publisher(Protocol):
     def amend(
         self, pr_number: int, files: dict[str, str], expected_head: str, base_sha: str
     ) -> str: ...
+
+    def update_body(self, pr_number: int, body: str) -> None: ...
 
     def head_sha(self, pr_number: int) -> str: ...
 
@@ -48,6 +53,8 @@ class LessonProgress:
     published: set[str] = field(default_factory=set)
     new_packages: tuple[str, ...] = ()
     error: str | None = None
+    # The lesson before an edit, or None for a new one.
+    original: str | None = None
     original_hash: str | None = None
     # The reviewer turned the lesson down, so continuing it is pointless.
     is_rejected: bool = False
@@ -59,3 +66,15 @@ class LessonProgress:
     # Outdated code that this lesson must fix (SPEC-004), and lines for the email.
     fixes: tuple[Finding, ...] = ()
     outdated: tuple[str, ...] = ()
+    # The bot's last commit in the pull request, and the approved rules used (SPEC-006).
+    head_sha: str | None = None
+    rules: tuple[Rule, ...] = ()
+    # The numbers of the rules that the passed review knew.
+    reviewed_rules: tuple[int, ...] = ()
+    # None if claim tests are off (SPEC-005).
+    claim_plan: ClaimPlan | None = None
+    # Merged lessons to look at again (SPEC-006). Their lines are in *outdated* too.
+    rechecks: Rechecks = field(default_factory=Rechecks)
+    # Why the plan of this week was not written, and what went wrong with it (SPEC-006).
+    plan_note: str = ""
+    plan_failure: str = ""
