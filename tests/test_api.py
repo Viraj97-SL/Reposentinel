@@ -15,9 +15,12 @@ os.environ.setdefault("DATABASE_URL", "postgresql://fake/test")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from reposentinel import api as api_module  # noqa: E402
+from reposentinel.lessons.lesson_plan import MAX_NOTE_CHARS, OwnerNoteError  # noqa: E402
 from reposentinel.lessons.rules import Rule  # noqa: E402
 from reposentinel.schemas.core import ApprovalStatus  # noqa: E402
 from reposentinel.services.lesson_memory import Decision  # noqa: E402
+from reposentinel.services.lesson_plans import PLAN_KIND, PLAN_WORKFLOW  # noqa: E402
+from tests.test_lesson_plan import a_plan  # noqa: E402
 
 AUTH = {"Authorization": "Bearer test-token"}
 PROTECTED = ["/runs", "/runs/run-1", "/runs/run-1/health", "/metrics", "/knowledge"]
@@ -324,3 +327,67 @@ class TestRules:
     def test_lesson_memory_uses_the_connection_of_the_request(self, store):
         """One connection for each request."""
         assert api_module.get_lesson_memory(store)._store is store
+
+
+# -- Plans of the next lesson (SPEC-006, FR-12) -------------------------------
+
+
+class TestDecidePlan:
+    @pytest.fixture(autouse=True)
+    def _a_plan_waits(self, lessons):
+        lessons.get_plan.return_value = a_plan(rationale="<b>why</b>")
+        self.link(lessons, "narrow")
+
+    @staticmethod
+    def link(lessons, action):
+        decision = Decision(kind=PLAN_KIND, subject="4", action=action)
+        lessons.open_decision.return_value = lessons.decide.return_value = decision
+
+    def test_opening_a_link_shows_the_plan_and_changes_nothing(self, client, lessons):
+        """SPEC-006 FR-12, NFR-1: only narrowing asks for a note."""
+        page = client.get("/decide", params={"token": "abc"})
+        assert page.status_code == 200 and "<textarea" in page.text
+        assert f'maxlength="{MAX_NOTE_CHARS}"' in page.text
+        assert "Retrieval from Scratch" in page.text and "<b>why" not in page.text
+        self.link(lessons, "reject")
+        page = client.get("/decide", params={"token": "abc"})
+        assert page.status_code == 200 and "<textarea" not in page.text
+        lessons.decide.assert_not_called()
+
+    def test_a_plan_that_no_longer_waits_has_a_dead_link(self, client, lessons):
+        """SPEC-006 FR-12: used, replaced, too old or already answered."""
+        for plan in (None, a_plan("narrowed", "x")):
+            lessons.get_plan.return_value = plan
+            assert client.get("/decide", params={"token": "a"}).status_code == 404
+
+    def test_the_note_is_cleaned_before_it_is_stored(self, client, lessons):
+        """SPEC-006 FR-12, NFR-1."""
+        data = {"token": "abc", "note": " only\r\nBM25\u200b "}
+        assert client.post("/decide", data=data).status_code == 200
+        lessons.decide.assert_called_once_with("abc", "only BM25")
+
+    def test_the_longest_note_fits_in_any_script(self, client, lessons):
+        """SPEC-006 FR-12."""
+        note = "\u4f60" * MAX_NOTE_CHARS
+        data = {"token": "a" * 43, "note": note}
+        assert client.post("/decide", data=data).status_code == 200
+        lessons.decide.assert_called_once_with("a" * 43, note)
+
+    def test_a_long_or_missing_note_is_explained(self, client, lessons):
+        """SPEC-006 FR-12, NFR-1."""
+        data = {"token": "abc", "note": "a" * (MAX_NOTE_CHARS + 1)}
+        resp = client.post("/decide", data=data)
+        assert resp.status_code == 400 and str(MAX_NOTE_CHARS) in resp.text
+        lessons.decide.assert_not_called()
+        lessons.decide.side_effect = OwnerNoteError("Write what to narrow.")
+        resp = client.post("/decide", data={"token": "abc"})
+        assert resp.status_code == 400 and "narrow" in resp.text
+
+
+def test_a_plan_does_not_hide_a_failed_lesson_run(client, store):
+    """SPEC-006 FR-13: /health shows the last lesson run."""
+    store.list_recent_runs.return_value = [
+        {"status": "COMPLETED", "config_snapshot": {"workflow": PLAN_WORKFLOW}},
+        {"status": "FAILED", "config_snapshot": {"workflow": "v2"}},
+    ]
+    assert client.get("/health").json()["last_run_status"] == "FAILED"

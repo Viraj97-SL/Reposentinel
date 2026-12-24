@@ -15,8 +15,6 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol, TypeVar
 
-from reposentinel.curriculum.architect import propose
-from reposentinel.curriculum.coverage import redirect_if_covered
 from reposentinel.curriculum.models import (
     Curriculum,
     LessonFormat,
@@ -25,7 +23,7 @@ from reposentinel.curriculum.models import (
     PlacementError,
 )
 from reposentinel.curriculum.outdated import Finding
-from reposentinel.curriculum.repo_map import build_repo_map, render_repo_map
+from reposentinel.curriculum.refusals import RefusedTopic, refusal
 from reposentinel.lessons.author import write_lesson
 from reposentinel.lessons.check_first import check_first, keep_claims
 from reposentinel.lessons.claim_section import claim_section
@@ -34,6 +32,13 @@ from reposentinel.lessons.code_lines import already_reviewed
 from reposentinel.lessons.draft_pr import BRANCH_PREFIX, build_body
 from reposentinel.lessons.hub import HubSnapshot
 from reposentinel.lessons.integrator import REQUIREMENTS, integrate
+from reposentinel.lessons.lesson_plan import (
+    PlanStore,
+    Shelf,
+    choose_lesson,
+    read_shelf,
+    use_plan,
+)
 from reposentinel.lessons.llm import LessonLLM
 from reposentinel.lessons.models import (
     ExecutionReport,
@@ -67,7 +72,6 @@ MAX_REPAIRS = 2
 MAX_REVISIONS = 1
 # A repair needs a model call, a review and another notebook run.
 MIN_REPAIR_SECONDS = 600
-REPO_MAP_CHARS = 60_000
 _RUNNABLE = {RunOutcome.PASSED, RunOutcome.NOT_FULLY_TESTED}
 
 Research = Callable[[LessonLLM, PlacedOrder], Awaitable[ResearchNotes]]
@@ -120,6 +124,8 @@ class LessonWorkflow:
     rules: Sequence[Rule] = ()
     # Set when the claims about the lesson's code are tested (SPEC-005).
     claim_tests: ClaimTests | None = None
+    # Set when Wednesday's plan and the owner's answers are used (SPEC-006, FR-12).
+    plans: PlanStore | None = None
 
     async def run(self, focus: str, timeout: float) -> LessonProgress:
         """Make one lesson. Never raises for a stopped lesson: read ``error``."""
@@ -179,6 +185,8 @@ class LessonWorkflow:
             reason = "it fixes outdated code, and that check is now off"
         if self.saved.placed.is_recheck and not (self.recheck and self.recheck.is_fixing):
             reason = "it checks a merged lesson again, and that is now off"
+        if not self.saved.fixes and not self.saved.placed.is_recheck:
+            reason = reason or refusal(self.saved.placed, self._refused(progress))
         progress.is_choice_made = True
         if reason:
             log.warning("lesson.saved_lesson_dropped", reason=reason)
@@ -300,10 +308,8 @@ class LessonWorkflow:
         self, progress: LessonProgress, hub: HubSnapshot, focus: str, found: tuple[Finding, ...]
     ) -> PlacedOrder:
         self._enter(progress, "choosing a lesson")
-        # A lesson that waits for a merge counts as written, or it would be written again.
-        waiting = await asyncio.to_thread(self.publisher.open_lessons)
-        repo_map = build_repo_map({**waiting, **hub.files}, hub.sha, self.curriculum)
-        open_paths = await asyncio.to_thread(self.publisher.open_paths)
+        shelf = await asyncio.to_thread(read_shelf, hub, self.curriculum, self.publisher)
+        repo_map, open_paths = shelf.repo_map, shelf.open_paths
         if self.repairs is not None:
             fix = self.repairs.choose(found, repo_map, self.curriculum, open_paths)
             if fix is not None:
@@ -314,16 +320,34 @@ class LessonWorkflow:
             if again is not None:
                 progress.placed = again
                 return again
-        text = render_repo_map(repo_map, REPO_MAP_CHARS)
-        trends = await self.trends()
-        orders = await propose(
-            self.llm, text, repo_map, self.curriculum, focus, trends, 1, open_paths
-        )
+        planned = await self._planned(progress, shelf)
+        if planned is None:
+            trends = await self.trends()
+            # Read now: the owner may have answered since the run started.
+            refused = self._refused(progress)
+            planned = await choose_lesson(self.llm, shelf, focus, trends, refused)
         # Only once it is checked: a saved lesson skips this step in the next run.
-        progress.placed = await redirect_if_covered(
-            self.llm, orders[0], repo_map, self.curriculum, open_paths
-        )
-        return progress.placed
+        progress.placed = planned
+        return planned
+
+    async def _planned(self, progress: LessonProgress, shelf: Shelf) -> PlacedOrder | None:
+        """Wednesday's plan, if there is one that still fits."""
+        if self.plans is None:
+            return None
+        used = await use_plan(self.plans, self.llm, shelf)
+        progress.plan_note, progress.plan_failure = used.note, used.failure
+        return used.placed
+
+    def _refused(self, progress: LessonProgress) -> tuple[RefusedTopic, ...]:
+        """What the owner turned down. Not knowing it is visible, but stops no lesson (NFR-3)."""
+        if self.plans is None:
+            return ()
+        try:
+            return self.plans.refused()
+        except Exception as exc:
+            log.exception("lesson.refused_topics_not_read")
+            progress.plan_failure = f"refused topics: {type(exc).__name__}: {exc}"[:500]
+            return ()
 
     async def _review(
         self,

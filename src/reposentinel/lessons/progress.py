@@ -73,3 +73,6 @@ class LessonProgress:
     claim_plan: ClaimPlan | None = None
     # Merged lessons to look at again (SPEC-006). Their lines are in *outdated* too.
     rechecks: Rechecks = field(default_factory=Rechecks)
+    # Why the plan of this week was not written, and what went wrong with it (SPEC-006).
+    plan_note: str = ""
+    plan_failure: str = ""

@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     # v2 only. "report" lists merged lessons to check again in the run email; "fix" also
     # gives one the weekly slot, at most once in four weeks (SPEC-006).
     lesson_recheck: Literal["off", "report", "fix"] = "report"
+    # v2 only. "on" plans the next lesson on a Wednesday that RUN_MODE=auto starts, and lets the
+    # owner reject or narrow it (SPEC-006). Needs MEMORY_ENABLED.
+    lesson_plan: Literal["off", "on"] = "on"
     # v2 only. "claims" checks a lesson claim by claim (SPEC-005, ADR-0005).
     lesson_reviewer: Literal["scores", "claims"] = "scores"
     # Set by Railway on each deployment, and stored with every model call (SPEC-005).
@@ -121,6 +124,10 @@ class Settings(BaseSettings):
     @property
     def code_version(self) -> str:
         return self.railway_git_commit_sha or "unknown"
+
+    @property
+    def uses_lesson_plans(self) -> bool:
+        return self.lesson_plan == "on" and self.workflow_version == "v2" and self.memory_enabled
 
     @property
     def uses_github_app(self) -> bool:
