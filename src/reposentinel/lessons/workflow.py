@@ -27,6 +27,7 @@ from reposentinel.curriculum.models import (
 from reposentinel.curriculum.outdated import Finding
 from reposentinel.curriculum.repo_map import build_repo_map, render_repo_map
 from reposentinel.lessons.author import write_lesson
+from reposentinel.lessons.check_first import check_first, keep_claims
 from reposentinel.lessons.code_lines import already_reviewed
 from reposentinel.lessons.draft_pr import BRANCH_PREFIX, build_body
 from reposentinel.lessons.hub import HubSnapshot
@@ -197,6 +198,7 @@ class LessonWorkflow:
             if original is None:
                 raise LessonStoppedError(f"{placed.path} could not be read")
 
+        progress.original = original
         progress.original_hash = content_hash(hub.files.get(placed.path))
         self._save(progress)
         if progress.notes is None:
@@ -266,6 +268,7 @@ class LessonWorkflow:
         *reviewed* is a version that already passed: only what changed since is new.
         """
         rescans = revisions
+        earlier = progress.review.claims if progress.review else ()
         # An earlier run may have stopped before it could revise what was rejected.
         rejected = progress.review if progress.review and not progress.review.passed else None
         while True:
@@ -277,7 +280,7 @@ class LessonWorkflow:
                     self.llm, placed, draft, notes, reviewed or original
                 )
                 rejected = None
-                progress.review = report
+                progress.review = keep_claims(earlier, report, reviewed, draft.content)
                 if report.passed:
                     return
                 problem = f"the reviewer rejected the lesson: {_issues(report)}"
@@ -356,16 +359,20 @@ class LessonWorkflow:
         return {**restored, **changed}
 
     def _body(self, progress: LessonProgress) -> str:
-        draft = _need(progress.draft)
+        placed, notes = _need(progress.placed), _need(progress.notes)
+        review, draft = _need(progress.review), _need(progress.draft)
         return build_body(
-            _need(progress.placed),
-            _need(progress.notes),
-            _need(progress.review),
+            placed,
+            notes,
+            review,
             progress.execution,
             self.usage() + progress.earlier,
             draft.untested_notes,
             progress.new_packages,
             progress.fixes,
+            check_first(
+                placed, notes, review, draft, progress.execution, original=progress.original
+            ),
         )
 
 
