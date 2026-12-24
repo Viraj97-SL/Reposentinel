@@ -51,7 +51,7 @@ The reviewer gave 5 of 5 on every score to all nine bot pull requests of 2026-12
 | FR-13 | For at most five central claims about the lesson's code, the system MUST write claim tests from the claim and the names in the code, and a mutation. They run in the existing job without secrets | P1 |
 | FR-14 | Claim test results are advice: they appear in the pull request and MUST NOT block or repair a lesson. A test that also fails on nothing, or cannot run, is reported as invalid | P1 |
 | FR-15 | The pull request MUST open with "Check these first": at most five claims with cell and source, what is simulated, what was not tested, and the closest lessons. It MUST say that the list is not complete | P0 |
-| FR-16 | When the `scores` reviewer decides, the claim review MUST look at the finished lesson once more, after its notebook ran (`CLAIM_ADVICE`, on by default). Its doubts are advice: they open "Check these first" with the judge's reason, and MUST NOT stop, change or repair the lesson | P0 |
+| FR-16 | When the `scores` reviewer decides, the claim review MUST look at the finished lesson once more, after its notebook ran (`CLAIM_ADVICE`, on by default). Its doubts are advice: they open "Check these first" with the judge's reason, and MUST NOT stop, change or repair the lesson. Up to ten more doubts MAY follow the five of FR-15. Text that speaks to the reviewer comes first, and the number of claims that were not checked is shown | P0 |
 
 ## 6. Acceptance criteria
 - AC-1 (FR-1): Given the set, When it is loaded, Then all six pairs parse, differ, and every label names a lesson, a type and a place that exists in the generated version.
@@ -75,7 +75,7 @@ The reviewer gave 5 of 5 on every score to all nine bot pull requests of 2026-12
 - AC-19 (FR-14): Given failing claim tests, Then the pull request is still marked ready and shows them.
 - AC-20 (FR-15): Given a ready lesson, Then the first section of its pull request is the list, with no working link, mention or HTML from untrusted text.
 - AC-21 (FR-16): Given a passed lesson whose claim review judges central claims `no`, Then the pull request is marked ready, nothing is rewritten, and the doubts come first with their reasons.
-- AC-22 (FR-16, NFR-1, NFR-3): Given the claim review fails, or has no tokens or time left, Then the pull request is still marked ready, says that the claims were not checked, and the run is degraded.
+- AC-22 (FR-16, NFR-1, NFR-3): Given the claim review fails, or has no tokens or time left, Then the pull request is still marked ready, says how many or that all claims were not checked, keeps the verdicts it has, and the run is degraded.
 - AC-23 (FR-16): Given `LESSON_REVIEWER=claims`, `CLAIM_ADVICE=off` or a failed notebook, Then no second look is asked for.
 
 ## 7. Non-functional requirements

@@ -1,5 +1,5 @@
 # ADR-0005: Review lessons claim by claim, behind a switch
-- Status: Proposed
+- Status: Accepted, as advice (see "Result of the benchmark")
 - Date: 2026-12-24
 - Deciders: Viraj
 - Related: SPEC-005 (FR-10, FR-11, FR-12, NFR-1, NFR-2), SPEC-001 (AC-20, AC-21)
@@ -13,7 +13,7 @@ Pros: cheapest. Cons: the reviewer report of 2026-12-23 records several rounds o
 ### Option B: Ask the present reviewer several times and vote
 Pros: small change. Cons: repeats see the same long text and tend to miss the same thing. Cost: a multiple of today's. Risk: agreement looks like proof.
 ### Option C: List the claims, then judge a few at a time against their own cells and sources
-Pros: closed questions with little text; evidence before the verdict; each result can be shown to the reader. Cons: more calls, and a claim that is not listed is not judged. Cost: estimated 50,000 to 65,000 tokens per review. Risk: false alarms, not measured yet.
+Pros: closed questions with little text; evidence before the verdict; each result can be shown to the reader. Cons: more calls, and a claim that is not listed is not judged. Cost: estimated 50,000 to 65,000 tokens per review. Risk: false alarms (measured below).
 
 ## Decision
 We choose Option C, as `lessons/claim_review.py`, because it asks for evidence on one claim instead of an impression of all of them.
@@ -27,6 +27,9 @@ We choose Option C, as `lessons/claim_review.py`, because it asks for evidence o
 
 ## Consequences
 - Positive: a rejection names one claim, its place and the evidence. The reader can be shown what is unclear or unchecked.
-- Negative / accepted trade-offs: quality is unmeasured, since only fake models have run it. The lister decides what is central and which cells a claim needs, so its mistakes weaken the review. Reviews take more calls, one after the other, from the run's 45 minutes. After a repair, the report covers only the claims that the repair touched.
+- Negative / accepted trade-offs: it raises false alarms (measured below). The lister decides what is central and which cells a claim needs, so its mistakes weaken the review. Reviews take more calls, one after the other, from the run's 45 minutes. After a repair, the report covers only the claims that the repair touched.
 - Rollback: unset `LESSON_REVIEWER`. Older versions cannot read a saved lesson with a claim report; they drop it and start a new one.
-- Follow-ups and revisit trigger: show the claims in the pull request; run the benchmark; then change the default, or remove this reviewer if it does not beat the present one.
+- Revisit trigger: another benchmark, for example with full source passages in the notes or after a change of model.
+
+## Result of the benchmark
+On 2026-12-24, on six real lessons with 81 known errors, `claims` caught 23 and `scores` 5. But `claims` also turned down 4 of 6 corrected lessons, and `scores` 2 of 6. So `scores` stays the default and decides. `claims` looks at each finished lesson once more, and its doubts are advice for the reader (`CLAIM_ADVICE`, FR-16). A call that fails half way ends the advice early and keeps its verdicts; a review that decides still stops with the error.

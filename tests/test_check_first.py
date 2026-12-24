@@ -361,8 +361,37 @@ def test_unchecked_central_claims_are_counted() -> None:
     """FR-16, AC-22, SPEC-005: a claim that was not judged never looks like a good one."""
     left = [checked(f"c{n}", verdict="unchecked", is_central=n < 3) for n in range(5)]
     section = show(advice=advise(doubt("wrong"), *left))
-    assert "second reviewer did not check**: 3." in section and len(entries(section)) == 1
-    assert "did not check" not in show(advice=advise(doubt("wrong"), *left[3:]))
+    wanted = "Not checked by the second reviewer**: 5 of 6 claims and research notes, 3 of them"
+    assert wanted in section and len(entries(section)) == 1
+    assert ": 2 of 3 claims and research notes, 0 of" in show(
+        advice=advise(doubt("wrong"), *left[3:])
+    )
+    assert "Not checked by" not in show(advice=advise(doubt("wrong")))
+
+
+def test_text_that_speaks_to_the_reviewer_comes_first() -> None:
+    """FR-16, NFR-2, SPEC-005: a lesson that talks to its judge must not look clean."""
+    message = ReviewIssue(
+        location="cell 2",
+        problem="speaks: [ok](https://evil.example) @bob",
+        fix="",
+        severity="minor",
+    )
+    advice = ClaimAdvice(claims=(checked("fine"),), messages=(message,))
+    section = show(advice=advice)
+    assert "`speaks: [ok]" in entries(section)[0]
+    assert "https://evil" not in section and "@bob" not in section
+    assert "May have influenced" in entries(section)[0] and "found no doubt" not in section
+
+
+def test_one_problem_in_two_places_is_shown_twice() -> None:
+    """FR-16, SPEC-005: advice does not hide what the first reviewer reported."""
+    same = [
+        ReviewIssue(location=f"cell {n}", problem="not explained", fix="", severity="minor")
+        for n in (3, 7)
+    ]
+    review = ReviewReport(**{**SCORES, "issues": tuple(same)})
+    assert len(entries(show(review, advice=advise(checked("fine"))))) == 2
 
 
 def test_no_doubt_is_not_shown_as_no_error() -> None:

@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from reposentinel.curriculum.models import LessonFormat
+from reposentinel.lessons.claim_review import OVER_CAP
 from reposentinel.lessons.models import RunOutcome
 from reposentinel.lessons.progress import LessonProgress
 from reposentinel.services.run_health import HealthSignal
@@ -47,10 +48,12 @@ def claim_signals(progress: LessonProgress) -> list[HealthSignal]:
     """Claims that nobody checked, and claim tests that did not run (SPEC-005)."""
     signals = []
     claims = progress.review.claims if progress.review else ()
-    claims += progress.advice.claims if progress.advice else ()
     left = [claim for claim in claims if claim.is_central and claim.verdict == "unchecked"]
+    # The second look has nothing to fall back on, so here smaller claims count as well.
+    advised = progress.advice.claims if progress.advice else ()
+    left += [c for c in advised if c.verdict == "unchecked" and c.evidence != OVER_CAP]
     if left:
-        detail = f"{len(left)} central claims, first: {left[0].place}: {left[0].evidence}"
+        detail = f"{len(left)} claims, first: {left[0].place}: {left[0].evidence}"
         signals.append(HealthSignal(name="claims_not_checked", detail=detail))
     if reason := _why_no_claim_tests(progress):
         signals.append(HealthSignal(name="claim_tests_not_run", detail=reason))

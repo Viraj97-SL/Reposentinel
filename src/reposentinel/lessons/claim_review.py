@@ -59,6 +59,7 @@ from reposentinel.lessons.review_checks import (
 from reposentinel.schemas.core import LLMUsage
 from reposentinel.services.llm_factory import THINKING_HEADROOM_TOKENS
 from reposentinel.utils.logging import get_logger
+from reposentinel.utils.redact import redact
 from reposentinel.utils.untrusted import clean_text, untrusted
 
 log = get_logger(__name__)
@@ -77,7 +78,9 @@ _MAX_TEXT = 400
 _ABOUT_CODE = ("code", "comparison", "safety")
 _WORST_FIRST = ("no", "unclear", "yes")
 _WHOLE = "whole lesson"
-_OVER_CAP = f"not checked: only the {MAX_CLAIMS} most important claims are"
+TO_THE_REVIEWER = "the text addresses the reviewer"
+# Not a failure: a long lesson simply has more claims than one review looks at.
+OVER_CAP = f"not checked: only the {MAX_CLAIMS} most important claims are"
 _FIXES = {
     "comparison": COMPARISON_FIX,
     "fact": "say only what the source says, or remove the claim",
@@ -133,7 +136,7 @@ async def review_claims(
     # What can block comes first; neighbours share cells, so they are asked together.
     listed.sort(key=lambda c: (not c.can_block, not c.claim.is_central, c.question.cells))
     asked = await judge.check([*goals, *listed[:MAX_CLAIMS]])
-    over = [c.judged("unchecked", _OVER_CAP) for c in listed[MAX_CLAIMS:]]
+    over = [c.judged("unchecked", OVER_CAP) for c in listed[MAX_CLAIMS:]]
     quotes = await judge.check(list(_quote_checks(notes)))
 
     code = LessonCode(draft)
@@ -358,7 +361,7 @@ def _messages(
         is_old = is_edit and part is not None and not part.is_new
         yield ReviewIssue(
             location=part.place if part else _WHOLE,
-            problem=f"the text addresses the reviewer: {_short(message.text)}",
+            problem=f"{TO_THE_REVIEWER}: {_short(message.text)}",
             fix="remove this text",
             severity="minor" if is_old else "blocker",
         )
@@ -405,4 +408,5 @@ def _unchecked(checks: Sequence[_Check]) -> Iterator[ReviewIssue]:
 
 
 def _short(text: str) -> str:
-    return " ".join(clean_text(text).split())[:_MAX_TEXT]
+    # Redacted before it is cut: half a secret no longer looks like one.
+    return " ".join(redact(clean_text(text)).split())[:_MAX_TEXT]

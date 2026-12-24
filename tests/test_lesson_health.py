@@ -12,6 +12,7 @@ import pytest
 from reposentinel.agents import lesson_run
 from reposentinel.agents.lesson_health import claim_signals
 from reposentinel.agents.memory_sync import PRState
+from reposentinel.lessons.claim_review import OVER_CAP
 from reposentinel.lessons.models import (
     CheckedClaim,
     ClaimAdvice,
@@ -190,3 +191,8 @@ def test_a_second_look_that_stopped_half_way_is_reported() -> None:
     signals = claim_signals(LessonProgress(advice=ClaimAdvice(claims=(claim,))))
     assert [s.name for s in signals] == ["claims_not_checked"]
     assert "cell 3" in signals[0].detail and "no tokens left" in signals[0].detail
+
+    small = claim.model_copy(update={"is_central": False})
+    assert claim_signals(LessonProgress(advice=ClaimAdvice(claims=(small,))))
+    capped = claim.model_copy(update={"evidence": OVER_CAP})
+    assert claim_signals(LessonProgress(advice=ClaimAdvice(claims=(capped,)))) == []

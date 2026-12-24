@@ -296,7 +296,8 @@ class LessonWorkflow:
         deadline: float,
     ) -> None:
         """Doubts for the reader. Nothing here stops or changes the lesson (FR-16)."""
-        if self.claim_advice is None:
+        # A saved lesson may bring claims that were already judged, and those are shown.
+        if self.claim_advice is None or _need(progress.review).claims:
             return
         self._enter(progress, "checking the claims for the reader")
         seconds = min(ADVICE_SECONDS, deadline - self.clock() - ADVICE_RESERVE_SECONDS)

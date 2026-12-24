@@ -142,6 +142,8 @@ class ClaimAdvice(Frozen):
     """A second look at a lesson that already passed, for the reader only (SPEC-005, FR-16)."""
 
     claims: tuple[CheckedClaim, ...] = ()
+    # Text in the lesson that speaks to the reviewer, which may have influenced the judge.
+    messages: tuple[ReviewIssue, ...] = ()
     # Why there is no second look. Shown, so that it never looks like "nothing was found".
     failure: str = ""
 

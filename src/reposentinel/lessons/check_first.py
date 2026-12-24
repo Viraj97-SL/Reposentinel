@@ -160,7 +160,8 @@ def _advised(advice: ClaimAdvice, others: Sequence[_Entry], known: set[str]) -> 
     """The opening with the doubts of the second look before the *others* (FR-16)."""
     # The risks of the two groups are on different scales, so each group is ranked by itself.
     doubts = _once(_ranked(_doubts(advice)))
-    listed = _once([*doubts, *others])
+    seen = {_plain(entry) for entry in doubts}
+    listed = [*doubts, *(entry for entry in others if _plain(entry) not in seen)]
     return [
         f"{_about(advice, has_doubts=bool(doubts))} {_NOT_COMPLETE}",
         _numbered(listed, known),
@@ -170,6 +171,9 @@ def _advised(advice: ClaimAdvice, others: Sequence[_Entry], known: set[str]) -> 
 
 
 def _doubts(advice: ClaimAdvice) -> Iterator[_Entry]:
+    for issue in advice.messages:
+        why = "May have influenced the second reviewer"
+        yield _Entry(0, why, issue.problem, issue.location, _THE_LESSON)
     for claim in advice.claims:
         if claim.verdict in _DOUBTED and (entry := _from_claim(claim)):
             yield replace(entry, reason=claim.evidence.strip() or "no reason was given")
@@ -179,9 +183,13 @@ def _once(entries: Iterable[_Entry]) -> list[_Entry]:
     """*entries* without a statement that an earlier one has, apart from marks and case."""
     first: dict[str, _Entry] = {}
     for entry in entries:
-        plain = entry.text.replace("`", "").replace("**", "")
-        first.setdefault(" ".join(plain.split()).rstrip(" .!").casefold(), entry)
+        first.setdefault(_plain(entry), entry)
     return list(first.values())
+
+
+def _plain(entry: _Entry) -> str:
+    text = entry.text.replace("`", "").replace("**", "")
+    return " ".join(text.split()).rstrip(" .!").casefold()
 
 
 def _about(advice: ClaimAdvice, *, has_doubts: bool) -> str:
@@ -220,8 +228,12 @@ def _more_doubts(left: Sequence[_Entry]) -> Iterator[str]:
 
 def _gaps(advice: ClaimAdvice) -> Iterator[str]:
     """What the second look leaves open, so that its silence is not read as approval."""
-    if unchecked := sum(c.is_central and c.verdict == "unchecked" for c in advice.claims):
-        yield f"**Central claims that the second reviewer did not check**: {unchecked}."
+    if left := [claim for claim in advice.claims if claim.verdict == "unchecked"]:
+        central = sum(claim.is_central for claim in left)
+        yield (
+            f"**Not checked by the second reviewer**: {len(left)} of {len(advice.claims)} claims "
+            f"and research notes, {central} of them central."
+        )
     if notes := sum(c.kind == "quote" and c.verdict == "unclear" for c in advice.claims):
         yield f"Research notes that it could not confirm, not listed above: {notes}."
 

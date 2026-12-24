@@ -17,7 +17,7 @@ It maintains the [AI/ML/DS Learning Hub](https://github.com/Viraj97-SL/AI-ML-DS-
 |---|---|
 | **Sunday 08:00 UTC** | Full run: one lesson, one pull request, one email |
 | **Wednesday 08:00 UTC** | Checks that every key and service works, and emails only about problems. Then it plans the next lesson and emails you the plan, so that you can reject or narrow it |
-| **Cost** | About $0.22 to $0.42 for a new lesson written in one run ([report](docs/evals/reports/2026-12-23-reviewer.md)) |
+| **Cost** | About $0.22 to $0.42 for a new lesson written in one run ([report](docs/evals/reports/2026-12-23-reviewer.md)), and about $0.10 more for the second look at its claims (`CLAIM_ADVICE`) |
 | **Limits** | 45 minutes and 400,000 tokens per run |
 
 > **Read every lesson before you merge it.** The automatic reviewer catches many mistakes, but in supervised runs it also gave full marks to lessons with factual errors.
@@ -51,7 +51,8 @@ flowchart TD
     E -- passed --> F[Open a draft pull request]
     F --> G{Run the notebook on GitHub}
     G -- failed, up to two repairs --> D
-    G -- passed --> H[Mark the pull request ready and send one email]
+    G -- passed --> J[Look at each claim once more, as advice]
+    J --> H[Mark the pull request ready and send one email]
     H --> I[A person reads and merges it]
 ```
 
@@ -62,6 +63,7 @@ flowchart TD
 5. **Review:** a separate model call scores the lesson, and code decides whether it passes.
 6. **Publish:** one commit on a draft pull request, with the lesson and its entries in the index pages.
 7. **Test:** the learning repo runs the notebook on GitHub Actions without any secrets.
+8. **Look again:** a second reviewer judges each claim of the finished lesson. Its doubts open "Check these first" in the pull request, and never stop the lesson.
 
 ## The agents
 

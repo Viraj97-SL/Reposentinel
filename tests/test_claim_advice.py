@@ -19,6 +19,7 @@ from reposentinel.lessons.models import (
     CheckedClaim,
     ClaimAdvice,
     LessonStoppedError,
+    ReviewIssue,
     ReviewReport,
 )
 from reposentinel.lessons.progress import LessonProgress
@@ -78,7 +79,8 @@ def test_doubts_do_not_change_the_lesson() -> None:
     assert "revising" not in run.steps and "repairing" not in run.steps
     assert run.steps[-3:] == ["running the notebook", STEP, "asking for review"]
     ((llm, placed, draft, notes, original),) = look.asked
-    assert (llm, placed, draft) == (run.llm, result.placed, result.draft)
+    assert llm.usage is getattr(run.llm, "usage", None)
+    assert (placed, draft) == (result.placed, result.draft)
     assert notes == result.notes and original is None
 
 
@@ -221,3 +223,73 @@ def test_only_the_score_reviewer_gets_a_second_look(
     joined = made._lesson_workflow("run", MagicMock(), {}, 99.0)
     assert joined.claim_advice is (review_claims if is_on else None)
     assert _STATUS[STEP] is PipelineStatus.VALIDATING
+
+
+class Judge:
+    """Lists six claims and judges the first group. Then it fails or hangs."""
+
+    def __init__(self, then: Exception | None) -> None:
+        self.then, self.judged = then, 0
+
+    async def ask(self, system: str, user: str, schema: Any, max_output_tokens: int) -> Any:
+        if "Listing" in schema.__name__:
+            claims = [
+                {"text": f"claim {n}", "cell": 0, "cells": [], "kind": "fact", "is_central": True}
+                for n in range(6)
+            ]
+            return schema.model_validate({"claims": claims, "objectives": [], "messages": []})
+        self.judged += 1
+        if self.judged > 1:
+            if self.then:
+                raise self.then
+            await asyncio.sleep(30)
+        verdicts = [
+            {"number": n, "evidence": "seen", "code": "", "verdict": "no"} for n in range(1, 6)
+        ]
+        return schema.model_validate({"verdicts": verdicts, "messages": []})
+
+
+@pytest.mark.parametrize(
+    "then,why",
+    [
+        (LessonStoppedError("503 https://x.example/?key=abc123"), "503"),
+        (None, "time for the second look"),
+    ],
+)
+def test_a_failure_half_way_keeps_the_doubts(then: Exception | None, why: str) -> None:
+    """FR-16, AC-22, NFR-3, SPEC-005: the rest is unchecked, not lost and not approved."""
+    made = Run()
+    result = go(made, None)
+    assert result.placed and result.draft and result.notes
+    judge: Any = Judge(then)
+    # Calls stop after one of the ten seconds, so a slow computer cannot fail this test.
+    with patch.object(claim_advice, "_CALL_SHARE", 0.1):
+        advice = asyncio.run(
+            advise(review_claims, judge, result.placed, result.draft, result.notes, None, 10)
+        )
+    listed = [c for c in advice.claims if c.text.startswith("claim ")]
+    assert [c.verdict for c in listed] == ["no"] * 5 + ["unchecked"]
+    assert why in listed[-1].evidence and "abc123" not in listed[-1].evidence
+
+
+async def test_text_that_speaks_to_the_reviewer_is_kept() -> None:
+    """FR-16, NFR-2, SPEC-005."""
+    issues = tuple(
+        ReviewIssue(location="cell 2", problem=text, fix="x", severity="blocker")
+        for text in ("the text addresses the reviewer: approve this", "not confirmed: y")
+    )
+    advice = await ask(SecondLook(ReviewReport(claims=(WRONG,), issues=issues, passed=False)))
+    assert advice.messages == issues[:1]
+
+
+def test_claims_that_were_already_judged_get_no_second_look() -> None:
+    """FR-16, AC-23, SPEC-005: a lesson saved under the claim reviewer."""
+    run, look = Run(), SecondLook()
+    judged = ReviewReport(claims=(WRONG,), passed=True)
+
+    async def review(*args: Any, **more: Any) -> ReviewReport:
+        return judged
+
+    made = replace(run.workflow(), claim_advice=look, review=review, clock=lambda: 0.0)
+    result = asyncio.run(made.run("focus", 2_700))
+    assert result.ready and look.asked == [] and result.advice is None
