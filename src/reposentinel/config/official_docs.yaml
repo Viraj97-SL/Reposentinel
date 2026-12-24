@@ -4,9 +4,9 @@
 #   other people can publish on too (github.com, huggingface.co, *.github.io).
 # package: the PyPI project whose version is recorded. Left out where the technology is not
 #   a Python package: a client's version says nothing about the server.
-# checked: the day the pages were last looked up. On 2026-12-24 the Claude API pages were
-#   opened; the others were seen, by address and title, in a search index only, because the
-#   network of that session did not allow their hosts.
+# in_titles: false if a title that holds the name does not mean that the lesson teaches it.
+# checked: the day the pages were last opened. Each must answer with at least 500 characters
+#   of text, without a redirect to a host that is not listed.
 technologies:
 # Agents and LLM applications
 - name: Model Context Protocol
@@ -65,10 +65,11 @@ technologies:
   checked: 2026-12-24
 - name: Gemini API
   aliases: [Gemini]
-  hosts: [ai.google.dev/gemini-api]
+  hosts: [ai.google.dev/gemini-api, aistudio.google.com/docs, googleapis.github.io/python-genai]
+  # The page without ".md" is built by a script and has no text to read.
   pages:
-  - https://ai.google.dev/gemini-api/docs/function-calling
-  - https://ai.google.dev/gemini-api/docs/interactions/quickstart
+  - https://aistudio.google.com/docs/function-calling.md
+  - https://googleapis.github.io/python-genai/
   package: google-genai
   checked: 2026-12-24
 - name: Ragas
@@ -113,7 +114,7 @@ technologies:
   hosts: [huggingface.co/docs/peft]
   pages:
   - https://huggingface.co/docs/peft/quicktour
-  - https://huggingface.co/docs/peft/developer_guides/lora
+  - https://huggingface.co/docs/peft/package_reference/lora
   package: peft
   checked: 2026-12-24
 - name: TRL
@@ -201,7 +202,7 @@ technologies:
   hosts: [docs.pinecone.io]
   pages:
   - https://docs.pinecone.io/guides/search/semantic-search
-  - https://docs.pinecone.io/guides/index-data/indexing-overview
+  - https://docs.pinecone.io/guides/indexes/index-data-overview
   package: pinecone
   checked: 2026-12-24
 - name: Qdrant
@@ -265,10 +266,10 @@ technologies:
   package: streamlit
   checked: 2026-12-24
 - name: BentoML
-  hosts: [docs.bentoml.com]
+  hosts: [docs.bentoml.com, github.com/bentoml/BentoML]
+  # docs.bentoml.com had no DNS record on 2026-12-24.
   pages:
-  - https://docs.bentoml.com/en/latest/build-with-bentoml/services.html
-  - https://docs.bentoml.com/en/latest/get-started/hello-world.html
+  - https://github.com/bentoml/BentoML
   package: bentoml
   checked: 2026-12-24
 # Its documentation says it is no longer maintained.
@@ -340,10 +341,13 @@ technologies:
   checked: 2026-12-24
 # Google now files these pages under Gemini Enterprise Agent Platform.
 - name: Vertex AI
-  hosts: [docs.cloud.google.com/vertex-ai]
+  hosts:
+  - docs.cloud.google.com/vertex-ai
+  - docs.cloud.google.com/gemini-enterprise-agent-platform
+  - docs.cloud.google.com/gemini/platform
   pages:
-  - https://docs.cloud.google.com/vertex-ai/docs/training/overview
-  - https://docs.cloud.google.com/vertex-ai/docs/start/training-guide
+  - https://docs.cloud.google.com/gemini-enterprise-agent-platform/machine-learning/training/overview
+  - https://docs.cloud.google.com/gemini/platform/machine-learning/start/training-guide
   package: google-cloud-aiplatform
   checked: 2026-12-24
 - name: Azure Machine Learning
@@ -381,6 +385,7 @@ technologies:
   checked: 2026-12-24
 # Data science
 - name: Python
+  in_titles: false
   hosts: [docs.python.org]
   pages:
   - https://docs.python.org/3/tutorial/controlflow.html

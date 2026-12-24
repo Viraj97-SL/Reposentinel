@@ -61,6 +61,8 @@ class Technology(Frozen):
     pages: tuple[str, ...] = Field(min_length=1, max_length=2)
     package: str | None = Field(default=None, pattern=_PACKAGE)
     checked: date
+    # False for a name that titles use without teaching it, as in "Sorting in Python".
+    in_titles: bool = True
 
     @model_validator(mode="after")
     def _pages_are_on_the_hosts(self) -> Technology:
@@ -99,7 +101,8 @@ class OfficialDocs(Frozen):
     @cached_property
     def _pattern(self) -> re.Pattern[str]:
         """Longest first, so that "GitHub Actions" is never read as a shorter name."""
-        names = sorted(self._by_name, key=len, reverse=True)
+        names = [name for name, item in self._by_name.items() if item.in_titles]
+        names.sort(key=len, reverse=True)
         words = "|".join(r"[\s_-]+".join(map(re.escape, name.split())) for name in names)
         return re.compile(rf"(?<![^\W_])(?:{words})(?![^\W_])", re.IGNORECASE)
 

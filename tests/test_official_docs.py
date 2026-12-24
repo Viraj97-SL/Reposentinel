@@ -162,11 +162,18 @@ def test_a_missing_list_is_an_error(tmp_path: Path) -> None:
         ("Digital MCPX gitting LangChains", []),
         ("Transformers and Attention from Scratch", []),
         ("GraphRAG & Knowledge Graphs", []),
+        # Nearly every lesson is "in Python", which does not mean that it teaches Python.
+        ("Dynamic Programming in Python", []),
     ],
 )
 def test_titles_name_technologies_by_whole_words(title: str, names: list[str]) -> None:
     """SPEC-005 FR-3."""
     assert [item.name for item in DOCS.named_in(title)] == names
+
+
+def test_python_can_still_be_listed_as_taught() -> None:
+    """SPEC-005 FR-3: only the title rule leaves it out."""
+    assert [item.name for item in DOCS.taught("Decorators in Python", ["Python"])] == ["Python"]
 
 
 @given(st.text())
